@@ -5,5 +5,38 @@
     { "id": "uart-hello", "version": 1, "name": "串口输出", "description": "每秒从调试串口打印一行，在串口监视器中查看", "needs": ["debugUart"] },
     { "id": "blink", "version": 1, "name": "LED 闪烁", "description": "LED0 每 500 ms 翻转，串口同步打印", "needs": ["debugUart", "led"] }
   ],
-  "halModules": ["CORTEX", "DMA", "EXTI", "FLASH", "GPIO", "PWR", "RCC", "UART"]
+  "halModules": ["CORTEX", "DMA", "EXTI", "FLASH", "GPIO", "PWR", "RCC", "UART"],
+  "buildFiles": {
+    "latest": 2,
+    "files": {
+      "cmake/nodu.cmake": {
+        "1": [
+          "c31b0c27a31eed536ac377defc20e4847fb28fc2ea027bd4c4dca9796d819abe",
+          "f54cdbc5083b84b82f412c999199ec2d1d51d093a4d7231a80c7be3fa8feecb8",
+          "d4d1d83b4f79571ec24cff23840f9c898bd6fca7bca36be9e7375cf506e00fed",
+          "9507ebe8e3e2c8d81c38c970b52b4fe06cc40dd7682fb0f01739f15be76e8f8e"
+        ],
+        "2": [
+          "3bab72e3b1d3ddd73661010541dc8b5b349b6102cbe0fbdaaf7c4626efe28c0b",
+          "4f946e35dfbe1bbaa80310f78a6a22cf9788ca26467980d735e5773b3d52a255"
+        ]
+      },
+      "cmake/arm-gcc.cmake": {
+        "1": ["2614808663a3da232ff336cb888ce61d8a20bc34d818b90033f845e158acf56f"],
+        "2": ["d5613d9ab561c8b94ab91391f54c421cba95696fbdb34aa15b84e0218b9c45ea"]
+      },
+      "CMakePresets.json": {
+        "1": ["7b6f11ef2bbda8ec9c96a5ff5e64ea75c54a9272391c11b8de25a0e113a95e83"],
+        "2": ["a50801888d1d72edcd5504e857624a04cdadcdb21cf624b3b55b2a78dd9fef4d"]
+      }
+    },
+    "notes": [
+      { "path": "cmake/nodu.cmake",
+        "from": ["c31b0c27a31eed536ac377defc20e4847fb28fc2ea027bd4c4dca9796d819abe", "f54cdbc5083b84b82f412c999199ec2d1d51d093a4d7231a80c7be3fa8feecb8"],
+        "text": "C 语言标准由 gnu11（C11 加 GNU 扩展）改为 C99 并关闭 GNU 扩展，与 Keil 共用的写法一致；用到 C11 或 GNU 扩展语法的代码需要改写。" },
+      { "path": "cmake/nodu.cmake",
+        "from": ["d4d1d83b4f79571ec24cff23840f9c898bd6fca7bca36be9e7375cf506e00fed"],
+        "text": "关闭 GNU 扩展（gnu99 改为 c99），与 Keil 共用的写法一致；用到 typeof、语句表达式等 GNU 扩展的代码需要改写。" }
+    ]
+  }
 }

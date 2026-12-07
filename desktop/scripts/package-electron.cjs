@@ -92,7 +92,7 @@ Usage: node scripts/package-electron.cjs [--arch universal|arm64|x64]
                 Windows: x64 portable package.
   --arch arm64|x64   single-arch signed .app + zip + DMG (macOS).
   --prepare     build isolated JS/Electron workspaces without assembling runtime assets.
-  --profile stm32   Windows STM32 offline edition; full remains the default.
+  --profile stm32   macOS/Windows STM32 offline edition; full remains the default.
   --profile esp32-validation   Windows local hardware validation directory only; never a release archive.
   --help        show this text.`);
     process.exit(0);
@@ -101,9 +101,20 @@ Usage: node scripts/package-electron.cjs [--arch universal|arm64|x64]
 const host = process.platform;
 const packageProfile = values.profile || 'full';
 if (!['full', 'stm32', 'esp32-validation'].includes(packageProfile)) { fail(`unsupported package profile ${packageProfile}`); }
-if (packageProfile !== 'full' && host !== 'win32') { fail('portable validation and stm32 profiles currently target Windows only'); }
+try { validateProfileHost(packageProfile, host); } catch (error) { fail(error.message); }
 const validationOnly = packageProfile === 'esp32-validation';
 const includeArduino = packageProfile !== 'stm32';
+function validateProfileHost(profile, platform) {
+    if (profile === 'esp32-validation' && platform !== 'win32') {
+        throw new Error('portable ESP32 validation currently targets Windows only');
+    }
+    if (profile === 'stm32' && !['darwin', 'win32'].includes(platform)) {
+        throw new Error('STM32 desktop packages target macOS or Windows');
+    }
+}
+function macArtifactStem(version, arch, profile) {
+    return `Nodu-${version}${profile === 'stm32' ? '-stm32' : ''}-mac-${arch}`;
+}
 // Local hardware acceptance may exercise verified runtimes with unfinished
 // corresponding-source coverage. Default/full releases must still fail closed.
 const arduinoValidation = validationOnly ? { allowUnreleased: true } : {};
@@ -120,6 +131,13 @@ if (host === 'win32' && targetArch !== 'x64') {
 }
 
 // ------------------------------------------------------ input validation
+
+// The `nodu` command: launchers plus the CLI bundled by `npm run build:cli`.
+const CLI_INPUTS = [
+    'scope-extension/resources/cli/nodu',
+    'scope-extension/resources/cli/nodu.cmd',
+    'scope-extension/resources/cli/nodu-cli.cjs',
+];
 
 function requireInputs(arch) {
     if (host === 'darwin') { tutorTools.validate(tutorTools.rootFor(desktop, `darwin-${arch}`), `darwin-${arch}`); }
@@ -164,6 +182,7 @@ function requireInputs(arch) {
     required.push(`${arduinoBin}/ARDUINO-LANGUAGE-TOOLS.json`);
     if (host === 'win32') { required.push(`${arduinoBin}/arduino-clangd-launcher.exe`); }
     }
+    required.push(...CLI_INPUTS);
     required.push('scripts/launch.cjs');
     required.push('scripts/packaged-entry.cjs');
     required.push('electron-app/package.json');
@@ -350,6 +369,7 @@ const EXCLUDE = [
     /^browser-app\/(lib|src-gen)$/,
     /^electron-app\/(lib|src-gen)$/,
     /^scope-extension\/(lib|src-gen)$/,
+    /^scope-extension\/resources\/cli\/nodu-cli\.cjs$/,
     // Orchestration-only files: assembled into the app input fresh on
     // every run and hashed via runtime resources, so editing them must
     // not invalidate a completed workspace JS/ABI build.
@@ -633,7 +653,9 @@ async function buildWorkspace(arch) {
     let stored = {};
     try { stored = JSON.parse(fs.readFileSync(stampFile, 'utf8')); } catch { /* none */ }
     const built = fs.existsSync(path.join(workDesktop,
-        'electron-app', 'lib', 'frontend', 'index.html'));
+        'electron-app', 'lib', 'frontend', 'index.html'))
+        && fs.existsSync(path.join(workDesktop,
+            'scope-extension', 'resources', 'cli', 'nodu-cli.cjs'));
 
     const nodeBin = await ensureNode(arch);
     const env = nodeEnv(nodeBin, workDesktop, arch);
@@ -670,6 +692,8 @@ async function buildWorkspace(arch) {
     assertWindowsBuildPrerequisites(workDesktop);
     writePackagingEsbuild(workDesktop);
     run(nodeBin, [npmCli, 'run', 'compile', '--workspace', '@scope/studio-extension'],
+        { cwd: workDesktop, env });
+    run(nodeBin, [path.join(workDesktop, 'scripts', 'build-cli.cjs'), '--desktop', workDesktop],
         { cwd: workDesktop, env });
     if (!installReusable) {
         run(nodeBin, [theiaCli, 'rebuild:electron', '--cacheRoot', workDesktop],
@@ -794,6 +818,28 @@ function sanitizeNodeFileKeys(libDest, arch) {
     visit(libDest);
 }
 
+function copyCliResources(workDesktop, resDest) {
+    const cliSrc = path.join(workDesktop, 'scope-extension', 'resources', 'cli');
+    for (const relFile of CLI_INPUTS) {
+        const name = path.posix.basename(relFile);
+        if (!fs.existsSync(path.join(cliSrc, name))) {
+            throw new Error(`missing isolated CLI build output ${rel(path.join(cliSrc, name))} — build workspace first`);
+        }
+    }
+    const cliDest = path.join(resDest, 'cli');
+    fs.mkdirSync(cliDest, { recursive: true });
+    for (const entry of fs.readdirSync(cliSrc, { withFileTypes: true })) {
+        if (entry.name === '__pycache__' || entry.name === '.DS_Store') { continue; }
+        const from = path.join(cliSrc, entry.name);
+        const to = path.join(cliDest, entry.name);
+        if (entry.isDirectory()) { fs.cpSync(from, to, { recursive: true }); }
+        else { fs.copyFileSync(from, to); }
+    }
+    if (host !== 'win32') {
+        fs.chmodSync(path.join(cliDest, 'nodu'), 0o755);
+    }
+}
+
 function buildAppInput(arch, workDesktop, universal) {
     const appInput = path.join(packageRoot, `app-${arch}`);
     fs.rmSync(appInput, { recursive: true, force: true });
@@ -862,7 +908,7 @@ function buildAppInput(arch, workDesktop, universal) {
     // first), while APFS happened to yield `bin` first and masked this.
     fs.mkdirSync(resDest, { recursive: true });
     for (const entry of fs.readdirSync(resSrc, { withFileTypes: true })) {
-        if (['toolkits','wasi'].includes(entry.name)) { continue; }
+        if (['toolkits', 'wasi', 'cli'].includes(entry.name)) { continue; }
         if (entry.name === 'bin') {
             for (const archDir of keepBinDirs(arch, universal)) {
                 const dir = path.join(resSrc, 'bin', archDir);
@@ -878,6 +924,7 @@ function buildAppInput(arch, workDesktop, universal) {
         if (entry.isDirectory()) { copyRes(from, to); }
         else { fs.copyFileSync(from, to); }
     }
+    copyCliResources(workDesktop, resDest);
     if (host === 'darwin') { tutorTools.copy(desktop, resDest, keepBinDirs(arch, universal)); }
     copyCourseExamples(desktop, path.join(resDest, 'project-examples'));
     // A Windows package reports its per-target media record as the top-level
@@ -1160,7 +1207,7 @@ function canonizeJsForMerge(arm64Root, x64Root) {
             }
             continue;
         }
-        if (!relPath.endsWith('.js') || isMachO(armPath)
+        if (!/\.(?:c?js)$/.test(relPath) || isMachO(armPath)
             || fs.readFileSync(armPath).equals(fs.readFileSync(x64Path))) {
             continue;
         }
@@ -1252,7 +1299,7 @@ function writeMacArtifacts(appPath, arch) {
     auditMinOs(appPath);
     signAppDarwin(appPath);
     fs.mkdirSync(distDir, { recursive: true });
-    const stem = `Nodu-${applicationVersion}-mac-${arch}`;
+    const stem = macArtifactStem(applicationVersion, arch, packageProfile);
     const zip = path.join(distDir, `${stem}.zip`);
     fs.rmSync(zip, { force: true });
     execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent',
@@ -1277,6 +1324,7 @@ function writeMacArtifacts(appPath, arch) {
     const manifest = {
         version: applicationVersion, ...sourceIdentity(),
         targetPlatform: `darwin-${arch}`,
+        profile: packageProfile,
         artifacts,
         electron: ELECTRON_VERSION,
         node: NODE_VERSION,
@@ -1443,6 +1491,8 @@ if (require.main === module) {
 }
 
 module.exports = {
-    canonicalJs, canonizeJsForMerge, normalizeNativeModuleKeys, computeStamp, computeInstallStamp,
+    validateProfileHost, macArtifactStem,
+    canonicalJs, canonizeJsForMerge, normalizeNativeModuleKeys, computeStamp, computeInstallStamp, included, copyCliResources,
     isMachO, isPeX64, keepBinDirs, resolveNpmCli, prepareUniversalLicenses, ignorePackagedPath, assertZipHeader, writeWindowsPortableFiles,
+    CLI_INPUTS,
 };

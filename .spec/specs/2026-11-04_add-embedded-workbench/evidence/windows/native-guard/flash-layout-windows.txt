@@ -1,0 +1,11 @@
+✔ native artifact validation rejects real offset F103/F407 BINs and preserves same-base reserved layouts (8886.5225ms)
+ℹ chip-f103c8@1 default, reduced application region and recovery passed; real 0x08004000 ELF/BIN was rejected
+ℹ chip-f407zg@1 default, reduced application region and recovery passed; real 0x08004000 ELF/BIN was rejected
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8958.0843

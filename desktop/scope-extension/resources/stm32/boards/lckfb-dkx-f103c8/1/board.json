@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "lckfb-dkx-f103c8",
+  "version": 1,
+  "name": "立创·地阔星 STM32F103C8T6",
+  "mcu": "STM32F103C8Tx",
+  "description": "立创开发板“地阔星”STM32F103C8T6 核心板。HSE × 9 = 72 MHz，晶振没有起振时自动改用内部时钟 64 MHz。用户 LED（丝印 C13）在 PC13，高电平点亮。",
+  "clock": {
+    "source": "HSE × 9（晶振未起振时 HSI/2 × 16 = 64 MHz）",
+    "sysclk": 72000000,
+    "hse": 8000000,
+    "verified": null,
+    "note": "官方资料只标注“高速晶振”，未写频率；官方教程按标准库默认配置运行在 72 MHz（HSE × 9，对应 8 MHz 晶振）。晶振频率待按实物或原理图核对，不是 8 MHz 时修改 Board/board_clock.c 与 Core/Inc/stm32f1xx_hal_conf.h 的 HSE_VALUE。运行中晶振失效时由时钟安全系统切到 HSI 8 MHz（NMI_Handler 调用 HAL_RCC_NMI_IRQHandler()，见 Board/board_clock.c）。"
+  },
+  "debugUart": {
+    "instance": "USART1",
+    "tx": "PA9",
+    "rx": "PA10",
+    "baud": 115200,
+    "via": "外接 USB 转 TTL 模块（3.3 V）",
+    "verified": "2026-12-06 官方文档：立创开发板技术文档中心《地阔星入门手册》串口通信原理介绍、程序下载 3.4：USART1 TX=PA9、RX=PA10，经外接 USB 转 TTL 模块连接电脑",
+    "note": "TX（PA9）接模块 RX，RX（PA10）接模块 TX，GND 相连。板上的 Type-C 口用于供电与 USB 通信，不是串口。"
+  },
+  "leds": [
+    {
+      "name": "LED0",
+      "pin": "PC13",
+      "activeLow": false,
+      "verified": "2026-12-06 官方原理图（立创开发板技术文档中心《地阔星入门手册》LED灯原理介绍）：PC13 → R13（1 kΩ）→ LED2 → GND，高电平点亮；丝印 C13"
+    }
+  ],
+  "boot": {
+    "boot0": "跳线帽（BT0）",
+    "boot1": "跳线帽（BT1）",
+    "note": "串口下载时 BOOT0 接 1、BOOT1 接 0，按复位键；下载后 BOOT0 接回 0 再按复位",
+    "verified": "2026-12-06 官方文档：《地阔星入门手册》程序下载 3.5（BOOT0 的跳线帽连接 1，BOOT1 的跳线帽连接 0）"
+  },
+  "flash": {
+    "stlink": {
+      "speedKhz": 1000,
+      "resetConfig": "none",
+      "wiring": "ST-LINK 的 3.3V、SWDIO、SWCLK、GND 接板上 4 针 SWD 口（丝印 3V3 DIO CLK GND）"
+    },
+    "uart": {
+      "port": "debugUart",
+      "baud": 115200,
+      "autoBoot": null
+    }
+  },
+  "templates": [
+    "empty",
+    "uart-hello",
+    "blink"
+  ],
+  "sources": [
+    {
+      "title": "立创·地阔星STM32F103C8T6 开发板文档（立创开发板技术文档中心）",
+      "url": "https://wiki.lckfb.com/zh-hans/dkx-stm32f103c8t6/",
+      "checked": "2026-12-06",
+      "note": "入门手册：LED灯原理介绍（原理图片段）、串口通信原理介绍、程序下载（DAP-LINK / ST-LINK / 串口与 BOOT 设置）；资源标注图：Type-C、BT0/BT1 跳线、RST、C13 与 PWR 指示灯、SWD 口"
+    },
+    {
+      "title": "立创·地阔星STM32F103C8T6开发板（立创开源硬件平台）",
+      "url": "https://oshwhub.com/li-chuang-kai-fa-ban/lichuang-gekuo-star-stm32f103c8t6-development-board",
+      "checked": "2026-12-06",
+      "note": "开源原理图与 PCB 的发布页；本次未能读到原理图中的晶振参数，晶振频率未核对"
+    },
+    {
+      "title": "RM0008 参考手册（时钟树、USART1 引脚）",
+      "note": "HSE × 9 = 72 MHz、APB1 ≤ 36 MHz、HSI/2 × 16 = 64 MHz、时钟安全系统"
+    }
+  ]
+}

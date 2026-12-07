@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "createdAt": "2026-11-04T17:43:02.593Z",
+  "name": "Imported",
+  "chip": "STM32F103C8Tx",
+  "toolkit": "2026.10.24",
+  "preset": "debug",
+  "compilation": "passed",
+  "files": [
+    {
+      "path": "cmake/gcc-arm-none-eabi.cmake",
+      "bytes": 1183,
+      "sha256": "2614808663a3da232ff336cb888ce61d8a20bc34d818b90033f845e158acf56f"
+    },
+    {
+      "path": "cmake/nodu-runtime.c",
+      "bytes": 117,
+      "sha256": "746ef578b8798132bbe846dfa3698d73f6c600171d8259f59b4d6ec4ce0f6ef4"
+    },
+    {
+      "path": "CMakeLists.txt",
+      "bytes": 1515,
+      "sha256": "2de2d3e28aad8b2c02e47161e1dec23233bfeb118ff27beed0d0293ce176b07a"
+    },
+    {
+      "path": "CMakePresets.json",
+      "bytes": 733,
+      "sha256": "f029fd911a013096523bf0339c4b4458af2ea58824a2b367b54fbd628a3081c4"
+    },
+    {
+      "path": "Firmware/firmware.bin",
+      "bytes": 472,
+      "sha256": "7c3aab572eb5ae66b708961fbee4b2644f8f093ea4a515183efb347e6c2e870a"
+    },
+    {
+      "path": "Firmware/firmware.elf",
+      "bytes": 28956,
+      "sha256": "f221d145a07defe0577783bf61d708e95d0deee9d50315e090db17760f730fdf"
+    },
+    {
+      "path": "Firmware/firmware.hex",
+      "bytes": 1385,
+      "sha256": "cc27f42b69ed0717187d47c70e26221bcd51b72323d8dea28bced2afd06728b2"
+    },
+    {
+      "path": "Firmware/firmware.map",
+      "bytes": 16981,
+      "sha256": "b715a11f2b1ae06b28ba44ccff21516f1e2551abeee9a141d9b5abc7dc775fe5"
+    },
+    {
+      "path": "ImportVerification/firmware.bin",
+      "bytes": 472,
+      "sha256": "7c3aab572eb5ae66b708961fbee4b2644f8f093ea4a515183efb347e6c2e870a"
+    },
+    {
+      "path": "ImportVerification/firmware.elf",
+      "bytes": 28700,
+      "sha256": "5af4d508c3ea74a8cf8a30a120575581630128430099c28d14b32a6e4e605c67"
+    },
+    {
+      "path": "ImportVerification/firmware.hex",
+      "bytes": 1385,
+      "sha256": "cc27f42b69ed0717187d47c70e26221bcd51b72323d8dea28bced2afd06728b2"
+    },
+    {
+      "path": "ImportVerification/firmware.map",
+      "bytes": 16981,
+      "sha256": "fa6180f267d13d88e1b3770e8f64a933d5045571a91464e74d931f115d472ad6"
+    },
+    {
+      "path": "keil-import-build.log",
+      "bytes": 2070,
+      "sha256": "2cd3e1d3cb1607a4539b3d9133fa1e91eb8b7476ee8557aba41794d5cbed02c5"
+    },
+    {
+      "path": "Linker/FLASH.ld",
+      "bytes": 1799,
+      "sha256": "0b86a13676e8a148c3ce9a8809097d4c7e6e315ba043a6fac9a4339ed6a91062"
+    },
+    {
+      "path": "Nodu-Reports/keil-import-report.json",
+      "bytes": 2421,
+      "sha256": "eeeeead02c84fcfc90349d37677736a16d87d30e9fe8287f226f4681c068927b"
+    },
+    {
+      "path": "nodu.json",
+      "bytes": 305,
+      "sha256": "25d6eb74a7377c942c4555569b64a82d3ca022865058e31abe6aa5ee67e3b6ca"
+    },
+    {
+      "path": "nodu.lock.json",
+      "bytes": 97,
+      "sha256": "5bb36a930ab9db8dca7607a8aa5207c91d42ea200c13c991929b5904c3b1e68b"
+    },
+    {
+      "path": "README-Keil-import.md",
+      "bytes": 679,
+      "sha256": "e1f374608faf6899dd28f06f5ae7d0c82b5918c3f28e713523b57497373ed615"
+    },
+    {
+      "path": "README-Nodu-export.md",
+      "bytes": 409,
+      "sha256": "6cefa87e7a27fb8154b6d80de6355cc9e4d8080fa0384baae071f2d13fa7d858"
+    },
+    {
+      "path": "Sources/Core/main.c",
+      "bytes": 95,
+      "sha256": "b032f4e020b3f6b31527a49344663745acfee870508b2d5820938de0a4c72a6d"
+    },
+    {
+      "path": "Sources/MDK-ARM/app.uvprojx",
+      "bytes": 764,
+      "sha256": "c5e03c62b73cc76390b831fe0f7fd99e464393d187b28849b1cea536803e486b"
+    },
+    {
+      "path": "Sources/MDK-ARM/archive.uvoptx",
+      "bytes": 36,
+      "sha256": "64d5b4319ca42c754802971eac58c0aa20a6b966ee5acd459f7fbd9eaaa51c14"
+    },
+    {
+      "path": "Sources/MDK-ARM/startup_stm32f103xb.s",
+      "bytes": 12055,
+      "sha256": "7828f544a385ccb4a51434528255383602b9a872fd193b250ea8e02218243002"
+    },
+    {
+      "path": "Startup/startup.s",
+      "bytes": 9725,
+      "sha256": "a9a5fc7ed5ff617527dd98b3092830f4d17ed4bf57c99eac2c53bdb514ce138c"
+    }
+  ],
+  "absolutePathReferences": [],
+  "historicalProjectFiles": [
+    "Nodu-Reports/keil-import-report.json",
+    "Sources/MDK-ARM/app.uvprojx",
+    "Sources/MDK-ARM/archive.uvoptx"
+  ],
+  "keil": {
+    "supported": false,
+    "compatibility": "not-applicable",
+    "compilation": "not-applicable",
+    "targets": [],
+    "reason": "Sources 中的 Keil 文件为导入来源归档，本次独立工程通过 GCC 验收。"
+  },
+  "buildLog": "-- The C compiler identification is GNU 14.2.1\n-- The ASM compiler identification is GNU\n-- Found assembler: E:/Nodu-Full-0.2.4-Keil/resources/app/node_modules/@scope/studio-extension/resources/toolkits/stm32/win32-x64/arm-gnu/bin/arm-none-eabi-gcc.exe\n-- Detecting C compiler ABI info\n-- Detecting C compiler ABI info - done\n-- Check for working C compiler: E:/Nodu-Full-0.2.4-Keil/resources/app/node_modules/@scope/studio-extension/resources/toolkits/stm32/win32-x64/arm-gnu/bin/arm-none-eabi-gcc.exe - skipped\n-- Detecting C compile features\n-- Detecting C compile features - done\n-- Configuring done (0.4s)\n-- Generating done (0.0s)\n-- Build files have been written to: C:/Users/libai/AppData/Local/Temp/nodu-delivery-gcc-SYHnKm/.imported-delivery.nodu-333fcc97-18cf-4597-a01f-339887b2d9b4/build/debug\n\n[1/4] Building ASM object CMakeFiles/firmware.dir/Startup/startup.s.obj\r\n[2/4] Building C object CMakeFiles/firmware.dir/Sources/Core/main.c.obj\r\n[3/4] Building C object CMakeFiles/firmware.dir/cmake/nodu-runtime.c.obj\r\n[4/4] Linking C executable firmware.elf\r\nE:/Nodu-Full-0.2.4-Keil/resources/app/node_modules/@scope/studio-extension/resources/toolkits/stm32/win32-x64/arm-gnu/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/bin/ld.exe: warning: CMakeFiles/firmware.dir/cmake/nodu-runtime.c.obj uses variable-size enums yet the output is to use 32-bit enums; use of enum values across objects may fail\r\nE:/Nodu-Full-0.2.4-Keil/resources/app/node_modules/@scope/studio-extension/resources/toolkits/stm32/win32-x64/arm-gnu/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/bin/ld.exe: warning: E:/Nodu-Full-0.2.4-Keil/resources/app/node_modules/@scope/studio-extension/resources/toolkits/stm32/win32-x64/arm-gnu/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp\\libg_nano.a(libc_a-init.o) uses variable-size enums yet the output is to use 32-bit enums; use of enum values across objects may fail\r\nMemory region         Used Size  Region Size  %age Used\r\n           FLASH:         472 B        64 KB      0.72%\r\n             RAM:        1544 B        20 KB      7.54%\r\n"
+}

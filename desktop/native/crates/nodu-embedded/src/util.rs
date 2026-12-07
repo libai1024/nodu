@@ -89,6 +89,88 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Outcome<()> {
     Ok(())
 }
 
+/// Check that every existing ancestor of `target` inside canonical `real_root` is a real
+/// directory within `real_root` and `target` itself is not a symlink (does not create dirs).
+pub fn check_path_in_project(real_root: &Path, target: &Path, label: &str, conflict_code: &'static str) -> Outcome<()> {
+    let rel = target
+        .strip_prefix(real_root)
+        .map_err(|_| Failure::new(conflict_code, format!("{label} 不在工程目录内。")))?;
+    let mut cur = real_root.to_path_buf();
+    if let Some(parent_rel) = rel.parent() {
+        for comp in parent_rel.components() {
+            cur.push(comp);
+            match fs::symlink_metadata(&cur) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() {
+                        return Err(Failure::new(conflict_code, format!("{label} 的父目录包含符号链接。")));
+                    }
+                    let resolved = fs::canonicalize(&cur)
+                        .map_err(|e| Failure::io(&format!("检查目录 {}", cur.display()), &e))?;
+                    if !resolved.starts_with(real_root) || !meta.is_dir() || !resolved.is_dir() {
+                        return Err(Failure::new(conflict_code, format!("{label} 指向工程之外。")));
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(e) => return Err(Failure::io(&format!("检查目录 {}", cur.display()), &e)),
+            }
+        }
+    }
+    if fs::symlink_metadata(target).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(Failure::new(conflict_code, format!("{label} 是符号链接。")));
+    }
+    Ok(())
+}
+
+/// Ensure every parent component of `target` inside canonical `real_root` exists as a real
+/// directory within `real_root` (never following symlinks) and `target` is not a symlink.
+pub fn ensure_parent_in_project(real_root: &Path, target: &Path, label: &str, conflict_code: &'static str) -> Outcome<()> {
+    let rel = target
+        .strip_prefix(real_root)
+        .map_err(|_| Failure::new(conflict_code, format!("{label} 不在工程目录内，拒绝写入。")))?;
+    let mut cur = real_root.to_path_buf();
+    if let Some(parent_rel) = rel.parent() {
+        for comp in parent_rel.components() {
+            cur.push(comp);
+            match fs::symlink_metadata(&cur) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() {
+                        return Err(Failure::new(conflict_code, format!("{label} 的父目录包含符号链接，拒绝写入。")));
+                    }
+                    let resolved = fs::canonicalize(&cur)
+                        .map_err(|e| Failure::io(&format!("检查目录 {}", cur.display()), &e))?;
+                    if !resolved.starts_with(real_root) || !meta.is_dir() || !resolved.is_dir() {
+                        return Err(Failure::new(conflict_code, format!("{label} 的父目录指向工程外，拒绝写入。")));
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    fs::create_dir(&cur).map_err(|err| Failure::io(&format!("创建目录 {}", cur.display()), &err))?;
+                }
+                Err(e) => return Err(Failure::io(&format!("检查目录 {}", cur.display()), &e)),
+            }
+        }
+    }
+    let parent = target.parent().unwrap_or(real_root);
+    let canon_parent = fs::canonicalize(parent)
+        .map_err(|e| Failure::io(&format!("检查目录 {}", parent.display()), &e))?;
+    if !canon_parent.starts_with(real_root) {
+        return Err(Failure::new(conflict_code, format!("{label} 的父目录指向工程外，拒绝写入。")));
+    }
+    if fs::symlink_metadata(target).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(Failure::new(conflict_code, format!("{label} 是符号链接，拒绝覆盖。")));
+    }
+    Ok(())
+}
+
+pub fn write_in_project(real_root: &Path, target: &Path, label: &str, conflict_code: &'static str, data: &[u8]) -> Outcome<()> {
+    ensure_parent_in_project(real_root, target, label, conflict_code)?;
+    write_atomic(target, data)
+}
+
+pub fn write_json_in_project(real_root: &Path, target: &Path, label: &str, conflict_code: &'static str, value: &Value) -> Outcome<()> {
+    ensure_parent_in_project(real_root, target, label, conflict_code)?;
+    write_json(target, value)
+}
+
 pub fn unix_now() -> (u64, u32) {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     (now.as_secs(), now.subsec_millis())

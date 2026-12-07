@@ -1,0 +1,65 @@
+{
+  "at": "2026-11-04T17:48:32.290Z",
+  "project": "/private/var/folders/b0/df_pc2213nj1ld31vtwzl5cm0000gn/T/nodu-workbench-ui-3hijmr_1/projects/ui-1793814488607",
+  "results": [
+    {
+      "check": "eight registered production panes",
+      "pass": true,
+      "tabs": [
+        "在线调试",
+        "Keil 导入",
+        "外设与接线",
+        "运行观测",
+        "构建配置",
+        "工程交付",
+        "工具包",
+        "OneNET / MQTT"
+      ]
+    },
+    {
+      "check": "save build profile via RPC and editor lease",
+      "pass": true
+    },
+    {
+      "check": "profile activate and actual Keil-gated GCC batch build",
+      "pass": true
+    },
+    {
+      "check": "peripheral review and transactional apply via actual GUI",
+      "pass": true
+    },
+    {
+      "check": "delivery independent GCC rebuild and report publication",
+      "pass": true
+    },
+    {
+      "check": "toolkit integrity check via actual manager",
+      "pass": true
+    },
+    {
+      "check": "cloud model import without live cloud credentials",
+      "pass": true
+    },
+    {
+      "check": "Keil target inspection and actual GCC import through GUI",
+      "pass": true
+    },
+    {
+      "check": "telemetry rejects absent real serial connection",
+      "pass": true
+    },
+    {
+      "check": "800px window without horizontal page overflow",
+      "pass": true,
+      "overflow": {
+        "width": 748,
+        "scroll": 748
+      }
+    },
+    {
+      "check": "browser runtime errors",
+      "pass": true,
+      "errors": []
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "devin": {
+    "org_id": "org-9bb1f415b69140b39f93fd8b77c9b3f8"
+  },
+  "shell": {
+    "setup_complete": true
+  },
+  "theme_mode": "dark",
+  "agent": {
+    "model": "claude-opus-5-5-xhigh",
+    "preferred_family_models": {
+      "fusion": "fusion-gpt-6-2-sol-max-fast-sidekick-swe-2-1-medium",
+      "swe-2-1": "swe-2-1-max"
+    }
+  },
+  "permissions": {
+    "allow": [
+      "Fetch(domain:*)"
+    ],
+    "deny": [
+      "Exec(git --git-dir)",
+      "Exec(git --work-tree)",
+      "Exec(git -C)",
+      "Exec(git -c)",
+      "Exec(git add)",
+      "Exec(git am)",
+      "Exec(git apply)",
+      "Exec(git bisect)",
+      "Exec(git branch)",
+      "Exec(git checkout)",
+      "Exec(git checkout-index)",
+      "Exec(git cherry-pick)",
+      "Exec(git clean)",
+      "Exec(git clone)",
+      "Exec(git commit)",
+      "Exec(git config)",
+      "Exec(git fetch)",
+      "Exec(git filter-branch)",
+      "Exec(git gc)",
+      "Exec(git init)",
+      "Exec(git merge)",
+      "Exec(git mv)",
+      "Exec(git notes)",
+      "Exec(git prune)",
+      "Exec(git pull)",
+      "Exec(git push)",
+      "Exec(git read-tree)",
+      "Exec(git rebase)",
+      "Exec(git reflog)",
+      "Exec(git remote)",
+      "Exec(git replace)",
+      "Exec(git reset)",
+      "Exec(git restore)",
+      "Exec(git revert)",
+      "Exec(git rm)",
+      "Exec(git stash)",
+      "Exec(git submodule)",
+      "Exec(git switch)",
+      "Exec(git symbolic-ref)",
+      "Exec(git tag)",
+      "Exec(git update-index)",
+      "Exec(git update-ref)",
+      "Exec(git worktree)",
+      "Exec(openocd)",
+      "Exec(st-flash)",
+      "Exec(stm32flash)",
+      "Exec(sudo)",
+      "Write(/Applications/**)",
+      "Write(/Users/wangwei/Model/k210-studio/.devin/**)",
+      "Write(/Users/wangwei/Model/k210-studio/.git/**)",
+      "Write(/Users/wangwei/Model/k210-studio/artifacts/**)",
+      "Write(/Users/wangwei/Model/nodu-consolidation-backup-20261027-100612/**)",
+      "Write(/Users/wangwei/Model/nodu-release-0.2.4/**)",
+      "Write(/Users/wangwei/Project/**)",
+      "Write(~/.agents/**)",
+      "Write(~/.claude/**)",
+      "Write(~/.codeium/**)",
+      "Write(~/.codex/**)",
+      "Write(~/.config/devin/**)",
+      "Write(~/.nodu-dacir/**)",
+      "Write(~/.nodu/**)"
+    ]
+  },
+  "permission_mode": "dangerous"
+}

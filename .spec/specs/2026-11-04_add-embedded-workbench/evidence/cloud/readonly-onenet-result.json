@@ -1,0 +1,16 @@
+{
+  "readOnly": true,
+  "checkedAt": "2026-11-04T17:04:00.197Z",
+  "httpStatus": 200,
+  "platformCode": 0,
+  "queryParsed": true,
+  "fieldCount": 45,
+  "reportAgeSeconds": {
+    "newest": 264837.798,
+    "oldest": 271946.041
+  },
+  "needsFreshPhysicalDataVerification": true,
+  "temporaryPrivateConfigRemoved": true,
+  "freshFieldCount": 0,
+  "schemaValidFieldCount": 45
+}

@@ -1,0 +1,2 @@
+build-cli: scope-extension/resources/cli/nodu-cli.cjs (2.5 MiB, nodu 0.2.4)
+exit=0

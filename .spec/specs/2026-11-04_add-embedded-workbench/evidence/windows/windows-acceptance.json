@@ -1,0 +1,96 @@
+{
+  "platform": "win32",
+  "node": "v24.12.0",
+  "startedAt": "2026-11-04T16:40:16.491Z",
+  "toolkit": "E:\\Nodu-Full-0.2.4-Keil\\resources\\app\\node_modules\\@scope\\studio-extension\\resources\\toolkits\\stm32\\win32-x64",
+  "checks": [
+    {
+      "name": "Keil AC5/AC6 original project compilation",
+      "compatibility": "passed",
+      "compilation": "passed",
+      "targets": [
+        {
+          "name": "Nodu AC6",
+          "warnings": 0,
+          "log": "D:\\nodu-workbench-validation-20261105\\fixtures\\keil-f103\\.nodu\\keil-check-lyHOUI\\Nodu-AC6-8b51d013-93c4-4aee-8301-c2cf97e3aa15.log"
+        },
+        {
+          "name": "Nodu AC5",
+          "warnings": 0,
+          "log": "D:\\nodu-workbench-validation-20261105\\fixtures\\keil-f103\\.nodu\\keil-check-lyHOUI\\Nodu-AC5-a84bf141-5b12-4ee6-b4a4-96641323cc44.log"
+        }
+      ]
+    },
+    {
+      "name": "Nodu AC6 -> GCC through workbench",
+      "destination": "D:\\nodu-workbench-validation-20261105\\outputs\\Nodu-AC6",
+      "build": {
+        "status": "passed",
+        "compiler": "GCC",
+        "firmwareBytes": 7664,
+        "sha256": "61b2c9e042a7df54f46b12e1aafb926578bc96726e4010c70ca8ba8835b79e2d",
+        "verifiedAt": "2026-11-04T16:40:25.084Z"
+      }
+    },
+    {
+      "name": "Nodu AC6 imported source copy AC5/AC6",
+      "compatibility": "passed",
+      "compilation": "passed",
+      "targets": [
+        {
+          "name": "Nodu AC6",
+          "warnings": 0,
+          "log": "D:\\nodu-workbench-validation-20261105\\outputs\\Nodu-AC6\\Sources\\.nodu\\keil-check-5sTyhK\\Nodu-AC6-ce8b3f3d-2fac-46f7-bb8d-2347b31a9581.log"
+        },
+        {
+          "name": "Nodu AC5",
+          "warnings": 0,
+          "log": "D:\\nodu-workbench-validation-20261105\\outputs\\Nodu-AC6\\Sources\\.nodu\\keil-check-5sTyhK\\Nodu-AC5-9aa8d8a7-3e27-4545-a484-64d38ad487db.log"
+        }
+      ]
+    },
+    {
+      "name": "Nodu AC5 -> GCC through workbench",
+      "destination": "D:\\nodu-workbench-validation-20261105\\outputs\\Nodu-AC5",
+      "build": {
+        "status": "passed",
+        "compiler": "GCC",
+        "firmwareBytes": 7940,
+        "sha256": "9d7c888068540ee3afc675b396b25e31b69456ecc76f43953982d1964c015a8f",
+        "verifiedAt": "2026-11-04T16:40:32.600Z"
+      }
+    },
+    {
+      "name": "Nodu AC5 imported source copy AC5/AC6",
+      "compatibility": "passed",
+      "compilation": "passed",
+      "targets": [
+        {
+          "name": "Nodu AC6",
+          "warnings": 0,
+          "log": "D:\\nodu-workbench-validation-20261105\\outputs\\Nodu-AC5\\Sources\\.nodu\\keil-check-FiX7xm\\Nodu-AC6-baa0cd03-de31-4efd-a9f5-6aff688d227b.log"
+        },
+        {
+          "name": "Nodu AC5",
+          "warnings": 0,
+          "log": "D:\\nodu-workbench-validation-20261105\\outputs\\Nodu-AC5\\Sources\\.nodu\\keil-check-FiX7xm\\Nodu-AC5-a76f88a9-af3f-4dbd-8842-39dfbf749309.log"
+        }
+      ]
+    },
+    {
+      "name": "source project integrity",
+      "passed": true,
+      "sha256": "c3ef195a2254e40f058993f2a61c36919ddf12ff90fb219b43213df819acf8b2"
+    },
+    {
+      "name": "normal workbench Cloud status",
+      "passed": true
+    },
+    {
+      "name": "normal workbench global cancellation",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "completedAt": "2026-11-04T16:40:36.864Z"
+}

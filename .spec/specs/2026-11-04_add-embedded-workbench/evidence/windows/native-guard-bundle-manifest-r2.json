@@ -1,0 +1,750 @@
+{
+  "crossCompiledOn": "macOS",
+  "target": "x86_64-pc-windows-msvc",
+  "toolchain": "Rust 1.98.1 / cargo-xwin 0.23.1, existing offline xwin cache",
+  "linker": "Existing rust-lld via temporary argv wrapper",
+  "sourceRoot": "/tmp/nodu-win-guard-20261105",
+  "files": [
+    {
+      "path": "native-guard/nodu-embedded.exe",
+      "bytes": 3380224,
+      "sha256": "8e61f09c1d03052b94b8e866a78f6ad7f22c993500c7921a6e5d7a5225a996c1"
+    },
+    {
+      "path": "native-guard/nodu-embedded-tests.exe",
+      "bytes": 3553280,
+      "sha256": "795d98519bc22bece5bf8a877897a25caf873a4032faf4ba7625678133182de7"
+    },
+    {
+      "path": "native-guard/source/desktop/native/Cargo.toml",
+      "bytes": 2278,
+      "sha256": "4f4d1d2c56850f24fece2c41b1d4eba04472d74ea85177001063523952c52c1b"
+    },
+    {
+      "path": "native-guard/source/desktop/native/deny.toml",
+      "bytes": 151,
+      "sha256": "9cca15bcfac012397dac2624596470e3d7f545778694eed0664040731e3d003d"
+    },
+    {
+      "path": "native-guard/source/desktop/native/Cargo.lock",
+      "bytes": 43343,
+      "sha256": "c4579eb3cbb9c9d3f584c52a94983738a45c487b61dfe02dde58f31ca44e6781"
+    },
+    {
+      "path": "native-guard/source/desktop/native/rust-toolchain.toml",
+      "bytes": 66,
+      "sha256": "a7a23801522d469e93021507fc88e9f5651056fce0e6aa22b3d3157c5f3dc6fe"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/Cargo.toml",
+      "bytes": 508,
+      "sha256": "07b6ed49abdc2511ffa22ffe80ee5644619532be7608b45d89c724534abc0a30"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-mockboard/Cargo.toml",
+      "bytes": 252,
+      "sha256": "3da8786947b78103ee2fccef5d43aca601f653aceea19d91e02b60ee40282d1a"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-device/Cargo.toml",
+      "bytes": 771,
+      "sha256": "976e82286916c2c0c11f4d683730d401e11bd3012c59c5b71e61115262c7f4d8"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-maix-ide/Cargo.toml",
+      "bytes": 281,
+      "sha256": "5068f38f286c84ccfddfcebd6b2c1d4fb756ba34356d7f2a8107665b7e73ea60"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/Cargo.toml",
+      "bytes": 354,
+      "sha256": "fd58a1dff32b50467da1d69f82859f06562652fe2e4c6ac7e03cb62534cec85a"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-serial/Cargo.toml",
+      "bytes": 230,
+      "sha256": "e24c11aabb3d2299c6f0490143f382ae87288e964e0fc7717992cd713f37c7ad"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-tutor/Cargo.toml",
+      "bytes": 293,
+      "sha256": "36b4a986a27bf039fb873a83e4fe11ace72051dc3459b061c4f570c55cbed5c1"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-resources/Cargo.toml",
+      "bytes": 804,
+      "sha256": "7bb64983ce2a15c29fbbd9e049e041e32929de1e11f97796ee02c4fa1f128f57"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-repl/Cargo.toml",
+      "bytes": 299,
+      "sha256": "b98979e860ce88a744d140dcfc6ab49760a48dd2a57781321b9b3074bdef01bb"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-maix-connect/Cargo.toml",
+      "bytes": 264,
+      "sha256": "a9029384e18670484a8577ce892ee4e4d35213d2b9acad17138e269bb7efe981"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/Cargo.toml",
+      "bytes": 428,
+      "sha256": "7c09898ce01ed2275e7db58e68263f9014ae1f54fae3e33af53a9b47369314d1"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-protocol/Cargo.toml",
+      "bytes": 247,
+      "sha256": "f8289f7d7bd6846002d458e106339f28d0881b85d9c6aedda9abe962d5101e53"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-media/Cargo.toml",
+      "bytes": 304,
+      "sha256": "1235c6306873fedb5ba726a21a156b2645d5895f3e39b44aae2c9ef77bbf17a3"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-media/src/lib.rs",
+      "bytes": 30645,
+      "sha256": "4c763b8ebca321622887ebe5f9bc62418deebe10dfabac31f299fb72296ac13d"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-protocol/src/lib.rs",
+      "bytes": 12603,
+      "sha256": "e0d073a34366d6929c573d189550862cf315307a5dfa39f7c47bd58f997edc47"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/tests/session.rs",
+      "bytes": 8272,
+      "sha256": "b0e429a7cc963166f4ac0cb6df02e6c18a13b7e6bf921ee0e13841f2f8cc313e"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/tests/diff.rs",
+      "bytes": 17867,
+      "sha256": "4ff1d7867468706d711948ebc6cb9a707a46956ed07691de22897910547c1b7b"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/deflate.rs",
+      "bytes": 6137,
+      "sha256": "96fcf8cc267ff23a1c59dba43e90d7fe4a8413e12cf3f0c45377e5aed3d67adc"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/crc32.rs",
+      "bytes": 1435,
+      "sha256": "6353db1854e13272bd7eb63941354d36b42a8faceeb3d8648f65eb754fa285cb"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/error.rs",
+      "bytes": 5278,
+      "sha256": "50315bd5e8540f07f027791c85dee901cd586f3f322e76210e975530f8efafe2"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/lib.rs",
+      "bytes": 866,
+      "sha256": "6fcbb7dfbfa9589a558db21a136d2b0f0e842f4a6a88e20fec2a10634894be81"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/firmware.rs",
+      "bytes": 36140,
+      "sha256": "76c50d7e841c6b2db51c61a7308f8b078c11cbb2c14fd1aedf9feafa1ec8b062"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/pyjson.rs",
+      "bytes": 17717,
+      "sha256": "9ccf2c3b58676205a1f71fc774ff8ae754ea8cad4c975300ee155515bf265f5b"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/backup.rs",
+      "bytes": 5920,
+      "sha256": "7ef79691047410367aa54b3ad6d70c3ac2205245a6ca7325ead1960785de8b21"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/kflash.rs",
+      "bytes": 46662,
+      "sha256": "508b29a734f0f89809be8e74c4a5f7aaacde646f31e2fd0a18050294305cbf94"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/kfpkg.rs",
+      "bytes": 20814,
+      "sha256": "2b6f4804041413de83ad79e4c9e1c726a46e23e78d38f41774a14a58aa5b82ee"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/codec.rs",
+      "bytes": 11370,
+      "sha256": "41e71031f5ebbe3e3654fef1216081db730cefe768f59fddb7c6e1843bcfeb30"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/probe.rs",
+      "bytes": 17851,
+      "sha256": "d5f215126672bdb9277f4f20a3032f19bd23911a43f59775b11d45ed69ce5062"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/assets/isp_prog.bin",
+      "bytes": 16512,
+      "sha256": "757776d0055048262ef92bd04a9f8cbad13647ec4f5c1f59494489a88d571129"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/src/assets/probe.bin",
+      "bytes": 8688,
+      "sha256": "6e9843b2bf365637af3853b1d827fc832a1a5ac4cd8dc5f203053bf5d29833a2"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/tests/fixtures/session-expected.json",
+      "bytes": 77411,
+      "sha256": "61aff285b1635df3cae690a687ed52f45b9a3f7b717771632d976cd38833bbb7"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-kflash/tests/fixtures/python-expected.json",
+      "bytes": 861651,
+      "sha256": "8c8da574ef6973d137f09d11df99e855e74759877b4db81c89f9d72118041515"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-maix-connect/src/lib.rs",
+      "bytes": 6663,
+      "sha256": "4b068eb0ed0b2b4c5e9d7ad992a05da458d5827a5b9170b31d346224e655f96c"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-repl/src/pyrepr.rs",
+      "bytes": 7509,
+      "sha256": "0f4602e5460bf747f413859af78a6e613066520cb5d7ce54adac1537cdd07204"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-repl/src/lib.rs",
+      "bytes": 15581,
+      "sha256": "b336e3056ed54641783dc2dac65e8d2b656c8719b451ee4aa1b1826afc8a19d5"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-resources/tests/resources_integration.rs",
+      "bytes": 26661,
+      "sha256": "3c54f3f85014108e15d8183cba16a2259fd03a2540318383677261fbcc3e46de"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-resources/src/lib.rs",
+      "bytes": 23070,
+      "sha256": "e3a4876c7d1df2db39787bf4f88708f0aa98b7bc649bebabf8d05ad81cb04b71"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-resources/src/bin/nodu-resources.rs",
+      "bytes": 6942,
+      "sha256": "392438b12a3383e786be605337d84c2c313355cf4f1e1aa02bad2e9eedbfe004"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-tutor/src/lib.rs",
+      "bytes": 16381,
+      "sha256": "097a08ae7d3211543bf954420ab61b111db1fc85f2b2ae979d49b61dce2236ae"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-tutor/src/main.rs",
+      "bytes": 658,
+      "sha256": "4cc25895e5432622b6bb743b68fdc8904710b2653b286f799bd35851e7cef320"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-serial/src/lib.rs",
+      "bytes": 7833,
+      "sha256": "94bb56893666e1459f61ccbc674f09b017f25eab569ca40b99a0bf94b6ab0a47"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/examples/reference_probe.rs",
+      "bytes": 562,
+      "sha256": "9cd9c50b73c2145895746fecf82b340967cde994ccb67a2de981476037a3e8d3"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/tag36artoolkit.bin",
+      "bytes": 4096,
+      "sha256": "cfb34ba8bbf88329c729eecc7fd29d845eb02c19fa3c57629cd3fdeddbe5fdb3"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/tag36h11.bin",
+      "bytes": 4696,
+      "sha256": "ffe5149e5800eb160cde85db3578d99f7585dadff54983b6c570eaa5b277b846"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/tag36h10.bin",
+      "bytes": 18560,
+      "sha256": "1c4aa851701b8af7e5466cc730db1bf4908f7ba0b48ea6e7aa5cb3ac7ca90495"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/rb825_table.bin",
+      "bytes": 256,
+      "sha256": "ce57accfbc497e1f53698defa95b322b866b674850b03b373bea658ccf3502cf"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/tag16h5.bin",
+      "bytes": 240,
+      "sha256": "257864968dd7e00b684a3044e309e9496c9d23fec70c9234526450da0a12151b"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/tag25h9.bin",
+      "bytes": 280,
+      "sha256": "5887bb2a3b300a9d19584786956c185e831a43c46fba566a232cc97e6926562b"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/README.md",
+      "bytes": 1442,
+      "sha256": "c5a4326643493b035c74d1c4b38427befcda0244b32aba1ac4a37b5edb178b5e"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/tag25h7.bin",
+      "bytes": 1936,
+      "sha256": "4aae6b219e9fa685714d4934d36bd6c59df7d9d5d17b517d60c2617273306a2f"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/yuv_table.bin",
+      "bytes": 196608,
+      "sha256": "3934e95630e51d66299c5147b8ce1b1f04aef5bc5ffd9825ff64297293872a48"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/g826_table.bin",
+      "bytes": 256,
+      "sha256": "64ea6b7da77b8c4187efece59de6901c34f3842e2c1df361a72d077bc176e74f"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/rb528_table.bin",
+      "bytes": 32,
+      "sha256": "719619b7c8834183f73d1aa239a35a2fa5d620ca4080db37cfba15ee85f423a6"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/lab_table.bin",
+      "bytes": 196608,
+      "sha256": "77281d24e6b54e4631775bcdf31953d83bf9996bc69f8ae67b046a666506e48a"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/data/g628_table.bin",
+      "bytes": 64,
+      "sha256": "c0fd7b9765d50e9490e66130bad2cf3c4dc1c8f49a6edfcb713e415049b5331e"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/src/lib.rs",
+      "bytes": 14134,
+      "sha256": "2075db77d5ec6a3378d46cf25d625bfd936304440f447e1e683840fc06e13583"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-imaging/src/orb.rs",
+      "bytes": 8234,
+      "sha256": "a15d41c9ae86add9be2b59c2bdf1862a84f93e08beee1f39bcf7516ebf009bff"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-maix-ide/src/lib.rs",
+      "bytes": 50935,
+      "sha256": "d42c800f8de00dd7a0d8b843110fe2f19f3ac0ceb270205032269e74ca41ba67"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-maix-ide/tests/fixtures/frame-4x4.jpg",
+      "bytes": 828,
+      "sha256": "dd84ecf4077f6e2beeefc4d5218c8fada014148fd671ca84a9bbb296d974fc85"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-device/tests/terminal_integration.rs",
+      "bytes": 19304,
+      "sha256": "8ed97f94015c6bd3367328d2c3cc97f64c2bdaac2f5d8fff621cb4ee2e10d5e3"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-device/tests/pty_raw_mode.py",
+      "bytes": 4908,
+      "sha256": "d9d535a1c5abd444cf507495a85d39b5f78e557272302c491cdde92d1b0b1e96"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-device/tests/mock_integration.rs",
+      "bytes": 53111,
+      "sha256": "e668b365007bb87541e20ce61ecfec5a9a3579ca8953e48672ef83c2e7a92b73"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-device/src/terminal.rs",
+      "bytes": 32621,
+      "sha256": "2cf5f80289441fde40fbf7d4409b113721016e902da8904c9a9a0308894b269c"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-device/src/lib.rs",
+      "bytes": 102614,
+      "sha256": "9332937ccaba67ee85018d8bbb5ca537a6525bfc40d6b45eb341c5b973d80448"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-device/src/script.rs",
+      "bytes": 15776,
+      "sha256": "65feb3007e470df42597ac85f4534e0194f612cd4d13f0969d14fe9a1a41a120"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-device/src/main.rs",
+      "bytes": 4382,
+      "sha256": "ec6aa9a94cd3184415a512f22587cd89cb58b9007507940ac181520ba6ec7b63"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-device/src/flash.rs",
+      "bytes": 103096,
+      "sha256": "f3164ce6437d4b782f97d67ecae68bea7b5ed648e5e5ab10f0a78b4c8951f241"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-device/src/bin/nodu-terminal.rs",
+      "bytes": 891,
+      "sha256": "ac3a6075a731178b10ba4bda5a8014d1043cff9ad04a5b3ff6455266712c885c"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-mockboard/src/lib.rs",
+      "bytes": 30812,
+      "sha256": "ba49ef0820176f8bd387fb2a28a52c42fe6ac7aa95ba9b7d1c1405486a492a78"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-mockboard/src/bin/mock-bridge.rs",
+      "bytes": 2495,
+      "sha256": "848d9ce6b3d72051f26f855bf19d04ba089ba1ede255fe0b62440060961a8f7e"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-mockboard/tests/fixtures/frame-320x240.jpg",
+      "bytes": 5811,
+      "sha256": "76989ed67976e2fd947632f6aac6e300735a38b8346e0af8d37a99deb683d79c"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/locks.rs",
+      "bytes": 4184,
+      "sha256": "b3f278b79cbc52146c52bba76120c28a17a8dfbe7ddb894f8c9678ca17261fa5"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/exchange.rs",
+      "bytes": 10146,
+      "sha256": "2ca2199b0fe6b973aac3d98c44316c84c25daf95f1ad53a22083a24a355c4520"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/util.rs",
+      "bytes": 5708,
+      "sha256": "3644b2785bd74aa480e22381ea1e07f19a8274f1e9a909e61ae4847a055829e5"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/toolkit.rs",
+      "bytes": 8912,
+      "sha256": "62e13982303c99668139a678bffc6470cadcd8b455fe508d7f6cf7230247a169"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/monitor.rs",
+      "bytes": 10578,
+      "sha256": "2fc8d89accc128d3f5973f0f2fff90fb4e5197f0b2fed1b38cc46954a874f9a0"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/stlink.rs",
+      "bytes": 20172,
+      "sha256": "66543659b349a6f1a9e4317f574617194e32c1d6ffcb67741940520828b27632"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/lib.rs",
+      "bytes": 603,
+      "sha256": "fa5d00b10f9ea00e5a2fdec8629eee812f47beb42b0c98ffea16dec278784a79"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/build.rs",
+      "bytes": 31512,
+      "sha256": "ca4d15b19ce3d942426622898a41122e2405f8fd9010a5fa10d48f6f4c722bb3"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/catalog.rs",
+      "bytes": 10479,
+      "sha256": "2c5ef4b90b85676173c3b0480f1e68a9f2be5b398c3ebbbd18c477794c282241"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/service.rs",
+      "bytes": 41078,
+      "sha256": "fddfd342b9330e0568eba7c23e2122085edd4f102f39c2a3daed8b47dfa10f15"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/proto.rs",
+      "bytes": 3055,
+      "sha256": "5c81b3b8a24b93e5f1c57f5db628ff2b92492c971009dce5f1ba722bc2bdfefa"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/project.rs",
+      "bytes": 25246,
+      "sha256": "c1e280d793bed572e2b733d8a632fbf649cdc50b7a79a9e0c5795f698f20fb3c"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/probes.rs",
+      "bytes": 7220,
+      "sha256": "72c78e944161d956c4004529e11e62fe6dc1ae8ab9edf5c8f76b9f594b6eac94"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/main.rs",
+      "bytes": 1809,
+      "sha256": "2ebffa9f74524763e8e12af39a76feb2e2280343cab1189b1a10298e79f42198"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/diag.rs",
+      "bytes": 14567,
+      "sha256": "81ad69279c3c43127a3b635661809d5cc6aac20f3119757a292b905c456649ba"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/process.rs",
+      "bytes": 9366,
+      "sha256": "a1ecc15b7cbf0aa9f3e28ea705a418e932c001ce16f24b2f8e63e8fcc405e029"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/auto_boot.rs",
+      "bytes": 4744,
+      "sha256": "0169c246d95fc8e222aa397085584f52c36e010e89c536e75aec9d50f444eb5b"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/flash.rs",
+      "bytes": 28257,
+      "sha256": "62f365a03cb3ec6205556c64a3ae5f9ade76f95cdb3020f75c4e2208f425ffaa"
+    },
+    {
+      "path": "native-guard/source/desktop/native/crates/nodu-embedded/src/uart.rs",
+      "bytes": 19450,
+      "sha256": "c885beb68da7c58d1788955bd218e4e4a5b43d30cba3db7f62114c5914752b20"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/diagnostics.zh-CN.json",
+      "bytes": 5945,
+      "sha256": "5d5de4fa2003567e9095b80ce760698485b0b2395e9799861e30c0232a5a77bf"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/chips/STM32F407ZGTx.json",
+      "bytes": 1278,
+      "sha256": "1109a2336e206d15daaad727ec1187b9a23f55a4404758ae0846c776767f1d27"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/chips/STM32F103C8Tx.json",
+      "bytes": 1007,
+      "sha256": "b78b5b277d1b9e1df5c7cee632d4eccfe78c4c4458a2e413c035a6916d909517"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/keil/sources.json",
+      "bytes": 1096,
+      "sha256": "0162984afadc3710d021e978862988c44edb7152eb418d7ed85affb96dd3ba26"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/keil/LICENSE.md",
+      "bytes": 11357,
+      "sha256": "b645e89bbfb6accf914cf7adca011712bf90055391fdd55f2af6439d98aa36d4"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/keil/startup_stm32f407xx.s",
+      "bytes": 28409,
+      "sha256": "fee58e4c0dfe7986560c4d529b67c63c4e846b2ee8e62c49e8e0db701f2ea700"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/keil/LICENSE-f4.md",
+      "bytes": 9757,
+      "sha256": "dadb755f51d36614173b28c5790cb4a991e8f4cc822e5b634fd66a4f4145824d"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/keil/startup_stm32f103xb.s",
+      "bytes": 12055,
+      "sha256": "7828f544a385ccb4a51434528255383602b9a872fd193b250ea8e02218243002"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/templates.json",
+      "bytes": 576,
+      "sha256": "f482fe19a18312e3df48f31bda91d00e666be979541fff3aa911b4ae55389983"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/common/.clangd",
+      "bytes": 264,
+      "sha256": "4700610beac3f58035263bb139b1444ae308b7de3fa49458f0f3fca53b243e92"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/common/CMakeLists.txt",
+      "bytes": 290,
+      "sha256": "f241a0ea975b023af881a5d49fef756db0436f2dc3e5ea32f281151666299499"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/common/CMakePresets.json",
+      "bytes": 663,
+      "sha256": "7b6f11ef2bbda8ec9c96a5ff5e64ea75c54a9272391c11b8de25a0e113a95e83"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/common/.clang-format",
+      "bytes": 265,
+      "sha256": "dd7d118c3c33a89284e3b0d7619c1511c693e62dc484b52dea3fe9cbaea7f6db"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/common/gitignore",
+      "bytes": 22,
+      "sha256": "fac77134e556ad4ae590f814aa30065fbccb4d7e1bb71ed673a99787b95527cf"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/uart-hello/Core/Src/main.c",
+      "bytes": 783,
+      "sha256": "dde066c7e76700a400c1c35477d0fc4fa3ec4545a38f8d3a9db4c3471a6f157b"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/family-f4/Core/Src/stm32f4xx_hal_msp.c",
+      "bytes": 237,
+      "sha256": "6dcf9d323a05bbad05504987b50e1a2754fd75b73c05a730b064f2eedcbbdf2c"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/common/cmake/arm-gcc.cmake",
+      "bytes": 1183,
+      "sha256": "2614808663a3da232ff336cb888ce61d8a20bc34d818b90033f845e158acf56f"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/common/cmake/nodu.cmake",
+      "bytes": 5090,
+      "sha256": "9507ebe8e3e2c8d81c38c970b52b4fe06cc40dd7682fb0f01739f15be76e8f8e"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/common/Linker/FLASH.ld",
+      "bytes": 1708,
+      "sha256": "f63eba93e1fe7bc0ed03f934fc4f0ee4f417356fa5da1336657ae665fe9c3ed7"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/common/Core/Inc/main.h",
+      "bytes": 223,
+      "sha256": "0d90de5f60090649fd345b0cefbe0f910c51d221cb9f2ceb8e52beb06b8bc040"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/common/Core/Inc/{{SERIES_LOWER}}_it.h",
+      "bytes": 443,
+      "sha256": "87b04b2ce574e391cb9a7f6c8b3cb4ffeb0aa4a3e7037cd00e12cd9ad14e8b97"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/common/Core/Src/syscalls.c",
+      "bytes": 1925,
+      "sha256": "6ee46aa9a9d6fc474af0a9b896c89a33d504c8fecedc4297678dcd41b9b84239"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/common/Core/Src/{{SERIES_LOWER}}_it.c",
+      "bytes": 757,
+      "sha256": "990dd924b3996827ee3052a0da9a74b84d1c4532cb750574f4f12ff2e98f7687"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/family-f1/Core/Src/stm32f1xx_hal_msp.c",
+      "bytes": 369,
+      "sha256": "ed48519831498348e6924ded6f8918f50265c608466dc2ca0effee7544a0ed32"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/empty/Core/Src/main.c",
+      "bytes": 432,
+      "sha256": "5aa03ce07278149236e0543d52b96f5265a7aaa23cf3dd68e83a51b490aca514"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/templates/blink/Core/Src/main.c",
+      "bytes": 1086,
+      "sha256": "936ad461630615145c4b2b42b273096772985cf8b863d03f90a9995bcc9950e1"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/generic-f103c8/1/board.json",
+      "bytes": 1612,
+      "sha256": "fe6029710c263468faf525c77a0cf09dc1c3ca7d9cc54e165b2f2a43dfd68f9f"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/generic-f103c8/1/Board/board_clock.c",
+      "bytes": 1082,
+      "sha256": "d6cdd5831abe792639e22a2ba65af7bdb223e64ac011e399016a05ab0d945b52"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/generic-f103c8/1/Board/board_uart.c",
+      "bytes": 1705,
+      "sha256": "97eaacc020da71ea2f8cc3ddc1507232daa02e57546299e3fe380eec201a4e9b"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/generic-f103c8/1/Board/board.h",
+      "bytes": 509,
+      "sha256": "b1a0a35c11a5f3e346fac442b1a899c3d1c10b527deb62ad1777580c8550528a"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/chip-f103c8/1/board.json",
+      "bytes": 1146,
+      "sha256": "4c54bedec9299c0029c463986f16f6974f2fcbc913bd568a9b000c3fee7e3fb1"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/chip-f103c8/1/Board/board_clock.c",
+      "bytes": 1082,
+      "sha256": "d6cdd5831abe792639e22a2ba65af7bdb223e64ac011e399016a05ab0d945b52"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/chip-f103c8/1/Board/board_uart.c",
+      "bytes": 1705,
+      "sha256": "97eaacc020da71ea2f8cc3ddc1507232daa02e57546299e3fe380eec201a4e9b"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/chip-f103c8/1/Board/board.h",
+      "bytes": 482,
+      "sha256": "0e98b64e464930fa2cc0f1f16cb1740bbc709f7ba473e975119ba97fbd9cb04b"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/alientek-explorer-f407/1/board.json",
+      "bytes": 1419,
+      "sha256": "0611ade29bf67765060a071a98f2047b6cc2faa58edc9342c4d075aadddc57e9"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/alientek-explorer-f407/1/Board/board_clock.c",
+      "bytes": 1282,
+      "sha256": "4a51ca6fe7630557b384fade51bdce5e13492953e7f0017edb58431206355a5a"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/alientek-explorer-f407/1/Board/board_uart.c",
+      "bytes": 1657,
+      "sha256": "fe728911efce0b4ae22e38afcd07fbd93febd718a28e53513a18e04fbd1ae4f3"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/alientek-explorer-f407/1/Board/board.h",
+      "bytes": 509,
+      "sha256": "b1a0a35c11a5f3e346fac442b1a899c3d1c10b527deb62ad1777580c8550528a"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/chip-f407zg/1/board.json",
+      "bytes": 1162,
+      "sha256": "bd32c931b18185300ec4b8135abcc07fa2a9f4358a1467fdf2974698990679e5"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/chip-f407zg/1/Board/board_clock.c",
+      "bytes": 1259,
+      "sha256": "8dd754b2267d83f4edc03f3a0d5a51c12962f54923dbaa099ce43925f0342401"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/chip-f407zg/1/Board/board_uart.c",
+      "bytes": 1657,
+      "sha256": "fe728911efce0b4ae22e38afcd07fbd93febd718a28e53513a18e04fbd1ae4f3"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/chip-f407zg/1/Board/board.h",
+      "bytes": 482,
+      "sha256": "0e98b64e464930fa2cc0f1f16cb1740bbc709f7ba473e975119ba97fbd9cb04b"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/dacir-f103-72mhz/1/board.json",
+      "bytes": 1242,
+      "sha256": "23addc7a65b1f42a97ab8859b9b4139ab88aae0bff1434855e5edc5f17ffec67"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/dacir-f103-72mhz/1/Board/board_clock.c",
+      "bytes": 970,
+      "sha256": "fb7ecbf6db118dacc95290fa6c68c2a616e0bb0fd2e4a345b683fc7fbdef3876"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/dacir-f103-72mhz/1/Board/board_uart.c",
+      "bytes": 1722,
+      "sha256": "7a1679237695c3c2deb7c301d47e1e1ef143f54edd8894f47777fd4b017eb5e1"
+    },
+    {
+      "path": "native-guard/source/desktop/scope-extension/resources/stm32/boards/dacir-f103-72mhz/1/Board/board.h",
+      "bytes": 482,
+      "sha256": "0e98b64e464930fa2cc0f1f16cb1740bbc709f7ba473e975119ba97fbd9cb04b"
+    },
+    {
+      "path": "scope-extension/test/workbench-flash-layout.cjs",
+      "bytes": 5068,
+      "sha256": "44dff0abf8a0bd1be807f20f793132e2ca495a9665ddd5941c4e1389a76ec47d"
+    },
+    {
+      "path": "scope-extension/test/workbench-keil-import.cjs",
+      "bytes": 16962,
+      "sha256": "4155d88c373531f3dcbb3546cfddcae4c824f258f7b616900f7ce07d602e53cb"
+    },
+    {
+      "path": "scope-extension/test/workbench-profiles.cjs",
+      "bytes": 10917,
+      "sha256": "68834dc828535b01a671acf88b8d30012428b8f7cd382d7ae044b68fd1fdfdcb"
+    },
+    {
+      "path": "scope-extension/lib/node/nodu-keil-import.js",
+      "bytes": 26429,
+      "sha256": "e266d3021ceb3ad000c260d5733b6d8dee79f7fcb932f8a835a2b73b3447b94b"
+    },
+    {
+      "path": "scope-extension/lib/node/nodu-keil-import-model.js",
+      "bytes": 17901,
+      "sha256": "2b2590187b626a47277476ee2e1174746125377ef9e417b4a5ebbfcc59e3636e"
+    },
+    {
+      "path": "scope-extension/lib/node/nodu-build-profiles.js",
+      "bytes": 14636,
+      "sha256": "a9a67734b39c5d6fa7cc12c554789ed308f8b0f45f0abbb7158777380d96eb1c"
+    }
+  ],
+  "revision": "r2"
+}

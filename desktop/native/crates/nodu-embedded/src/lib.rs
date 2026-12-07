@@ -6,18 +6,27 @@
 
 pub mod build;
 pub mod catalog;
+pub mod components;
 pub mod diag;
 pub mod flash;
+pub mod fonts;
+pub mod hooks;
+pub mod host_test;
 pub mod locks;
+pub mod manifest;
 pub mod monitor;
+pub mod observe;
 pub mod probes;
 pub mod process;
 pub mod project;
 pub mod proto;
+pub mod reserve;
 pub mod service;
+pub mod size;
 pub mod stlink;
 pub mod toolkit;
 pub mod uart;
+pub mod upgrade;
 pub mod util;
 
 pub mod exchange;

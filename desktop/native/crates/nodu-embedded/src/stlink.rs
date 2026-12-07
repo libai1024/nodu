@@ -117,7 +117,9 @@ pub struct Markers {
 }
 
 impl Session<'_> {
-    fn args(&self, commands: &[String]) -> Vec<String> {
+    /// Probe selection, target script, `reset_config none` and speed: the configuration part
+    /// shared by one-shot steps and non-halting observation sessions (no ports, `init` or commands).
+    pub fn config_args(&self) -> Vec<String> {
         let mut args = vec![
             "-s".into(),
             self.toolkit.openocd_scripts().display().to_string(),
@@ -133,10 +135,16 @@ impl Session<'_> {
         // Nodu can read its device ID and say which chip is on the board.
         args.extend(["-c".into(), "set CPUTAPID 0".into()]);
         args.extend(["-f".into(), self.chip.openocd_target().to_string()]);
+        for command in ["reset_config none".to_string(), format!("adapter speed {}", self.board.stlink_speed())] {
+            args.extend(["-c".into(), command]);
+        }
+        args
+    }
+
+    fn args(&self, commands: &[String]) -> Vec<String> {
+        let mut args = self.config_args();
         for command in [
-            "reset_config none".to_string(),
-            format!("adapter speed {}", self.board.stlink_speed()),
-            "gdb_port disabled".into(),
+            "gdb_port disabled".to_string(),
             "telnet_port disabled".into(),
             "tcl_port disabled".into(),
             "init".into(),

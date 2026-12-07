@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>STM32 开发与调试界面 · 设计示意图</title>
+<link rel="stylesheet" href="../../../../desktop/node_modules/@vscode/codicons/dist/codicon.css">
+<link rel="stylesheet" href="mock.css">
+</head>
+<body>
+<script src="kit.js"></script>
+<script src="figures-debug.js"></script>
+<script src="figures-parts.js"></script>
+<script src="figures-tools.js"></script>
+<script>
+// 每张图一个 .stage；render.cjs 按 data-id 逐张截图到 ../images/。
+for (const f of FIGS) {
+    const el = document.createElement('section');
+    el.className = 'fig';
+    el.innerHTML = `<h2>${f.id} · ${f.title}</h2><div class="stage ${f.theme}" data-id="${f.id}">${f.html}</div>`;
+    document.body.appendChild(el);
+}
+// 标注：给带 data-n 的元素放一个编号。data-np 指定位置：默认左上角；r 右上角；b 左下角；
+// t 上方居中；u 下方居中；m 左侧垂直居中。字体就绪后再量位置。
+document.fonts.ready.then(() => {
+for (const stage of document.querySelectorAll('.stage')) {
+    const base = stage.getBoundingClientRect();
+    for (const el of stage.querySelectorAll('[data-n]')) {
+        const r = el.getBoundingClientRect(), pos = el.dataset.np || '', mid = r.left + r.width / 2 - 10;
+        const [x, y] = pos === 'r' ? [r.right - 26, r.top - 10] : pos === 'b' ? [r.left - 10, r.bottom - 10]
+            : pos === 't' ? [mid, r.top - 22] : pos === 'u' ? [mid, r.bottom - 2]
+            : pos === 'm' ? [r.left, r.top + r.height / 2 - 10] : [r.left - 10, r.top - 10];
+        const note = document.createElement('span');
+        note.className = 'note'; note.textContent = el.dataset.n;
+        note.style.left = `${Math.max(2, Math.min(base.width - 22, x - base.left))}px`;
+        note.style.top = `${Math.max(2, Math.min(base.height - 22, y - base.top))}px`;
+        stage.appendChild(note);
+    }
+}
+document.body.dataset.ready = '1';
+});
+</script>
+</body>
+</html>

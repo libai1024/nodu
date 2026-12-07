@@ -33,11 +33,15 @@ pub struct Env<'a> {
     pub rules: &'a Rules,
     pub out: &'a Output,
     pub cancel: &'a AtomicBool,
+    /// Bundled bitmap fonts (`resources/fonts`) for `fonts` entries.
+    pub fonts: &'a Path,
+    /// Client PATH for resolving bare hook program names (`None` uses the sidecar's `PATH`).
+    pub host_path: Option<&'a str>,
 }
 
 /// Held for the duration of a configure or build; released on drop.
 #[derive(Debug)]
-struct BuildLock(fs::File);
+pub struct BuildLock(fs::File);
 
 impl Drop for BuildLock {
     fn drop(&mut self) {
@@ -45,14 +49,16 @@ impl Drop for BuildLock {
     }
 }
 
-fn lock_build(project: &Project) -> Outcome<BuildLock> {
-    let dir = project.state_dir();
-    fs::create_dir_all(&dir).map_err(|e| Failure::io("创建 .nodu", &e))?;
+pub fn lock_build(project: &Project) -> Outcome<BuildLock> {
+    let real_root = fs::canonicalize(&project.root)
+        .map_err(|e| Failure::io(&format!("打开工程目录 {}", project.root.display()), &e))?;
+    let lock_file = real_root.join(".nodu").join("build.lock");
+    crate::util::ensure_parent_in_project(&real_root, &lock_file, ".nodu/build.lock", "badPath")?;
     let file = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join("build.lock"))
+        .open(&lock_file)
         .map_err(|e| Failure::io("打开编译锁", &e))?;
     file.try_lock_exclusive()
         .map_err(|_| Failure::new("buildBusy", "这个工程正在另一个窗口中编译。"))?;
@@ -87,11 +93,14 @@ fn diag_context(project: &Project, toolkit: &Toolkit) -> Context {
 fn run_tool(env: &Env<'_>, project: &Project, args: &[String], timeout: Duration, parser: &mut Parser, phase: &str, build_id: &str) -> Outcome<process::Finished> {
     let progress = Regex::new(r"^\[(\d+)/(\d+)\] (.*)$").expect("regex");
     let out = env.out;
+    // preBuild hooks already ran in the sidecar; the nodu_prebuild target skips them.
+    let mut child_env = env.toolkit.child_env();
+    child_env.insert("NODU_HOOKS_DONE".into(), "1".into());
     process::run(
         &env.toolkit.cmake(),
         args,
         &project.root,
-        &env.toolkit.child_env(),
+        &child_env,
         timeout,
         &|| env.cancel.load(Ordering::Relaxed),
         &mut |line| {
@@ -109,7 +118,11 @@ fn run_tool(env: &Env<'_>, project: &Project, args: &[String], timeout: Duration
 
 /// Run `cmake --preset` when the build directory is missing or was
 /// configured with a different toolkit or options. Returns whether it ran.
-fn ensure_configured(env: &Env<'_>, project: &Project, clean: bool, parser: &mut Parser, build_id: &str) -> Outcome<Option<process::Finished>> {
+/// `refresh` reruns CMake on an unchanged configuration so new sources (from hooks) reach `compile_commands.json`.
+fn ensure_configured(env: &Env<'_>, project: &Project, clean: bool, refresh: bool, parser: &mut Parser, build_id: &str) -> Outcome<Option<process::Finished>> {
+    if project.manifest.pointer("/build/sourceOnly").and_then(Value::as_bool).unwrap_or(false) {
+        return Err(Failure::new("sourceOnly", "当前工程仅记录芯片型号。请先补充 CMake 构建配置，再重新选择芯片或打开完整工程。"));
+    }
     let build_dir = project.build_dir();
     let stamp_path = project.state_dir().join("configure.json");
     let stamp = configure_stamp(project, env.toolkit);
@@ -118,7 +131,9 @@ fn ensure_configured(env: &Env<'_>, project: &Project, clean: bool, parser: &mut
     if clean {
         let _ = fs::remove_dir_all(&build_dir);
     } else if configured && current.as_ref() == Some(&stamp) {
-        return Ok(None);
+        if !refresh {
+            return Ok(None);
+        }
     } else {
         // A cache from another toolkit location holds stale compiler paths.
         let _ = fs::remove_file(build_dir.join("CMakeCache.txt"));
@@ -152,25 +167,128 @@ fn ensure_configured(env: &Env<'_>, project: &Project, clean: bool, parser: &mut
     Ok(Some(done))
 }
 
-/// Configure only (for the clangd compilation database).
-pub fn configure(env: &Env<'_>, project: &Project, force: bool) -> Outcome<Value> {
-    let _lock = lock_build(project)?;
-    // Refresh CMake's source/define list for IDE interoperability without deleting outputs.
-    if force { let _ = fs::remove_file(project.state_dir().join("configure.json")); }
-    let rules = Rules::default();
-    let mut parser = Parser::new(diag_context(project, env.toolkit), rules);
-    let ran = ensure_configured(env, project, false, &mut parser, "configure")?;
-    let ok = ran.as_ref().is_none_or(process::Finished::ok);
-    Ok(json!({"ok": ok, "ran": ran.is_some(), "compileCommands": project.build_dir().join("compile_commands.json").display().to_string(),
-              "diagnostics": parser.finish()}))
+/// Options of one `configure` request.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ConfigureRequest {
+    pub force: bool,
+    pub invalidate_current: bool,
+    pub prepare: bool,
+    pub clean: bool,
 }
 
-pub fn build(env: &Env<'_>, project: &Project, clean: bool, build_id: &str) -> Outcome<Value> {
+/// Configure only (for the clangd compilation database).
+/// `prepare` runs the preparation phase first, so a Keil check sees what hooks generate;
+/// `clean` wipes the build directory beforehand so hook/font outputs in it survive.
+pub fn configure(env: &Env<'_>, project: &Project, request: &ConfigureRequest) -> Outcome<Value> {
+    let ConfigureRequest { force, invalidate_current, prepare, clean } = *request;
+    let _lock = lock_build(project)?;
+    check_manifest(project)?;
+    if invalidate_current { let _ = fs::remove_file(project.state_dir().join("current-build.json")); }
+    // Refresh CMake's source/define list for IDE interoperability without deleting outputs unless `clean` is set.
+    if force || clean { let _ = fs::remove_file(project.state_dir().join("configure.json")); }
+    if clean {
+        let _ = fs::remove_dir_all(project.build_dir());
+    }
+    let rules = if prepare { env.rules.clone() } else { Rules::default() };
+    let mut parser = Parser::new(diag_context(project, env.toolkit), rules);
+    let mut prepared = Prepared::default();
+    if prepare {
+        let mut output = String::new();
+        match self::prepare(env, project, "configure", &mut output)? {
+            Ok(done) => prepared = done,
+            Err(stopped) => {
+                parser.add(stopped.diagnostic);
+                return Ok(json!({"ok": false, "ran": false, "phase": stopped.phase, "code": stopped.code, "message": stopped.message,
+                    "hooks": stopped.results, "diagnostics": parser.finish(), "output": process::tail(&output, 16_000)}));
+            }
+        }
+        for diagnostic in std::mem::take(&mut prepared.diagnostics) {
+            parser.add(diagnostic);
+        }
+    }
+    let refresh = clean || !prepared.hooks.is_empty() || prepared.fonts.iter().any(|f| f["changed"] == true);
+    let ran = ensure_configured(env, project, false, refresh, &mut parser, "configure")?;
+    let ok = ran.as_ref().is_none_or(process::Finished::ok);
+    let mut result = json!({"ok": ok, "ran": ran.is_some(), "compileCommands": project.build_dir().join("compile_commands.json").display().to_string(),
+              "diagnostics": parser.finish(), "inputDigest": project.input_digest(env.toolkit)});
+    if prepare {
+        result["hooks"] = json!(prepared.hooks);
+        result["fonts"] = json!(prepared.fonts);
+    }
+    Ok(result)
+}
+
+/// Output of the preparation phase.
+#[derive(Debug, Default)]
+pub struct Prepared {
+    pub hooks: Vec<Value>,
+    /// Generated font tables (`generateFonts` items).
+    pub fonts: Vec<Value>,
+    /// Warnings for the build log (declared hook outputs that are missing, missing glyphs).
+    pub diagnostics: Vec<Value>,
+}
+
+/// Preparation phase before CMake configures (contracts §2): preBuild hooks, then generated
+/// sources such as fonts. Runs once per build: inside `build`, or in `configure {prepare}`
+/// when the following `build {prepared, expectedInputDigest}` skips it.
+pub fn prepare(env: &Env<'_>, project: &Project, build_id: &str, log: &mut String) -> Outcome<Result<Prepared, crate::hooks::Failed>> {
+    let hooks = match crate::hooks::run(env, project, build_id, log)? {
+        Ok(hooks) => hooks,
+        Err(stopped) => return Ok(Err(stopped)),
+    };
+    let mut diagnostics = crate::hooks::warnings(&hooks);
+    if env.cancel.load(Ordering::Relaxed) {
+        return Err(Failure::cancelled());
+    }
+    let fonts = match crate::fonts::generate(project, env.fonts) {
+        Ok(fonts) => fonts,
+        Err(error) => {
+            log.push_str(&format!("{}\n", error.message));
+            let diagnostic = json!({"source": "font", "severity": "error", "file": null, "code": error.code, "message": error.message});
+            return Ok(Err(crate::hooks::Failed { phase: "font", code: error.code, message: format!("字模生成失败：{}", error.message), diagnostic, results: hooks }));
+        }
+    };
+    diagnostics.extend(crate::fonts::diagnostics(&fonts));
+    Ok(Ok(Prepared { hooks, fonts, diagnostics }))
+}
+
+/// Options of one `build` request.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BuildRequest<'a> {
+    pub clean: bool,
+    /// Input digest a Keil check approved; the build refuses to start when inputs moved since.
+    pub expected_input: Option<&'a str>,
+    /// Attach the size report even below the Flash threshold.
+    pub size: bool,
+    /// `configure {prepare: true}` already ran the preparation phase. Honoured only together with
+    /// `expected_input`, so a caller cannot skip hooks without pinning the inputs it prepared.
+    pub prepared: bool,
+}
+
+/// New manifest fields are valid and the project's build files support them.
+pub fn check_manifest(project: &Project) -> Outcome<()> {
+    crate::manifest::validate(&project.manifest, &project.chip)?;
+    crate::upgrade::require(project, &project.manifest)?;
+    if !project.is_external() {
+        crate::manifest::libraries(&project.root, &project.manifest)?;
+    }
+    Ok(())
+}
+
+/// Flash at or above this share of usable space adds the largest symbols and files to the result.
+const SIZE_HINT_PERCENT: f64 = 80.0;
+
+pub fn build(env: &Env<'_>, project: &Project, build_id: &str, request: &BuildRequest<'_>) -> Outcome<Value> {
+    let BuildRequest { clean, expected_input, size, prepared } = *request;
     let _lock = lock_build(project)?;
     let started = Instant::now();
     let current_path = project.state_dir().join("current-build.json");
     let _ = fs::remove_file(&current_path);
-    let digest_before = project.input_digest(env.toolkit);
+    check_manifest(project)?;
+    let digest_initial = project.input_digest(env.toolkit);
+    if expected_input.is_some_and(|expected| expected != digest_initial) {
+        return Err(Failure::new("keilInputsChanged", "Keil 检查后工程输入已变化，请重新编译。"));
+    }
     let mut parser = Parser::new(diag_context(project, env.toolkit), env.rules.clone());
     let mut output = String::new();
 
@@ -182,7 +300,34 @@ pub fn build(env: &Env<'_>, project: &Project, clean: bool, build_id: &str) -> O
                "output": process::tail(output, 16_000), "ms": started.elapsed().as_millis() as u64})
     };
 
-    if let Some(done) = ensure_configured(env, project, clean, &mut parser, build_id)? {
+    // The preparation phase runs before configure so generated sources exist when CMake globs them.
+    // When `prepared` is active, cleaning ran before `configure {prepare: true, clean: true}` so
+    // hook/font outputs inside the build directory are preserved (contracts §2).
+    let skip_prepare = prepared && expected_input.is_some();
+    if clean && !skip_prepare {
+        let _ = fs::remove_dir_all(project.build_dir());
+    }
+    let (hooks, fonts) = if skip_prepare { (Vec::new(), Vec::new()) } else {
+        match prepare(env, project, build_id, &mut output)? {
+            Ok(done) => {
+                for diagnostic in done.diagnostics {
+                    parser.add(diagnostic);
+                }
+                (done.hooks, done.fonts)
+            }
+            Err(stopped) => {
+                parser.add(stopped.diagnostic);
+                let mut result = failed(parser, &output, stopped.phase);
+                result["code"] = json!(stopped.code);
+                result["message"] = json!(stopped.message);
+                result["hooks"] = json!(stopped.results);
+                return Ok(result);
+            }
+        }
+    };
+    let digest_before = if hooks.is_empty() && !fonts.iter().any(|f| f["changed"] == true) { digest_initial } else { project.input_digest(env.toolkit) };
+
+    if let Some(done) = ensure_configured(env, project, false, false, &mut parser, build_id)? {
         output.push_str(&done.output);
         if !done.ok() {
             return Ok(failed(parser, &output, "configure"));
@@ -199,12 +344,15 @@ pub fn build(env: &Env<'_>, project: &Project, clean: bool, build_id: &str) -> O
         return Ok(failed(parser, &output, "build"));
     }
     let diagnostics = parser.finish();
+    // Ninja prints the memory table only when it relinks; each preset keeps its own last table.
+    let cached = project.state_dir().join(if project.preset() == "debug" { "capacity.json".to_string() } else { format!("capacity-{}.json", project.preset()) });
     let mut capacity = diag::capacity(&output);
     if capacity.as_object().is_some_and(serde_json::Map::is_empty) {
-        capacity = read_json(&project.state_dir().join("capacity.json")).unwrap_or(capacity);
+        capacity = read_json(&cached).unwrap_or(capacity);
     } else {
-        let _ = write_json(&project.state_dir().join("capacity.json"), &capacity);
+        let _ = write_json(&cached, &capacity);
     }
+    let capacity = crate::reserve::adjust_capacity(&capacity, crate::reserve::bytes(project));
     let digest_after = project.input_digest(env.toolkit);
     let stale = digest_after != digest_before;
     if project.is_external() { normalize_external_artifacts(env.toolkit, project)?; }
@@ -216,12 +364,21 @@ pub fn build(env: &Env<'_>, project: &Project, clean: bool, build_id: &str) -> O
         }))?;
     }
     prune_artifacts(project);
-    Ok(json!({
+    let mut result = json!({
         "ok": true, "buildId": build_id, "stale": stale, "diagnostics": diagnostics,
         "errors": 0, "warnings": diagnostics.iter().filter(|d| d["severity"] == "warning").count(),
         "capacity": capacity, "artifact": artifact, "ms": started.elapsed().as_millis() as u64,
-        "output": process::tail(&output, 16_000),
-    }))
+        "output": process::tail(&output, 16_000), "hooks": hooks, "fonts": fonts, "prepared": skip_prepare,
+    });
+    let crowded = capacity.pointer("/FLASH/percent").and_then(Value::as_f64).is_some_and(|p| p >= SIZE_HINT_PERCENT);
+    if size || crowded {
+        let dir = project.state_dir().join("artifacts").join(artifact["bundleSha256"].as_str().unwrap_or_default());
+        match crate::size::report(env.toolkit, project, &dir, Some(&capacity), 5) {
+            Ok(report) => result["size"] = report,
+            Err(error) => result["sizeError"] = json!({"code": error.code, "message": error.message}),
+        }
+    }
+    Ok(result)
 }
 
 // CubeMX names its ELF after the project. Normalize only generated output.
@@ -261,8 +418,82 @@ fn tool_output(toolkit: &Toolkit, tool: &str, args: &[&str]) -> String {
         .unwrap_or_default()
 }
 
+/// objcopy's flat binary contains loadable section contents at their LMA, including
+/// initialized RAM data whose VMA is in RAM but whose initial bytes live in Flash.
+fn validate_flash_loads(sections: &str, flash_base: u64, flash_size: u64, binary_bytes: u64) -> Outcome<u64> {
+    let invalid = |message: &str| Failure::new("flashLayout", message);
+    let flash_end = flash_base.checked_add(flash_size)
+        .ok_or_else(|| invalid("芯片 Flash 地址范围无效。"))?;
+    if binary_bytes < 8 || binary_bytes > flash_size {
+        return Err(invalid("BIN 大小超出当前芯片的可烧写范围。"));
+    }
+    let header = Regex::new(r"^\s*\d+\s+(\S+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+2\*\*\d+\s*$").expect("regex");
+    let mut pending: Option<(String, u64, u64)> = None;
+    let mut loads = Vec::new();
+    for line in sections.lines() {
+        if let Some(capture) = header.captures(line) {
+            if pending.is_some() {
+                return Err(invalid("ELF 段信息不完整，无法确认烧写地址。"));
+            }
+            let size = u64::from_str_radix(&capture[2], 16).map_err(|_| invalid("ELF 段大小无效。"))?;
+            let lma = u64::from_str_radix(&capture[4], 16).map_err(|_| invalid("ELF 加载地址无效。"))?;
+            pending = Some((capture[1].to_string(), size, lma));
+            continue;
+        }
+        if let Some((name, size, lma)) = pending.take() {
+            let flags: Vec<&str> = line.trim().split(',').map(str::trim).collect();
+            if flags.first().is_none_or(|flag| flag.is_empty()) {
+                return Err(invalid("ELF 段属性为空，无法确认烧写地址。"));
+            }
+            if size == 0 || !flags.contains(&"LOAD") { continue; }
+            if !flags.contains(&"CONTENTS") || !flags.contains(&"ALLOC") {
+                return Err(invalid("ELF 加载段缺少内容或分配属性，无法转换为当前烧写格式。"));
+            }
+            let end = lma.checked_add(size).ok_or_else(|| invalid("ELF 加载地址溢出。"))?;
+            if lma < flash_base || end > flash_end {
+                return Err(Failure::new("flashLayout", format!("ELF 段 {name} 的加载范围 0x{lma:08x}–0x{end:08x} 超出当前芯片 Flash。检查链接脚本中的加载地址。")));
+            }
+            loads.push((lma, end));
+        } else if line.split(',').any(|flag| flag.trim() == "LOAD") {
+            return Err(invalid("无法解析 ELF 加载段，未使用默认地址继续烧写。"));
+        }
+    }
+    if pending.is_some() || loads.is_empty() {
+        return Err(invalid("ELF 没有完整的 Flash 加载段，无法生成可烧写产物。"));
+    }
+    loads.sort_unstable();
+    let first = loads[0].0;
+    if first != flash_base {
+        return Err(Failure::new("flashLayout", format!("ELF 最低加载地址为 0x{first:08x}，当前 BIN 烧写地址固定为 0x{flash_base:08x}。请先适配 Bootloader 偏移布局，再重新编译。")));
+    }
+    let mut end = first;
+    for (start, next_end) in loads {
+        if start < end { return Err(invalid("ELF 加载段互相重叠，无法确认平面 BIN 的地址映射。")); }
+        end = next_end;
+    }
+    if end - first != binary_bytes {
+        return Err(invalid("BIN 长度与 ELF 加载地址跨度不一致，请检查 objcopy 和链接脚本设置。"));
+    }
+    Ok(first)
+}
+
+fn check_flash_layout(toolkit: &Toolkit, elf: &Path, binary: &Path, project: &Project) -> Outcome<u64> {
+    let bytes = fs::metadata(binary).map_err(|error| Failure::io("读取 BIN 大小", &error))?.len();
+    let file = external_tool_path(elf);
+    let output = std::process::Command::new(toolkit.gcc_tool("objdump"))
+        .args(["-h", &file]).env_clear().envs(toolkit.child_env()).output()
+        .map_err(|error| Failure::io("检查 ELF 加载地址", &error))?;
+    if !output.status.success() {
+        return Err(Failure::new("flashLayout", "无法读取 ELF 加载地址，请检查工具包后重新编译。")
+            .with_detail(json!({"output": String::from_utf8_lossy(&output.stderr).chars().take(4000).collect::<String>()})));
+    }
+    validate_flash_loads(&String::from_utf8_lossy(&output.stdout), project.chip.flash_base(), project.chip.flash_size(), bytes)
+}
+
 fn store_artifact(toolkit: &Toolkit, project: &Project, input_digest: &str, capacity: &Value, build_id: &str) -> Outcome<Value> {
     let build_dir = project.build_dir();
+    let flash_start = check_flash_layout(toolkit, &build_dir.join("firmware.elf"), &build_dir.join("firmware.bin"), project)?;
+    crate::reserve::check_image(project, fs::metadata(build_dir.join("firmware.bin")).map(|m| m.len()).unwrap_or(0))?;
     let mut hashes = Vec::new();
     for name in FILES {
         let path = build_dir.join(name);
@@ -296,18 +527,23 @@ fn store_artifact(toolkit: &Toolkit, project: &Project, input_digest: &str, capa
         return Err(Failure::new("badArtifact", format!("复位向量 0x{reset:08x} 不在 Flash 内。检查启动文件与链接脚本。")));
     }
     let symbols = tool_output(toolkit, "nm", &[&elf_text]);
+    crate::reserve::check_symbol(project, &symbols)?;
     let tick = Regex::new(r"(?m)^([0-9a-fA-F]{8}) [bBdD] uwTick$").expect("regex")
         .captures(&symbols).and_then(|c| u64::from_str_radix(&c[1], 16).ok());
-    let record = json!({
+    let mut record = json!({
         "schema": 1, "bundleSha256": bundle, "buildId": build_id, "createdAt": iso_now(), "createdMs": millis_now(),
         "project": project.name(), "mcu": chip.id(), "board": project.board.reference(),
         "binaryBytes": bin.len(), "binarySha256": hashes.iter().find(|(k, _)| k == "firmware.bin").map(|(_, v)| v.clone()),
         "fileSha256": hashes.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>(),
-        "initialStack": format!("0x{stack:08x}"), "resetVector": format!("0x{reset:08x}"),
+        "initialStack": format!("0x{stack:08x}"), "resetVector": format!("0x{reset:08x}"), "flashStart": format!("0x{flash_start:08x}"),
         "elfCpu": cpu, "tickAddress": tick, "capacity": capacity, "inputDigest": input_digest,
         "toolkit": toolkit.version(), "sdk": project.manifest.get("sdk"),
-        "erase": chip.erase_plan(bin.len() as u64),
+        "erase": crate::reserve::erase_plan(project, bin.len() as u64),
     });
+    let reserve = crate::reserve::status(project);
+    if !reserve.is_null() {
+        record["reserve"] = reserve;
+    }
     // An existing bundle directory is reused only if every file still matches.
     let intact = dir.join("artifact.json").is_file()
         && hashes.iter().all(|(name, digest)| sha256_file(&dir.join(name)).ok().as_deref() == Some(digest.as_str()));
@@ -392,12 +628,99 @@ pub fn current_artifact(project: &Project, toolkit: &Toolkit, bundle: Option<&st
     if bundle_digest(&hashes) != current_bundle {
         return Err(Failure::new("tampered", "产物摘要不一致，拒绝下载。重新编译。"));
     }
+    // Revalidate older cached artifacts too. Their record may predate this check.
+    check_flash_layout(toolkit, &dir.join("firmware.elf"), &dir.join("firmware.bin"), project)?;
+    crate::reserve::check_image(project, fs::metadata(dir.join("firmware.bin")).map(|m| m.len()).unwrap_or(0))?;
     Ok((record, dir))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn section(index: usize, name: &str, size: u64, vma: u64, lma: u64, flags: &str) -> String {
+        format!(" {index} {name} {size:08x} {vma:08x} {lma:08x} 00001000 2**2\n                  {flags}\n")
+    }
+
+    #[test]
+    fn flash_loads_include_initialized_ram_lma_and_ignore_noload_sections() {
+        let text = section(0, ".isr_vector", 0x100, 0x08000000, 0x08000000, "CONTENTS, ALLOC, LOAD, READONLY, DATA")
+            + &section(1, ".data", 0x20, 0x20000000, 0x08000100, "CONTENTS, ALLOC, LOAD, DATA")
+            + &section(2, ".bss", 0x500, 0x20000020, 0x08000120, "ALLOC")
+            + &section(3, ".debug_info", 0x300, 0, 0, "CONTENTS, READONLY, DEBUGGING, OCTETS");
+        assert_eq!(validate_flash_loads(&text, 0x08000000, 0x10000, 0x120).unwrap(), 0x08000000);
+        // A smaller application region can leave the top of the physical Flash untouched.
+        assert_eq!(validate_flash_loads(&text, 0x08000000, 0xf800, 0x120).unwrap(), 0x08000000);
+    }
+
+    #[test]
+    fn flash_loads_reject_bootloader_offset_even_with_an_in_range_reset_vector() {
+        let text = section(0, ".isr_vector", 0x200, 0x08004000, 0x08004000, "CONTENTS, ALLOC, LOAD, READONLY, DATA");
+        let error = validate_flash_loads(&text, 0x08000000, 0x10000, 0x200).unwrap_err();
+        assert_eq!(error.code, "flashLayout");
+        assert!(error.message.contains("0x08004000"));
+    }
+
+    #[test]
+    fn flash_loads_reject_out_of_range_data_and_overlapping_sections() {
+        let first = section(0, ".text", 0x100, 0x08000000, 0x08000000, "CONTENTS, ALLOC, LOAD, READONLY, CODE");
+        for data in [
+            section(1, ".data", 0x20, 0x20000000, 0x20000000, "CONTENTS, ALLOC, LOAD, DATA"),
+            section(1, ".data", 0x20, 0x20000000, 0x0800fff0, "CONTENTS, ALLOC, LOAD, DATA"),
+            section(1, ".data", 0x20, 0x20000000, 0x08000080, "CONTENTS, ALLOC, LOAD, DATA"),
+        ] {
+            assert_eq!(validate_flash_loads(&(first.clone() + &data), 0x08000000, 0x10000, 0x120).unwrap_err().code, "flashLayout");
+        }
+    }
+
+    #[test]
+    fn flash_loads_reject_empty_malformed_and_inconsistent_binary_layouts() {
+        for text in ["", "tool failed", " CONTENTS, ALLOC, LOAD", " 0 .text invalid 08000000 08000000 00001000 2**2\nCONTENTS, ALLOC, LOAD"] {
+            assert!(validate_flash_loads(text, 0x08000000, 0x10000, 0x100).is_err());
+        }
+        let text = section(0, ".text", 0x100, 0x08000000, 0x08000000, "CONTENTS, ALLOC, LOAD, READONLY, CODE");
+        for size in [0, 7, 0x80, 0x200, 0x10001] {
+            assert!(validate_flash_loads(&text, 0x08000000, 0x10000, size).is_err());
+        }
+    }
+
+    #[test]
+    fn flash_loads_accept_explicit_gaps_represented_by_binary_padding() {
+        let text = section(0, ".isr_vector", 0x100, 0x08000000, 0x08000000, "CONTENTS, ALLOC, LOAD, READONLY, DATA")
+            + &section(1, ".text", 0x100, 0x08000200, 0x08000200, "CONTENTS, ALLOC, LOAD, READONLY, CODE");
+        assert_eq!(validate_flash_loads(&text, 0x08000000, 0x10000, 0x300).unwrap(), 0x08000000);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cached_artifact_rechecks_real_layout_and_rejects_objdump_failure() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("project");
+        fs::create_dir(&root).unwrap();
+        let project = Project { root: root.clone(), manifest: json!({}),
+            chip: crate::catalog::Chip(json!({"flash": {"base": 0x08000000, "size": 0x10000}})),
+            board: crate::catalog::Board { value: json!({}), dir: root } };
+        let toolkit = Toolkit { root: temp.path().join("tools"), manifest: json!({"version": "test"}) };
+        let executable = toolkit.gcc_tool("objdump");
+        fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        let bytes = b"test-elf-or-bin!";
+        let hashes: Vec<(String, String)> = FILES.iter().map(|name| ((*name).to_string(), sha256_hex(bytes))).collect();
+        let bundle = bundle_digest(&hashes);
+        let directory = project.state_dir().join("artifacts").join(&bundle);
+        fs::create_dir_all(&directory).unwrap();
+        for name in FILES { fs::write(directory.join(name), bytes).unwrap(); }
+        write_json(&directory.join("artifact.json"), &json!({"fileSha256": hashes.iter().map(|(name, hash)| (name.clone(), json!(hash))).collect::<serde_json::Map<_, _>>()})).unwrap();
+        write_json(&project.state_dir().join("current-build.json"), &json!({"bundle": bundle, "inputDigest": project.input_digest(&toolkit)})).unwrap();
+        let output = |base| format!("#!/bin/sh\ncat <<'SECTIONS'\n{}SECTIONS\n", section(0, ".text", bytes.len() as u64, base, base, "CONTENTS, ALLOC, LOAD, READONLY, CODE"));
+        fs::write(&executable, output(0x08000000)).unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(current_artifact(&project, &toolkit, None).is_ok());
+        fs::write(&executable, output(0x08004000)).unwrap();
+        assert_eq!(current_artifact(&project, &toolkit, None).unwrap_err().code, "flashLayout");
+        fs::write(&executable, "#!/bin/sh\nexit 3\n").unwrap();
+        assert_eq!(current_artifact(&project, &toolkit, None).unwrap_err().code, "flashLayout");
+    }
 
     #[test]
     fn bundle_digest_matches_p0_record() {

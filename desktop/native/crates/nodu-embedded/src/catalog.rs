@@ -236,6 +236,7 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn catalog() -> Catalog {
         Catalog::new(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32"))
@@ -248,9 +249,42 @@ mod tests {
         assert!(boards.iter().any(|b| b["mcu"] == "STM32F103C8Tx"));
         assert!(boards.iter().any(|b| b["mcu"] == "STM32F407ZGTx"));
         // Unknown board wiring must never be guessed by the wizard.
-        for board in boards {
-            assert!(!board["templates"].as_array().unwrap().iter().any(|t| t["id"] == "blink"));
+        for board in boards.iter().filter(|b| b["led"].is_null()) {
+            assert!(!board["templates"].as_array().unwrap().iter().any(|t| t["id"] == "blink"), "{}", board["id"]);
         }
+    }
+
+    #[test]
+    fn blink_is_offered_only_with_a_verified_led() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = catalog().root;
+        fs::create_dir_all(temp.path().join("boards")).unwrap();
+        fs::copy(source.join("diagnostics.zh-CN.json"), temp.path().join("diagnostics.zh-CN.json")).unwrap();
+        for dir in ["chips", "templates"] {
+            fs::create_dir_all(temp.path().join(dir)).unwrap();
+        }
+        fs::copy(source.join("templates/templates.json"), temp.path().join("templates/templates.json")).unwrap();
+        for chip in ["STM32F103C8Tx", "STM32F407ZGTx"] {
+            fs::copy(source.join("chips").join(format!("{chip}.json")), temp.path().join("chips").join(format!("{chip}.json"))).unwrap();
+        }
+        let mut board = read_json(&source.join("boards/chip-f103c8/1/board.json")).unwrap();
+        board["templates"] = json!(["empty", "uart-hello", "blink"]);
+        let write = |id: &str, value: &Value| {
+            let dir = temp.path().join("boards").join(id).join("1");
+            fs::create_dir_all(&dir).unwrap();
+            crate::util::write_json(&dir.join("board.json"), value).unwrap();
+        };
+        board["id"] = json!("unverified");
+        board["leds"] = json!([{"pin": "PC13", "activeLow": true}]);
+        write("unverified", &board);
+        board["id"] = json!("verified");
+        board["leds"] = json!([{"pin": "PC13", "activeLow": true, "verified": "2026-12-06 原理图"}]);
+        write("verified", &board);
+        let listing = Catalog::new(temp.path()).listing().unwrap();
+        let offers = |id: &str| listing["boards"].as_array().unwrap().iter().find(|b| b["id"] == id).unwrap()["templates"]
+            .as_array().unwrap().iter().any(|t| t["id"] == "blink");
+        assert!(!offers("unverified"));
+        assert!(offers("verified"));
     }
 
     #[test]

@@ -8,6 +8,12 @@
 
 | 入口 | 内容 |
 | --- | --- |
+| [`nodu` 命令行与 MCP](cli.md) | PATH 安装、全命令参考、`--json` 输出与退出码、MCP Server 接入与安全边界 |
+| [`nodu.json` 工程配置](nodu-json.md) | 全部配置字段参考、第三方库与钩子、Flash 保留区、中文字模、升级构建文件与外部 CMake |
+| [嵌入式开发工作台](embedded-workbench.md) | 在线调试、不停机实时观测与显存镜像、RTT、体积明细、Keil 导入、外设接线、工程交付与云端联调 |
+| [F103 综合实战指南](guides/f103-field-workflow.md) | 从第三方库、字模、保留参数区、体积控制到单根 ST-LINK 联调与 AI Agent 闭环 |
+| [STM32 固件组件与板卡包](stm32-components.md) | `rtt`、`printf-lite`、`host-test`、`clock-hse72` 组件与 F103 核心板包 |
+| [Nodu 与 Keil 5 共用工程](keil-projects.md) | 双目标工程生成、第三方库分组、保留区宏核对与兼容门禁 |
 | [极简 IDE](design/minimal-ide/IMPLEMENTATION-2026-10-24.md) | 常驻功能栏、编译/烧录动作、设备设置、顶部搜索与设置入口 |
 | [AI 教学](ai-tutor/README.md) | 功能文档与最新集成记录 |
 | [工作台验收](ai-tutor/WORKBENCH-ACCEPTANCE-2026-10-24.md) | 新建、打开、参考项目与状态反馈 |

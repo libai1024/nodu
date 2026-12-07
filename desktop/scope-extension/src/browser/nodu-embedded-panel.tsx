@@ -13,8 +13,9 @@ import { CommandService, Emitter } from '@theia/core/lib/common';
 import { Message } from '@theia/core/shared/@lumino/messaging';
 import { C_COMMANDS } from './nodu-embedded-commands';
 import { Diagnostic } from '../common/nodu-embedded-protocol';
-import { NoduEmbeddedModel, PanelTab, formatBytes } from './nodu-embedded-model';
+import { NoduEmbeddedModel, PanelTab } from './nodu-embedded-model';
 import { NoduSelect } from './nodu-select';
+import { SizeSection } from './nodu-size-view';
 
 const LINE_ENDINGS: Record<string, string> = { lf: '\n', cr: '\r', crlf: '\r\n', none: '' };
 const LINE_ENDING_OPTIONS = [
@@ -43,6 +44,7 @@ export class NoduEmbeddedPanel extends ReactWidget {
     private paused: MonitorSnapshot | undefined;
     private sending = false;
     private frame: number | undefined;
+    private sizeOpen: boolean | undefined;
 
     @postConstruct()
     protected init(): void {
@@ -53,7 +55,7 @@ export class NoduEmbeddedPanel extends ReactWidget {
         this.addClass('scope-widget');
         this.addClass('nodu-c-panel');
         this.toDispose.push(this.model.onDidChange(() => this.update()));
-        this.toDispose.push(this.model.onDidChangeProject(() => { this.paused = undefined; this.follow = true; this.update(); }));
+        this.toDispose.push(this.model.onDidChangeProject(() => { this.paused = undefined; this.follow = true; this.sizeOpen = undefined; this.update(); }));
         const refreshPorts = (): void => {
             if (this.isVisible && this.model.panelTab === 'monitor' && !document.hidden) { void this.model.refreshPorts(); }
         };
@@ -134,7 +136,11 @@ export class NoduEmbeddedPanel extends ReactWidget {
             <div className="nodu-c-pane" id={`nodu-c-pane-${model.panelTab}`} role="tabpanel" aria-labelledby={`nodu-c-tab-${model.panelTab}`}>
                 {model.panelTab === 'problems' && this.problems()}
                 {model.panelTab === 'monitor' && this.monitor()}
-                {model.panelTab === 'output' && <pre ref={this.outputRef} className="nodu-c-log" tabIndex={0} aria-label="编译与下载输出" onScroll={this.onScroll}>{model.output.join('\n')}</pre>}
+                {model.panelTab === 'output' && <div className="nodu-c-output">
+                    <pre ref={this.outputRef} className="nodu-c-log" tabIndex={0} aria-label="编译与下载输出" onScroll={this.onScroll}>{model.output.join('\n')}</pre>
+                    {/* The hosted panel has no 问题 page of its own: capacity and size follow the build log. */}
+                    {this.hosted && this.sizeSection()}
+                </div>}
             </div>
         </div>;
     }
@@ -165,21 +171,28 @@ export class NoduEmbeddedPanel extends ReactWidget {
         return null;
     }
 
+    private async revealSource(file: string): Promise<void> {
+        const root = this.model.project?.path;
+        if (!root) { return; }
+        await this.editors.open(URI.fromFilePath(this.model.toLocal(root)).resolve(file), { mode: 'activate' });
+    }
+
+    private sizeSection(): React.ReactNode {
+        const build = this.model.lastBuild;
+        if (!build?.capacity) { return null; }
+        const model = this.model;
+        return <SizeSection capacity={build.capacity} report={build.size ?? model.sizeReport} loading={model.sizeLoading} error={model.sizeError || build.sizeError?.message || ''}
+            open={this.sizeOpen} reveal={file => void this.revealSource(file)}
+            toggle={open => {
+                this.sizeOpen = open; this.update();
+                if (open && !build.size && !model.sizeReport && build.ok && !this.model.diagnosticsStale) { void model.loadSizeReport(); }
+            }}/>;
+    }
+
     private problems(): React.ReactNode {
         const build = this.model.lastBuild;
         if (!build) { return <p className="nodu-c-empty">尚未编译</p>; }
-        const flash = build.capacity?.FLASH;
-        const ram = build.capacity?.RAM;
-        const capacity = flash && ram ? <div className="nodu-c-capacity" aria-label="容量">
-            {[['Flash', flash], ['RAM', ram]].map(([name, region]) => {
-                const r = region as { used: number; size: number; percent: number };
-                return <div key={name as string} className={`nodu-c-meter${r.percent > 90 ? ' nodu-c-meter-high' : ''}`}>
-                    <span>{name as string}</span>
-                    <span className="nodu-c-meter-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(r.percent)} aria-label={`${name as string} 已用 ${r.percent.toFixed(1)}%`}><span style={{ width: `${Math.min(100, r.percent)}%` }}/></span>
-                    <span>{formatBytes(r.used)} / {formatBytes(r.size)}（{r.percent.toFixed(1)}%）</span>
-                </div>;
-            })}
-        </div> : null;
+        const capacity = this.sizeSection();
         if (!build.diagnostics.length) {
             return <div>{this.model.diagnosticsStale && <p className="nodu-c-stale" role="status">已过期</p>}{capacity}<p className="nodu-c-empty">{build.ok ? '没有错误或警告。' : '编译失败，请查看编译输出。'}</p></div>;
         }
@@ -206,7 +219,8 @@ export class NoduEmbeddedPanel extends ReactWidget {
 
     private monitor(): React.ReactNode {
         const model = this.model;
-        const state = model.monitor;
+        const rtt = model.monitorSource === 'rtt';
+        const state = rtt ? model.rtt : model.monitor;
         const snapshot = this.snapshot();
         const canSend = state.open && state.state === 'open' && !model.monitorLocked;
         const send = async (): Promise<void> => {
@@ -223,14 +237,14 @@ export class NoduEmbeddedPanel extends ReactWidget {
             {/* Hosted: shown only when the panel is too narrow for the header row (CSS container query). */}
             <div className={`nodu-c-monitor-bar${this.hosted ? ' nodu-c-monitor-bar-hosted' : ''}`}>{this.connection()}</div>
             {model.monitorError && <div className="nodu-c-monitor-error" role="alert">{model.monitorError}</div>}
-            <pre ref={this.monitorRef} className="nodu-c-log nodu-c-monitor-log" tabIndex={0} aria-label="串口输出" aria-live="off" onScroll={this.onScroll}>
+            <pre ref={this.monitorRef} className="nodu-c-log nodu-c-monitor-log" tabIndex={0} aria-label={rtt ? 'RTT 输出' : '串口输出'} aria-live="off" onScroll={this.onScroll}>
                 {this.hex ? snapshot.hex : <>
                     {snapshot.lines.map((line, index) => <div key={index} className={`nodu-c-line-${line.kind}`}>{logLine(line, this.timestamps)}</div>)}
                     {snapshot.partial && <div className="nodu-c-line-data">{logLine({ text: snapshot.partial, kind: 'data', at: snapshot.partialAt }, this.timestamps)}</div>}
                 </>}
             </pre>
             <div className="nodu-c-monitor-input">
-                <input aria-label="发送到串口" placeholder="发送到开发板" value={this.draft} disabled={!canSend || this.sending}
+                <input aria-label={rtt ? '发送到 RTT' : '发送到串口'} placeholder="发送到开发板" value={this.draft} disabled={!canSend || this.sending}
                     onChange={event => { this.draft = event.currentTarget.value; this.update(); }}
                     onKeyDown={event => { if (event.key === 'Enter' && !(event.nativeEvent as KeyboardEvent).isComposing && event.keyCode !== 229) { event.preventDefault(); void send(); } }}/>
                 <NoduSelect aria-label="发送行尾" className="nodu-c-monitor-ending" value={this.lineEnding} options={LINE_ENDING_OPTIONS}
@@ -244,24 +258,34 @@ export class NoduEmbeddedPanel extends ReactWidget {
     private connection(): React.ReactNode {
         const model = this.model;
         const config = model.monitorConfig;
-        const state = model.monitor;
+        // RTT (channel 0 over the ST-LINK) is offered beside the serial ports; it needs no port.
+        const rtt = model.monitorSource === 'rtt';
+        const rttAvailable = !!model.project && !model.isArduino;
+        const state = rtt ? model.rtt : model.monitor;
         const status = state.state === 'open' ? '已连接'
-            : state.state === 'disconnected' ? '等待重连'
-            : state.state === 'lent' ? '下载中' : '未连接';
+            : state.state === 'disconnected' ? (rtt ? '已断开' : '等待重连')
+            : state.state === 'connecting' ? '连接中'
+            : state.state === 'lent' || state.state === 'suspended' ? '下载中' : '未连接';
+        const source = rtt ? state.port || 'rtt:0' : model.monitorPort;
         return <>
-                <span className={`nodu-c-monitor-state nodu-c-monitor-${state.state}`} role="status" title={status}><span className="scope-status-dot" aria-hidden="true"/><span className="nodu-c-monitor-label">{status}</span></span>
-            <NoduSelect aria-label="串口" className="nodu-c-monitor-port" disabled={model.monitorSettingsLocked || state.state === 'lent'} value={model.monitorPort}
+                <span className={`nodu-c-monitor-state nodu-c-monitor-${state.state}`} role="status" title={state.message || status}><span className="scope-status-dot" aria-hidden="true"/><span className="nodu-c-monitor-label">{status}</span></span>
+            <NoduSelect aria-label="串口" className="nodu-c-monitor-port" disabled={model.monitorSettingsLocked || state.state === 'lent'} value={source}
                 options={[{ value: '', label: '选择串口' },
                     ...(model.monitorPort && !model.ports.some(port => port.path === model.monitorPort) ? [{ value: model.monitorPort, label: `${model.monitorPort.replace('/dev/', '')}（未连接）` }] : []),
-                    ...model.ports.map(port => ({ value: port.path, label: port.path.replace('/dev/', '') }))]}
-                onChange={value => model.setMonitorPort(value)}/>
-            <NoduSelect aria-label="波特率" className="nodu-c-monitor-baud" disabled={model.monitorSettingsLocked || state.state === 'lent'} value={config.baud}
+                    ...model.ports.map(port => ({ value: port.path, label: port.path.replace('/dev/', '') })),
+                    ...(rttAvailable ? [{ value: 'rtt:0', label: 'RTT（ST-LINK）', detail: '通道 0' }] : [])]}
+                onChange={value => {
+                    if (value.startsWith('rtt:')) { model.setMonitorSource?.('rtt'); return; }
+                    if (rtt) { model.setMonitorSource?.('serial'); }
+                    model.setMonitorPort(value);
+                }}/>
+            {!rtt && <NoduSelect aria-label="波特率" className="nodu-c-monitor-baud" disabled={model.monitorSettingsLocked || state.state === 'lent'} value={config.baud}
                 options={[9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600].map(value => ({ value, label: String(value) }))}
-                onChange={value => void model.setOption('monitorBaud', Number(value))}/>
+                onChange={value => void model.setOption('monitorBaud', Number(value))}/>}
             <NoduSelect aria-label="编码" className="nodu-c-monitor-encoding" disabled={model.monitorSettingsLocked || state.state === 'lent'} value={config.encoding}
                 options={[{ value: 'utf-8', label: 'UTF-8' }, { value: 'gbk', label: 'GBK' }]}
                 onChange={value => void model.setOption('monitorEncoding', value)}/>
-            <button className="theia-button secondary" aria-busy={model.monitorBusy} disabled={!model.monitorPort || model.monitorLocked || state.state === 'lent'} onClick={() => void model.toggleMonitor()}>{state.open ? '关闭' : '打开'}</button>
+            <button className="theia-button secondary" aria-busy={model.monitorBusy} disabled={(!rtt && !model.monitorPort) || model.monitorLocked || state.state === 'lent'} onClick={() => void model.toggleMonitor()}>{state.open ? '关闭' : '打开'}</button>
         </>;
     }
 

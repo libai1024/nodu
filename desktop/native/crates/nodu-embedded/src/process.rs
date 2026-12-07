@@ -261,11 +261,23 @@ mod tests {
 
     #[test]
     fn timeout_ends_the_process_group() {
+        use nix::errno::Errno;
+        use nix::sys::signal::kill;
+        use nix::unistd::Pid;
+        let temp = tempfile::tempdir().unwrap();
+        let pid_file = temp.path().join("grandchild.pid");
         let cancel = AtomicBool::new(false);
         let started = Instant::now();
-        let error = sh("sleep 30 & sleep 30; wait", Duration::from_millis(300), &cancel).expect_err("timeout");
+        let script = format!("sleep 30 & echo $! > '{}'; sleep 30; wait", pid_file.display());
+        let error = sh(&script, Duration::from_millis(300), &cancel).expect_err("timeout");
         assert_eq!(error.code, "timeout");
         assert!(started.elapsed() < Duration::from_secs(5));
+        let gpid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while kill(Pid::from_raw(gpid), None) != Err(Errno::ESRCH) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(kill(Pid::from_raw(gpid), None), Err(Errno::ESRCH));
     }
 
     #[test]

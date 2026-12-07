@@ -1,0 +1,20 @@
+✔ absolute configuration references include foreign roots and Windows paths without treating URLs as paths (1.3806ms)
+✔ delivery rejects an existing destination and destinations inside the source before export (8.9753ms)
+✔ cancelled export removes its unpublished staging directory (11.7381ms)
+✔ standalone F103/F407 deliveries rebuild active profiles and wiring at both staging and final destinations (11376.728ms)
+✔ profile validation rejects generator expressions, repeated macro names and escaping paths (1.8413ms)
+✔ activation and deactivation preserve the original build defaults and enforce revisions (78.931ms)
+✔ batch cancellation stops before the next profile and restores all configuration files (73.6181ms)
+✔ batch records failed builds and preserves concurrent user configuration changes (122.1146ms)
+✔ dirty editors block mutation and late lease failure rolls back committed writes (14.5258ms)
+✔ persistent transaction recovery preserves bytes and refuses to overwrite later user edits (13.1711ms)
+﹣ tool cancellation kills the spawned compiler process group (0.1594ms) # SKIP
+✔ real ARM GCC consumes escaped macros, selected sources and exclusions through generated CMake (900.0895ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 11532.4157

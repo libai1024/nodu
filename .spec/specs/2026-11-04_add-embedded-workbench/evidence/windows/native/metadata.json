@@ -1,0 +1,25 @@
+{
+  "file": "nodu-embedded.exe",
+  "target": "x86_64-pc-windows-msvc",
+  "bytes": 3380224,
+  "sha256": "8e61f09c1d03052b94b8e866a78f6ad7f22c993500c7921a6e5d7a5225a996c1",
+  "compiledOn": "macOS using existing offline cargo-xwin/SDK cache",
+  "rustVersion": "1.98.1",
+  "cargoXwinVersion": "0.23.1",
+  "executedOn": "Windows 10 DESKTOP-F2B1361",
+  "rustLibraryTests": {
+    "passed": 49,
+    "failed": 0,
+    "ignored": 0
+  },
+  "layoutImportProfileTests": {
+    "passed": 28,
+    "failed": 0,
+    "skipped": 1
+  },
+  "skipDetail": "The POSIX process-group fixture is skipped; Windows taskkill process-tree behavior was independently verified in debug-process-smoke.json",
+  "nativeSourceMatchesCurrentWorkspace": true,
+  "sourceManifest": "../native-guard-source-manifest-r2.json",
+  "runtimeSummary": "../native-guard/summary-r2.json",
+  "flashLayoutEvidence": "../native-guard/layout-ts-windows-r2.txt"
+}

@@ -31,7 +31,9 @@ test('STM32 real-toolchain workflows', { skip: !available, timeout: 180000 }, as
     const board = 'generic-f103c8';
     try {
         await t.test('unknown LED is hidden and RPC cannot bypass verification', async () => {
-            const c = await call('catalog'); assert(c.boards.every(b => !b.templates.some(t => t.id === 'blink')));
+            // Boards without a verified LED never offer blink; packs with one may.
+            const c = await call('catalog'); assert(c.boards.every(b => b.led || !b.templates.some(t => t.id === 'blink')));
+            assert(!c.boards.find(b => b.id === board).templates.some(t => t.id === 'blink'));
             await assert.rejects(call('createProject', { parent: root, name: 'bad-led', board, template: 'blink', led: { port: 'C', pin: 13, activeLow: true } }), { code: 'needLed' });
             assert(!fs.existsSync(path.join(root, 'bad-led')));
         });

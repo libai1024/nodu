@@ -186,6 +186,11 @@ fn check_restore(image: &Image, identity: &Value) -> Outcome<()> {
     Ok(())
 }
 
+/// A restore rewrites the whole chip, reserved tail included.
+fn erase_plan(ctx: &Ctx<'_>, image: &Image) -> Value {
+    if image.restore_uid.is_some() { ctx.project.chip.erase_plan(image.bytes) } else { crate::reserve::erase_plan(ctx.project, image.bytes) }
+}
+
 fn compare_readback(readback: &Path, image: &Image) -> Outcome<String> {
     let digest = sha256_file(readback).map_err(|e| Failure::io("读取读回文件", &e))?;
     let _ = fs::remove_file(readback);
@@ -196,6 +201,10 @@ fn compare_readback(readback: &Path, image: &Image) -> Outcome<String> {
 }
 
 pub fn run(ctx: &Ctx<'_>, target: &Target<'_>, image: &Image, run_id: &str) -> Outcome<Value> {
+    // Whole-chip restores are the one write allowed to cover the reserved tail.
+    if image.restore_uid.is_none() {
+        crate::reserve::check_image(ctx.project, image.bytes)?;
+    }
     let started = Instant::now();
     let runs = ctx.project.state_dir().join("runs");
     fs::create_dir_all(&runs).map_err(|e| Failure::io("创建运行记录目录", &e))?;
@@ -279,7 +288,7 @@ fn run_stlink(ctx: &Ctx<'_>, target: &Target<'_>, image: &Image, run_id: &str, r
     step(ctx.out, run_id, "run", "done");
     Ok(json!({
         "ok": true, "method": "stlink", "identity": identity, "backup": backup,
-        "erase": ctx.project.chip.erase_plan(image.bytes), "bytes": image.bytes,
+        "erase": erase_plan(ctx, image), "bytes": image.bytes,
         "readbackSha256": digest, "running": ran["running"], "needsBootRestore": false,
     }))
 }
@@ -345,7 +354,7 @@ fn run_uart(ctx: &Ctx<'_>, target: &Target<'_>, image: &Image, run_id: &str, rea
         "boot": ctx.project.board.value.get("boot")}));
     Ok(json!({
         "ok": true, "method": "uart", "identity": identity, "backup": backup,
-        "erase": chip.erase_plan(image.bytes), "bytes": image.bytes,
+        "erase": erase_plan(ctx, image), "bytes": image.bytes,
         "readbackSha256": digest, "running": Value::Null, "needsBootRestore": true,
     }))
 }
@@ -415,7 +424,7 @@ fn run_uart_auto_link(ctx: &Ctx<'_>, target: &Target<'_>, image: &Image, run_id:
         step(ctx.out, run_id, "verify", "done"); step(ctx.out, run_id, "run", "running");
         crate::auto_boot::pulse(link, profile, false)?;
         step(ctx.out, run_id, "run", "done");
-        Ok(json!({"ok":true,"method":"uart","identity":identity,"backup":backup,"erase":chip.erase_plan(image.bytes),
+        Ok(json!({"ok":true,"method":"uart","identity":identity,"backup":backup,"erase":erase_plan(ctx, image),
             "bytes":image.bytes,"readbackSha256":digest,"running":Value::Null,"needsBootRestore":false,"autoBoot":true}))
     })();
     // Do not reset into a partially written image on failure. Only release the reset line.
@@ -487,6 +496,25 @@ mod tests {
                 assert_eq!(port.pins, ["rts:true","dtr:false","rts:false","rts:true","dtr:true","rts:false"]);
             }
         }
+    }
+
+    #[test]
+    fn images_reaching_the_reserved_tail_are_refused_before_any_device_access() {
+        let catalog = Catalog::new(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32"));
+        let dir = tempfile::tempdir().unwrap();
+        let project = Project { root: dir.path().to_path_buf(), manifest: json!({"flash": {"reserveTailKiB": 1}}),
+            chip: catalog.chip("STM32F103C8Tx").unwrap(), board: catalog.board("chip-f103c8").unwrap() };
+        let toolkit = Toolkit { root: dir.path().join("missing-toolkit"), manifest: json!({}) };
+        let backups = Backups::new(dir.path()); let out = Output::new(Box::new(std::io::sink())); let cancel = AtomicBool::new(false);
+        let ctx = Ctx { project: &project, toolkit: &toolkit, backups: &backups, out: &out, cancel: &cancel };
+        for method in ["stlink", "uart"] {
+            let target = Target { method, port: "/dev/nodu-none", probe: "usb:9-9", baud: 115200, skip_backup: true, expected_uid: None };
+            let image = Image { file: dir.path().join("firmware.bin"), bytes: 64 * 1024 - 1023, sha256: String::new(), bundle: None, tick: None, restore_uid: None };
+            let error = run(&ctx, &target, &image, "reserve").unwrap_err();
+            assert_eq!(error.code, "flashReserved", "{method}");
+            assert!(error.message.contains("0x0800fc00"));
+        }
+        assert!(!dir.path().join(".nodu").exists(), "refused before any run record or device step");
     }
 
     #[test]

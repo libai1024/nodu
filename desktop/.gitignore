@@ -14,6 +14,7 @@ node_modules/
 native/target/
 scope-extension/resources/bin/
 scope-extension/resources/imaging/
+scope-extension/resources/cli/nodu-cli.cjs
 # LGPL corresponding-source tarballs are fetched by build:media (pinned URL+SHA256);
 # keep them out of git, license texts/recipes are committed.
 scope-extension/resources/licenses/ffmpeg/*.tar.*

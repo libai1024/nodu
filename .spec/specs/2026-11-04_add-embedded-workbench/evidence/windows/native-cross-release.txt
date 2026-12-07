@@ -1,0 +1,2 @@
+   Compiling nodu-embedded v0.2.1 (/tmp/nodu-win-guard-20261105/desktop/native/crates/nodu-embedded)
+    Finished `release` profile [optimized] target(s) in 2.43s

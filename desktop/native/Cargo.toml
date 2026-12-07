@@ -55,6 +55,8 @@ nodu-maix-ide = { path = "crates/nodu-maix-ide" }
 nodu-maix-connect = { path = "crates/nodu-maix-connect" }
 nodu-media = { path = "crates/nodu-media" }
 nodu-kflash = { path = "crates/nodu-kflash" }
+nodu-probe = { path = "crates/nodu-probe" }
+nodu-font = { path = "crates/nodu-font" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serialport = "4.10.1"
@@ -71,3 +73,7 @@ tempfile = "3"
 ts-rs = "11"
 proptest = "1"
 crossterm = "0.29"
+
+# Builtin font decoding is about ten times slower without optimisation (debug sidecar, tests).
+[profile.dev.package.nodu-font]
+opt-level = 3

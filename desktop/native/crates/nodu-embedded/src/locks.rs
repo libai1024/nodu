@@ -53,6 +53,7 @@ fn acquire(name: &str, owner: &str, busy: impl FnOnce(Option<String>) -> Failure
         .map_err(|e| Failure::io("打开锁文件", &e))?;
     if file.try_lock_exclusive().is_err() {
         // K210 locks are empty files; ours carry an owner description.
+        // Windows mandatory locks can also prevent reading that description.
         let mut text = String::new();
         let _ = file.read_to_string(&mut text);
         let holder = serde_json::from_str::<serde_json::Value>(&text)
@@ -69,7 +70,7 @@ fn acquire(name: &str, owner: &str, busy: impl FnOnce(Option<String>) -> Failure
 pub fn lock_port(port: &str, owner: &str) -> Outcome<ResourceLock> {
     let digest = sha256_hex(canonical_port(port).as_bytes());
     acquire(&format!("{}.lock", &digest[..32]), owner, |holder| {
-        let who = holder.unwrap_or_else(|| "K210 设备连接或终端".to_string());
+        let who = holder.unwrap_or_else(|| "其他设备连接或终端".to_string());
         Failure::new("portBusy", format!("串口 {port} 正被{who}占用。先断开那边的连接，再重试。"))
     })
 }
@@ -88,12 +89,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn port_lock_excludes_second_owner_and_names_holder() {
+    fn port_lock_excludes_second_owner_and_reports_available_identity() {
         let port = "/dev/cu.nodu-embedded-lock-test";
         let first = lock_port(port, "STM32 串口监视器").expect("first");
         let error = lock_port(port, "串口下载").expect_err("second must fail");
         assert_eq!(error.code, "portBusy");
-        assert!(error.message.contains("STM32 串口监视器"), "{}", error.message);
+        assert!(error.message.contains("STM32 串口监视器")
+            || cfg!(windows) && error.message.contains("其他设备连接或终端"), "{}", error.message);
         drop(first);
         assert!(lock_port(port, "串口下载").is_ok());
     }

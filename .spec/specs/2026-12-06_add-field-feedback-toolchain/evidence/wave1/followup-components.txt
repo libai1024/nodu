@@ -1,0 +1,32 @@
+✔ component manifest is self-describing and every referenced file exists (10.405ms)
+✔ new F103 board packs carry sourced facts and the shared HSE clock implementation (6.649042ms)
+✔ clock-hse72 NMI edit: current templates already comply, legacy and CRLF projects are rewritten (4.175459ms)
+▶ host tests: RTT layout and ring buffers, printf-lite against libc, scaffold failure reporting
+  ✔ all component cases pass under the sanitizers the compiler supports (2368.262917ms)
+  ✔ a deliberate failure is reported with its location and does not stop later cases (1019.156542ms)
+  ✔ sanitizers abort a memory error; turning them off is reported (3867.95325ms)
+✔ host tests: RTT layout and ring buffers, printf-lite against libc, scaffold failure reporting (7273.708167ms)
+▶ components and board packs build with the real Arm toolchain and no warnings
+  ✔ kit-f103: every component option set compiles cleanly (4956.241208ms)
+  ✔ kit-f407: every component option set compiles cleanly (3767.330583ms)
+  ✔ bluepill-f103c8: board pack builds with HSE 72 MHz and its verified LED (3960.353084ms)
+  ✔ lckfb-dkx-f103c8: board pack builds with HSE 72 MHz and its verified LED (3606.3975ms)
+  ✔ printf-lite against newlib printf: real flash sizes on F103 (13735.2115ms)
+✔ components and board packs build with the real Arm toolchain and no warnings (30222.022417ms)
+ℹ kit-f103: sidecar scope-extension/resources/bin/darwin-arm64/nodu-embedded, nodu.json schema 1, build files 2
+ℹ kit-f407: sidecar scope-extension/resources/bin/darwin-arm64/nodu-embedded, nodu.json schema 1, build files 2
+ℹ flash bytes (text + data):
+baseline                     debug   3200 B  release   2732 B  (RAM 2656 B)
+newlib printf                debug   7088 B  release   6608 B  (RAM 3088 B)
+newlib printf + printfFloat  debug  17616 B  release  17136 B  (RAM 3456 B)
+nodu_printf                  debug   6800 B  release   5852 B  (RAM 2672 B)
+nodu_printf without %f       debug   5192 B  release   4376 B  (RAM 2672 B)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 37898.904792
+exit=0

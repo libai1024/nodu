@@ -1,0 +1,33 @@
+{
+  "passed": true,
+  "platform": "win32",
+  "checks": [
+    {
+      "name": "real Windows GDB MI start/load ELF/evaluate/set local breakpoint",
+      "passed": true,
+      "result": "done",
+      "intSize": "4",
+      "breakpoint": {
+        "number": "1",
+        "type": "breakpoint",
+        "disp": "keep",
+        "enabled": "y",
+        "addr": "0x08000250",
+        "func": "main",
+        "file": "D:/nodu-workbench-validation-20261105/outputs/.Nodu-AC6.nodu-import-AaLuj0/Sources/Core/Src/main.c",
+        "fullname": "D:/nodu-workbench-validation-20261105/outputs/.Nodu-AC6.nodu-import-AaLuj0/Sources/Core/Src/main.c",
+        "line": "7",
+        "thread-groups": [
+          "i1"
+        ],
+        "times": "0",
+        "original-location": "main"
+      }
+    },
+    {
+      "name": "Windows taskkill compiler process tree cancellation",
+      "passed": true
+    }
+  ],
+  "completedAt": "2026-11-04T16:43:38.214Z"
+}

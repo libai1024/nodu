@@ -102,3 +102,74 @@ test('first response readiness preserves active flash evidence; service loss cle
     child.emit('exit', 1);
     assert.equal(h.server.teachingEvidence.snapshot(root, bundle), undefined); assert.deepEqual(h.states(), [true, false]);
 });
+
+test('generateKeil passes prepare: true with hostPath to configure and surfaces preparation failures', async t => {
+    const generated = [];
+    const children = [], exports = {};
+    const lib = path.join(__dirname, '../lib/node');
+    const sandbox = {
+        exports, process, setTimeout, clearTimeout, __filename: path.join(lib, 'nodu-embedded-server.js'),
+        require(name) {
+            if (name.includes('inversify')) return { injectable: () => target => target };
+            if (name === 'child_process') return { spawn() {
+                const child = new EventEmitter(); child.requests = [];
+                child.stdout = new PassThrough(); child.stderr = new PassThrough();
+                child.stdin = new Writable({ write(chunk, _enc, cb) { child.requests.push(JSON.parse(chunk.toString())); cb(); } });
+                child.send = value => child.stdout.write(JSON.stringify(value) + '\n');
+                children.push(child); return child;
+            } };
+            if (name === './nodu-keil-project') return {
+                generateKeil: async (proj, db) => { generated.push({ path: proj.path, db }); return { created: true, changed: true, path: '/project/MDK-ARM/Nodu.uvprojx' }; },
+                keilStatus: async () => ({}),
+                openKeil: async () => ({}),
+            };
+            if (['./nodu-build-location', './nodu-monitor-encoding', './nodu-project-generator', './nodu-daxin-project'].includes(name)) return {};
+            return name.startsWith('.') ? require(path.resolve(lib, name)) : require(name);
+        }
+    };
+    vm.runInNewContext(fs.readFileSync(sandbox.__filename, 'utf8'), sandbox);
+    const server = new exports.NoduEmbeddedServer();
+    server.binary = () => '/unused/sidecar'; server.extensionDir = () => '/unused';
+    server.toolkitRoot = () => '/unused/toolkit'; server.dataDir = () => '/unused/data';
+    t.after(() => {
+        if (server.sidecar) server.failSidecar(server.sidecar, 'test cleanup');
+        for (const child of children) { child.stdout.end(); child.stderr.end(); child.stdin.end(); }
+    });
+
+    const projectStatus = { path: '/project', trusted: true, chip: { id: 'STM32F103C8Tx' }, manifest: {} };
+
+    // 1. Successful configure { prepare: true } proceeds to generateKeil.
+    const okCall = server.call('generateKeil', { path: '/project' });
+    const child = children[0];
+    assert.equal(child.requests[0].method, 'openProject');
+    child.send({ id: child.requests[0].id, result: projectStatus });
+    await new Promise(setImmediate);
+    const cfgReq = child.requests[1];
+    assert.equal(cfgReq.method, 'configure');
+    assert.equal(cfgReq.args.path, '/project');
+    assert.equal(cfgReq.args.force, true);
+    assert.equal(cfgReq.args.prepare, true);
+    assert.equal(typeof cfgReq.args.hostPath, 'string');
+    child.send({ id: cfgReq.id, result: { ok: true, compileCommands: '/project/build/debug/compile_commands.json' } });
+    const okRes = await okCall;
+    assert.equal(okRes.ok, true);
+    assert.deepEqual(generated, [{ path: '/project', db: '/project/build/debug/compile_commands.json' }]);
+
+    // 2. Failing preBuild hook / font preparation stops before generateKeil and preserves error code/message.
+    for (const [phase, code, message] of [
+        ['hook', 'hookFailed', '编译前钩子 gen 失败（退出码 2）'],
+        ['font', 'fontNotFound', '字模生成失败：找不到字体文件'],
+    ]) {
+        const failCall = server.call('generateKeil', { path: '/project' });
+        await new Promise(setImmediate);
+        child.send({ id: child.requests.at(-1).id, result: projectStatus });
+        await new Promise(setImmediate);
+        assert.equal(child.requests.at(-1).args.prepare, true);
+        child.send({ id: child.requests.at(-1).id, result: { ok: false, ran: false, phase, code, message, diagnostics: [{ source: phase, severity: 'error', message }] } });
+        const failRes = await failCall;
+        assert.equal(failRes.ok, false);
+        assert.equal(failRes.error.code, code);
+        assert.equal(failRes.error.message, message);
+    }
+    assert.equal(generated.length, 1, 'generateKeil was not called after failed preparation');
+});

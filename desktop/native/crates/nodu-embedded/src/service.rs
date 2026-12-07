@@ -23,6 +23,8 @@ use crate::locks;
 use crate::monitor::Monitor;
 use crate::process;
 use crate::project::{self, NewProject, Project, TrustStore};
+use crate::observe::{self, Observer};
+use crate::{components, manifest, reserve, size, upgrade};
 use crate::proto::{Failure, Outcome, Output, arg_bool, arg_opt_str, arg_str};
 use crate::stlink;
 use crate::uart;
@@ -30,11 +32,33 @@ use crate::toolkit::{self, Toolkit};
 use crate::util::{new_id, read_json, sha256_hex, write_atomic, write_json};
 
 const MAX_LINE: usize = 4 * 1024 * 1024;
+const RESTORE_RESERVE_NOTICE: &str = "整片恢复会把备份中的内容写回整个 Flash，包括末尾保留区，保留区现有的数据会被备份里的内容替换。";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Queue {
     Build,
     Device,
+}
+
+struct BusyGuard<'a>(&'a AtomicBool);
+
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+struct ResumeGuard<'a> {
+    observer: &'a Observer,
+    active: bool,
+}
+
+impl Drop for ResumeGuard<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.observer.resume();
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -53,7 +77,12 @@ struct Inner {
     device_cancel: AtomicBool,
     backups: Backups,
     trust: TrustStore,
+    observer: Observer,
+    fonts_dir: PathBuf,
 }
+
+/// Device-queue jobs that use the probe of a live observation link instead of suspending it.
+const OBSERVE_JOBS: [&str; 6] = ["readMemory", "readSymbols", "writeSymbol", "readFramebuffer", "observeOpen", "rttOpen"];
 
 #[derive(Debug)]
 struct ExternalPort { token: String, port: String, baud: u32, was_open: bool, lock: locks::ResourceLock }
@@ -65,10 +94,32 @@ pub struct Service {
 
 impl Service {
     pub fn new(resources: PathBuf, toolkit_root: PathBuf, data_dir: PathBuf, sink: Box<dyn std::io::Write + Send>) -> Self {
+        Self::with_fonts(resources, toolkit_root, data_dir, None, sink)
+    }
+
+    /// `fonts`: bundled bitmap fonts; defaults to `fonts/` next to the STM32 resources.
+    pub fn with_fonts(resources: PathBuf, toolkit_root: PathBuf, data_dir: PathBuf, fonts: Option<PathBuf>, sink: Box<dyn std::io::Write + Send>) -> Self {
+        let out = Arc::new(Output::new(sink));
+        let observer = Observer::openocd(Arc::clone(&out));
+        Self::assemble(resources, toolkit_root, data_dir, fonts, out, observer)
+    }
+
+    /// Tests inject the probe backend.
+    #[cfg(test)]
+    fn with_backend(resources: PathBuf, toolkit_root: PathBuf, data_dir: PathBuf, sink: Box<dyn std::io::Write + Send>, backend: Arc<dyn observe::Backend>) -> Self {
+        let out = Arc::new(Output::new(sink));
+        let observer = Observer::new(Arc::clone(&out), backend);
+        Self::assemble(resources, toolkit_root, data_dir, None, out, observer)
+    }
+
+    fn assemble(resources: PathBuf, toolkit_root: PathBuf, data_dir: PathBuf, fonts: Option<PathBuf>, out: Arc<Output>, observer: Observer) -> Self {
         let rules = Rules::load(&resources.join("diagnostics.zh-CN.json"));
+        let fonts_dir = fonts.unwrap_or_else(|| resources.parent().map_or_else(|| resources.join("fonts"), |p| p.join("fonts")));
         Self {
             inner: Arc::new(Inner {
-                out: Arc::new(Output::new(sink)),
+                out,
+                observer,
+                fonts_dir,
                 catalog: Catalog::new(&resources),
                 toolkit_root,
                 backups: Backups::new(&data_dir),
@@ -88,6 +139,12 @@ impl Service {
 
     /// Serve until stdin closes, then end every tool process still running.
     pub fn serve(&self, input: impl BufRead) {
+        self.serve_lines(input);
+        process::kill_all();
+    }
+
+    /// Requests until EOF, then stop jobs, the monitor and observation (OpenOCD) in order.
+    fn serve_lines(&self, input: impl BufRead) {
         for line in input.lines() {
             let Ok(line) = line else { break };
             if line.trim().is_empty() {
@@ -121,15 +178,16 @@ impl Service {
         if let Ok(mut monitor) = self.inner.monitor.lock() {
             monitor.close(&self.inner.out);
         }
-        process::kill_all();
+        self.inner.observer.shutdown();
     }
 }
 
 impl Inner {
     fn handle(inner: &Arc<Self>, id: Value, method: &str, args: Value) {
         let queue = match method {
-            "build" | "configure" | "checkToolkit" => Some(Queue::Build),
+            "build" | "configure" | "checkToolkit" | "test" | "generateFonts" => Some(Queue::Build),
             "identify" | "flash" | "reset" | "restore" | "inspectBoard" | "flashImage" | "restoreImage" | "resetBoard" => Some(Queue::Device),
+            m if OBSERVE_JOBS.contains(&m) => Some(Queue::Device),
             _ => None,
         };
         let Some(queue) = queue else {
@@ -153,11 +211,33 @@ impl Inner {
         let worker = Arc::clone(inner);
         let method = method.to_string();
         thread::spawn(move || {
-            let result = worker.job(&method, &args);
-            match queue {
-                Queue::Build => worker.build_busy.store(false, Ordering::Release),
-                Queue::Device => worker.device_busy.store(false, Ordering::Release),
-            }
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _busy = BusyGuard(match queue {
+                    Queue::Build => &worker.build_busy,
+                    Queue::Device => &worker.device_busy,
+                });
+                // Downloads, identification and resets take the probe from a live observation
+                // link and give it back afterwards (contracts §3.2).
+                let suspended = queue == Queue::Device && !OBSERVE_JOBS.contains(&method.as_str())
+                    && worker.observer.suspend("下载器正用于下载、识别或复位，观测暂停。");
+                let mut resume_guard = ResumeGuard { observer: &worker.observer, active: suspended };
+                let result = worker.job(&method, &args);
+                if resume_guard.active {
+                    resume_guard.active = false;
+                    worker.observer.resume();
+                }
+                result
+            }));
+            let result = match outcome {
+                Ok(res) => res,
+                Err(_) => {
+                    match queue {
+                        Queue::Build => worker.build_busy.store(false, Ordering::Release),
+                        Queue::Device => worker.device_busy.store(false, Ordering::Release),
+                    }
+                    Err(Failure::new("internal", "内部任务异常中止。"))
+                }
+            };
             worker.out.reply(&id, result);
         });
     }
@@ -199,8 +279,9 @@ impl Inner {
     fn project_status(&self, project: &Project) -> Value {
         let current = read_json(&project.state_dir().join("current-build.json")).ok();
         let toolkit = self.toolkit();
-        let stale = match (&current, &toolkit) {
-            (Some(current), Ok(toolkit)) => current.get("inputDigest").and_then(Value::as_str) != Some(project.input_digest(toolkit).as_str()),
+        let input_digest = toolkit.as_ref().ok().map(|t| project.input_digest(t));
+        let stale = match (&current, &input_digest) {
+            (Some(current), Some(digest)) => current.get("inputDigest").and_then(Value::as_str) != Some(digest.as_str()),
             _ => true,
         };
         let mut summary = project.summary();
@@ -208,11 +289,28 @@ impl Inner {
         summary["trusted"] = json!(self.trust.is_trusted(&project.root));
         summary["currentBuild"] = current.unwrap_or(Value::Null);
         summary["buildStale"] = json!(stale);
+        summary["inputDigest"] = json!(input_digest);
         summary["toolkit"] = match toolkit {
             Ok(t) => json!({"ok": true, "version": t.version(), "root": t.root.display().to_string()}),
             Err(f) => json!({"ok": false, "code": f.code, "message": f.message, "detail": f.detail}),
         };
+        summary["buildFiles"] = upgrade::status(project, &self.catalog);
+        summary["reserve"] = reserve::status(project);
+        summary["manifestError"] = match build::check_manifest(project) {
+            Ok(()) => Value::Null,
+            Err(f) => json!({"code": f.code, "message": f.message}),
+        };
         summary
+    }
+
+    /// Save manifest edits after the same checks a build makes.
+    fn save_manifest(project: &mut Project, edits: &[(&str, Option<Value>)], checked: bool) -> Outcome<()> {
+        let manifest = project.edited_manifest(edits);
+        if checked {
+            manifest::validate(&manifest, &project.chip)?;
+            upgrade::require(project, &manifest)?;
+        }
+        project.write_manifest(manifest)
     }
 
     fn quick(&self, method: &str, args: &Value) -> Outcome<Value> {
@@ -260,7 +358,9 @@ impl Inner {
                 result
             }
             "ping" => Ok(json!({"version": env!("CARGO_PKG_VERSION"), "bridgeProtocol": 1,
-                "capabilities": ["dacir.inspectBoard", "dacir.flashImage", "dacir.restoreImage", "dacir.resetBoard"]})),
+                "capabilities": ["dacir.inspectBoard", "dacir.flashImage", "dacir.restoreImage", "dacir.resetBoard",
+                    "build.libraries", "build.hooks", "flash.reserve", "size.report", "project.upgrade",
+                "observe.memory", "observe.session", "observe.rtt", "components", "fonts", "test.host"]})),
             "catalog" => self.catalog.listing(),
             "readToolkitLicense" => Toolkit::open(&self.toolkit_root)?.license_text(arg_str(args, "file")?),
             "checkToolkit" => {
@@ -310,6 +410,26 @@ impl Inner {
                 let project = self.project(args)?;
                 Ok(self.project_status(&project))
             }
+            "upgradeProject" => {
+                if self.build_busy.load(Ordering::Acquire) { return Err(Failure::new("buildBusy", "编译结束后再升级构建文件。")); }
+                let project = self.project(args)?;
+                self.trusted(&project)?;
+                let apply = arg_bool(args, "apply");
+                let _lock = if apply {
+                    Some(build::lock_build(&project).map_err(|f| {
+                        if f.code == "badPath" { Failure::new("upgradeConflict", f.message) } else { f }
+                    })?)
+                } else {
+                    None
+                };
+                upgrade::upgrade(&project, &self.catalog, apply)
+            }
+            "sizeReport" => {
+                let toolkit = self.toolkit()?;
+                let project = self.project(args)?;
+                let top = args.get("top").and_then(Value::as_u64).unwrap_or(20).clamp(1, 200) as usize;
+                size::project_report(&toolkit, &project, arg_opt_str(args, "bundle"), top)
+            }
             "createModule" => {
                 if self.build_busy.load(Ordering::Acquire) { return Err(Failure::new("buildBusy", "编译结束后再创建模块。")); }
                 project::create_module(&self.project(args)?, arg_str(args, "name")?)
@@ -328,11 +448,11 @@ impl Inner {
                     "monitorEncoding" if value == "utf-8" || value == "gbk" => ("/monitor/encoding", value),
                     "printfFloat" if value.is_boolean() => ("/build/printfFloat", value),
                     "chipVendor" if value == "st" || value == "compatible" => ("/target/vendor", value),
-                    "preset" if value == "debug" || value == "release" => ("/build/preset", value),
+                    "preset" if value == "debug" || value == "release" || value == "size-debug" => ("/build/preset", value),
                     "uartPort" if value.is_string() || value.is_null() => ("/flash/port", value),
                     _ => return Err(Failure::new("badRequest", "不支持的工程选项。")),
                 };
-                project.set_manifest(pointer, value)?;
+                Self::save_manifest(&mut project, &[(pointer, Some(value))], pointer == "/build/preset")?;
                 Ok(self.project_status(&project))
             }
             "setProjectOptions" => {
@@ -342,18 +462,36 @@ impl Inner {
                 let mut project = self.project(args)?;
                 let options = args["options"].as_object().ok_or_else(|| Failure::new("badRequest", "工程设置无效。"))?;
                 let mut values = Vec::new();
+                let mut checked = false;
                 for (key, value) in options {
+                    // Whole-value replacements of the v2 fields; null removes the field.
+                    let replaced = match key.as_str() {
+                        "reserveTailKiB" if value.is_u64() || value.is_null() => Some("/flash/reserveTailKiB"),
+                        "libraries" if value.is_object() || value.is_null() => Some("/build/libraries"),
+                        "includeDirs" if value.is_array() || value.is_null() => Some("/build/includeDirs"),
+                        "hooks" if value.is_object() || value.is_array() || value.is_null() => Some("/build/hooks"),
+                        "watch" if value.is_array() || value.is_null() => Some("/debug/watch"),
+                        "framebuffers" if value.is_array() || value.is_null() => Some("/debug/framebuffers"),
+                        "fonts" if value.is_array() || value.is_null() => Some("/fonts"),
+                        _ => None,
+                    };
+                    if let Some(pointer) = replaced {
+                        let value = if key == "hooks" && value.is_array() { json!({"preBuild": value}) } else { value.clone() };
+                        values.push((pointer, (!value.is_null()).then_some(value)));
+                        checked = true;
+                        continue;
+                    }
                     let pointer = match key.as_str() {
                         "autoBoot" => { crate::auto_boot::AutoBoot::parse(value, project.chip.id())?; "/flash/autoBoot" },
                         "printfFloat" if value.is_boolean() => "/build/printfFloat",
-                        "preset" if value == "debug" || value == "release" => "/build/preset",
+                        "preset" if value == "debug" || value == "release" || value == "size-debug" => { checked = true; "/build/preset" },
                         "chipVendor" if value == "st" || value == "compatible" => "/target/vendor",
-                        "keilAutoSync" if value.is_boolean() && !project.is_external() && project.manifest.pointer("/build/adapter").is_none() && project.chip.id() == "STM32F103C8Tx" => "/keil/autoSync",
+                        "keilAutoSync" if value.is_boolean() && project.manifest.pointer("/build/sourceOnly").and_then(Value::as_bool) != Some(true) && !project.is_external() && (project.manifest.pointer("/build/adapter").is_none() || project.manifest.pointer("/build/adapter").and_then(Value::as_str) == Some("nodu-hal-f103-72mhz-v1")) && matches!(project.chip.id(), "STM32F103C8Tx" | "STM32F407ZGTx") => "/keil/autoSync",
                         _ => return Err(Failure::new("badRequest", "不支持的工程设置。")),
                     };
-                    values.push((pointer, value.clone()));
+                    values.push((pointer, Some(value.clone())));
                 }
-                project.set_manifests(&values)?;
+                Self::save_manifest(&mut project, &values, checked)?;
                 Ok(self.project_status(&project))
             }
             "cancel" => {
@@ -403,6 +541,34 @@ impl Inner {
                 Ok(json!({"sent": data.len()}))
             }
             "monitorStatus" => Ok(self.monitor.lock().map(|m| m.status()).unwrap_or(json!({"open": false}))),
+            "listSymbols" => self.observer.list_symbols(&self.project(args)?, &self.toolkit()?, args),
+            "observeUpdate" => {
+                let project = args["path"].is_string().then(|| self.project(args)).transpose()?;
+                self.observer.update(project.as_ref(), args)
+            }
+            "observeClose" => self.observer.close(args),
+            "observeStatus" => Ok(self.observer.status()),
+            "rttWrite" => {
+                let data = match args.get("text").and_then(Value::as_str) {
+                    Some(text) if args.get("data").is_none() && !text.is_empty() && text.len() <= 65536 => text.as_bytes().to_vec(),
+                    _ => monitor_payload(args)?,
+                };
+                self.observer.rtt_write(&data, args)
+            }
+            "rttClose" => self.observer.rtt_close(args),
+            "rttStatus" => Ok(self.observer.rtt_status()),
+            "listComponents" => components::list(&self.catalog, &self.project(args)?),
+            "addComponent" => {
+                if self.build_busy.load(Ordering::Acquire) { return Err(Failure::new("buildBusy", "编译结束后再加入组件。")); }
+                let project = self.project(args)?;
+                let _lock = if arg_bool(args, "apply") {
+                    self.trusted(&project)?;
+                    Some(build::lock_build(&project)?)
+                } else {
+                    None
+                };
+                components::add(&self.catalog, &project, args)
+            }
             "clangd" => {
                 let toolkit = self.toolkit()?;
                 let project = self.project(args)?;
@@ -428,16 +594,45 @@ impl Inner {
         let toolkit = self.toolkit()?;
         if method == "inspectBoard" || method == "flashImage" || method == "restoreImage" || method == "resetBoard" { return self.dacir_device(method, args, &toolkit); }
         let project = self.project(args)?;
+        let watch = observe::Ctx { project: &project, toolkit: &toolkit, cancel: &self.device_cancel };
         match method {
+            "readMemory" => self.observer.read_memory(&watch, args),
+            "readSymbols" => self.observer.read_symbols(&watch, args),
+            "writeSymbol" => {
+                self.trusted(&project)?;
+                self.observer.write_symbol(&watch, args)
+            }
+            "readFramebuffer" => self.observer.read_framebuffer(&watch, args),
+            "observeOpen" => self.observer.open(&watch, args),
+            "rttOpen" => self.observer.rtt_open(&watch, args),
+            "generateFonts" => {
+                let _lock = build::lock_build(&project)?;
+                let fonts = crate::fonts::generate(&project, &self.fonts_dir)?;
+                Ok(json!({"fonts": fonts}))
+            }
+            "test" => {
+                self.trusted(&project)?;
+                let env = Env { toolkit: &toolkit, rules: &self.rules, out: &self.out, cancel: &self.build_cancel, fonts: &self.fonts_dir, host_path: None };
+                crate::host_test::run(&env, &project, args)
+            }
             "configure" | "build" => {
                 self.trusted(&project)?;
-                let env = Env { toolkit: &toolkit, rules: &self.rules, out: &self.out, cancel: &self.build_cancel };
+                let host_path = host_path_arg(args)?;
+                let env = Env { toolkit: &toolkit, rules: &self.rules, out: &self.out, cancel: &self.build_cancel, fonts: &self.fonts_dir, host_path };
                 if method == "configure" {
-                    return build::configure(&env, &project, arg_bool(args, "force"));
+                    let request = build::ConfigureRequest {
+                        force: arg_bool(args, "force"),
+                        invalidate_current: arg_bool(args, "invalidateCurrent"),
+                        prepare: arg_bool(args, "prepare"),
+                        clean: arg_bool(args, "clean"),
+                    };
+                    return build::configure(&env, &project, &request);
                 }
                 let build_id = new_id("b");
                 self.out.event("build.started", json!({"buildId": build_id, "path": project.root.display().to_string()}));
-                let result = build::build(&env, &project, arg_bool(args, "clean"), &build_id);
+                let request = build::BuildRequest { clean: arg_bool(args, "clean"), expected_input: arg_opt_str(args, "expectedInputDigest"),
+                    size: arg_bool(args, "size"), prepared: arg_bool(args, "prepared") };
+                let result = build::build(&env, &project, &build_id, &request);
                 let done = match &result {
                     Ok(value) => value.clone(),
                     Err(f) => json!({"ok": false, "buildId": build_id, "code": f.code, "message": f.message}),
@@ -484,7 +679,23 @@ impl Inner {
         let board = self.catalog.board("chip-f103c8@1")?;
         let root = self.data_dir.join("stm32").join("dacir-bridge");
         fs::create_dir_all(&root).map_err(|e| Failure::io("创建烧写记录目录", &e))?;
-        let project = Project { root, manifest: json!({"name":"DACIR", "kind":"stm32-hal"}), chip, board };
+        let mut project = Project { root, manifest: json!({"name":"DACIR", "kind":"stm32-hal"}), chip, board };
+        // Linked projects keep their reserved Flash tail out of bridge downloads too.
+        // When `projectPath` is supplied on `flashImage`, a missing/broken project, wrong chip or
+        // invalid `reserveTailKiB` fails closed instead of silently treating the reserve as 0.
+        let reserve_checked = if method == "flashImage" {
+            match self.bridge_reserve_kib(args, &project.chip)? {
+                Some(kib) => {
+                    if kib > 0 {
+                        project.manifest["flash"] = json!({"reserveTailKiB": kib});
+                    }
+                    Some(true)
+                }
+                None => Some(false),
+            }
+        } else {
+            None
+        };
         let transport = arg_opt_str(args, "method").unwrap_or("stlink");
         if !["stlink", "uart"].contains(&transport) { return Err(Failure::new("badRequest", "下载方式无效。")); }
         let probe = arg_opt_str(args, "probe").unwrap_or("");
@@ -579,13 +790,23 @@ impl Inner {
         write_atomic(&file, &bytes)?;
         let mut journal = json!({"operationId":operation,"state":"started","uid":uid,"probe":probe,
             "sha256":expected_sha,"bytes":bytes.len(),"method":transport,"port":port,"planId":args.get("planId"),"backup":args.get("backup"),"projectId":args.get("projectId"),"buildId":args.get("buildId")});
+        if let Some(checked) = reserve_checked {
+            journal["reserveChecked"] = json!(checked);
+        }
         write_json(&dir.join("operation.json"), &journal)?;
         let image = Image { file, bytes: bytes.len() as u64, sha256: expected_sha.to_string(), bundle: None, tick: None, restore_uid: if method == "restoreImage" { Some(uid.to_string()) } else { None } };
         let target = Target { method:transport, probe, port, baud:115200, skip_backup:false, expected_uid:Some(uid) };
         let ctx = Ctx { toolkit, project:&project, backups:&self.backups, out:&self.out, cancel:&self.device_cancel };
         let result = flash::run(&ctx, &target, &image, operation);
         match &result {
-            Ok(value) => { journal["state"] = json!("completed"); journal["result"] = value.clone(); },
+            Ok(value) => {
+                let mut value = value.clone();
+                if let Some(checked) = reserve_checked {
+                    value["reserveChecked"] = json!(checked);
+                }
+                journal["state"] = json!("completed");
+                journal["result"] = value;
+            }
             Err(error) => { journal["state"] = json!("failed"); journal["error"] = json!({"code":error.code,"message":error.message}); },
         }
         write_json(&dir.join("operation.json"), &journal)?;
@@ -634,8 +855,13 @@ impl Inner {
             expected_uid: None,
         };
         let run_id = new_id("r");
+        let erase = if method == "restore" { project.chip.erase_plan(image.bytes) } else { reserve::erase_plan(project, image.bytes) };
         self.out.event("flash.started", json!({"runId": run_id, "path": project.root.display().to_string(), "method": method_name, "restore": method == "restore",
-            "bytes": image.bytes, "erase": project.chip.erase_plan(image.bytes)}));
+            "bytes": image.bytes, "erase": erase}));
+        let restores_reserve = method == "restore" && reserve::bytes(project) > 0;
+        if restores_reserve {
+            self.out.event("flash.output", json!({"runId": run_id, "line": RESTORE_RESERVE_NOTICE}));
+        }
         let ctx = Ctx { toolkit, project, backups: &self.backups, out: &self.out, cancel: &self.device_cancel };
 
         // Serial ISP borrows the monitor's port lock and gives it back afterwards (§9).
@@ -656,7 +882,10 @@ impl Inner {
         } else {
             None
         };
-        let result = flash::run(&ctx, &target, &image, &run_id);
+        let result = flash::run(&ctx, &target, &image, &run_id).map(|mut value| {
+            if restores_reserve { value["reserveRestored"] = json!(true); value["notice"] = json!(RESTORE_RESERVE_NOTICE); }
+            value
+        });
         if let (Some((name, baud)), Some(lock)) = (resume, port_lock) {
             if let Ok(mut monitor) = self.monitor.lock() {
                 monitor.resume(&self.out, &name, baud, lock, profile);
@@ -668,6 +897,78 @@ impl Inner {
         };
         self.out.event("flash.done", done);
         result
+    }
+
+    fn bridge_reserve_kib(&self, args: &Value, expected_chip: &crate::catalog::Chip) -> Outcome<Option<u64>> {
+        let Some(raw) = args.get("projectPath").filter(|v| !v.is_null()) else {
+            return Ok(None);
+        };
+        let path_str = raw
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 4096 && !s.contains('\0'))
+            .ok_or_else(|| Failure::new("badRequest", "参数 projectPath 无效。"))?;
+        let path = Path::new(path_str);
+        let manifest = match Project::open(path, &self.catalog) {
+            Ok(linked) => {
+                if linked.chip.id() != expected_chip.id() {
+                    return Err(Failure::new(
+                        "wrongChip",
+                        format!("联动工程的目标芯片是 {}，与桥接烧写目标 {} 不一致，没有写入。", linked.chip.id(), expected_chip.id()),
+                    ));
+                }
+                linked.manifest
+            }
+            Err(_) => {
+                // An older sidecar may not know a newly added board pack; fall back to reading nodu.json directly.
+                let root = fs::canonicalize(path)
+                    .map_err(|e| Failure::new("notProject", format!("无法打开联动工程 {path_str}：{e}")))?;
+                let manifest_path = root.join("nodu.json");
+                if !manifest_path.is_file() {
+                    return Err(Failure::new("notProject", "联动工程目录里没有 nodu.json，拒绝下载。"));
+                }
+                let manifest = read_json(&manifest_path)?;
+                if !manifest.is_object() {
+                    return Err(Failure::new("badManifest", "nodu.json 不是有效的 JSON 对象。"));
+                }
+                if crate::util::str_field(&manifest, &["kind"]) != Some("stm32-hal") {
+                    return Err(Failure::new("notProject", "nodu.json 的 kind 不是 stm32-hal。"));
+                }
+                match crate::util::str_field(&manifest, &["target", "mcu"]) {
+                    Some(mcu) if mcu == expected_chip.id() => {}
+                    Some(mcu) => {
+                        return Err(Failure::new(
+                            "wrongChip",
+                            format!("联动工程的目标芯片是 {mcu}，与桥接烧写目标 {} 不一致，没有写入。", expected_chip.id()),
+                        ));
+                    }
+                    None => return Err(Failure::new("badManifest", "nodu.json 缺少 target.mcu。")),
+                }
+                manifest
+            }
+        };
+        let kib = match manifest.get("flash") {
+            None | Some(Value::Null) => 0,
+            Some(Value::Object(flash)) => match flash.get("reserveTailKiB") {
+                None | Some(Value::Null) => 0,
+                Some(value) => {
+                    let kib = value.as_u64().ok_or_else(|| {
+                        Failure::new("badManifest", "nodu.json：flash.reserveTailKiB 必须是非负整数。")
+                    })?;
+                    reserve::check(expected_chip, kib)?;
+                    kib
+                }
+            },
+            Some(_) => return Err(Failure::new("badManifest", "nodu.json：flash 必须是对象。")),
+        };
+        Ok(Some(kib))
+    }
+}
+
+fn host_path_arg(args: &Value) -> Outcome<Option<&str>> {
+    match args.get("hostPath") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s.len() <= 65_536 && !s.contains('\0') => Ok(Some(s.as_str())),
+        Some(_) => Err(Failure::new("badRequest", "参数 hostPath 无效。")),
     }
 }
 
@@ -732,5 +1033,245 @@ mod arduino_port_tests {
         assert!(!service.inner.device_busy.load(Ordering::Acquire));
         assert!(locks::lock_port(&port, "second client").is_ok());
         assert!(service.inner.quick("releaseExternalPort", &json!({"token": "owner", "restore": false})).is_err());
+    }
+}
+
+#[cfg(test)]
+mod observe_service_tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::observe::testing::{Sink, backend, project, toolkit};
+
+    fn service(dir: &Path) -> (Service, Sink, Arc<crate::observe::testing::FakeBackend>) {
+        let sink = Sink::default();
+        let fake = backend(dir);
+        let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32");
+        let toolkit_root = toolkit(dir).root;
+        let service = Service::with_backend(resources, toolkit_root, dir.join("data"), Box::new(sink.clone()), Arc::clone(&fake) as Arc<dyn observe::Backend>);
+        (service, sink, fake)
+    }
+
+    fn reply(sink: &Sink, id: u64) -> Value {
+        let lines = sink.wait(&format!("reply {id}"), |l| l.iter().any(|m| m["id"] == id));
+        lines.into_iter().find(|m| m["id"] == id).unwrap()
+    }
+
+    #[test]
+    fn downloads_suspend_and_resume_the_live_link() {
+        let temp = tempfile::tempdir().unwrap();
+        let (service, sink, fake) = service(temp.path());
+        let a = project(temp.path(), "a").root.display().to_string();
+        Inner::handle(&service.inner, json!(1), "observeOpen", json!({"path": a, "expressions": [], "rtt": true}));
+        let session = reply(&sink, 1)["result"]["session"].as_str().unwrap().to_string();
+        Inner::handle(&service.inner, json!(2), "flash", json!({"path": a}));
+        assert_eq!(reply(&sink, 2)["code"], "untrusted", "the download itself is refused before any device access");
+        let lines = sink.lines();
+        let states: Vec<&Value> = lines.iter().filter(|m| m["event"] == "observe.state" && m["data"]["session"] == session.as_str()).map(|m| &m["data"]["state"]).collect();
+        assert_eq!(states, ["suspended", "running"]);
+        assert_eq!(fake.connector.connects.load(Ordering::SeqCst), 2);
+        assert!(fake.connector.mock(0).is_shutdown());
+        Inner::handle(&service.inner, json!(3), "observeStatus", json!({}));
+        assert_eq!(reply(&sink, 3)["result"]["state"], "running");
+        Inner::handle(&service.inner, json!(4), "ping", json!({}));
+        let capabilities = reply(&sink, 4)["result"]["capabilities"].clone();
+        for wanted in ["observe.memory", "observe.session", "observe.rtt", "components", "fonts", "test.host"] {
+            assert!(capabilities.as_array().unwrap().iter().any(|c| c == wanted), "{wanted}");
+        }
+        service.inner.observer.shutdown();
+    }
+
+    #[test]
+    fn device_queue_excludes_downloads_while_a_link_opens_and_cancel_stops_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let (service, sink, fake) = service(temp.path());
+        let a = project(temp.path(), "a").root.display().to_string();
+        fake.connector.gate.store(true, Ordering::Relaxed);
+        Inner::handle(&service.inner, json!(1), "observeOpen", json!({"path": a}));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !service.inner.device_busy.load(Ordering::Acquire) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Inner::handle(&service.inner, json!(2), "flash", json!({"path": a}));
+        assert_eq!(reply(&sink, 2)["code"], "deviceBusy");
+        Inner::handle(&service.inner, json!(3), "readSymbols", json!({"path": a, "expressions": ["x"]}));
+        assert_eq!(reply(&sink, 3)["code"], "deviceBusy");
+        service.inner.quick("cancel", &json!({"queue": "device"})).unwrap();
+        assert_eq!(reply(&sink, 1)["code"], "cancelled");
+        assert_eq!(fake.connector.connects.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn service_exit_ends_openocd() {
+        let temp = tempfile::tempdir().unwrap();
+        let (service, sink, fake) = service(temp.path());
+        let a = project(temp.path(), "a").root.display().to_string();
+        let input = format!("{}\n", json!({"id": 1, "method": "observeOpen", "args": {"path": a, "expressions": []}}));
+        service.serve_lines(std::io::Cursor::new(input));
+        assert!(reply(&sink, 1)["result"]["session"].is_string());
+        assert!(fake.connector.mock(0).is_shutdown(), "stdin closing shuts OpenOCD down");
+        assert!(sink.events("observe.state").iter().any(|e| e["state"] == "closed" && e["reason"] == "服务已退出"));
+    }
+
+    #[test]
+    fn worker_panic_resets_busy_flag_via_raii_guard_and_replies_internal_error() {
+        let temp = tempfile::tempdir().unwrap();
+        let (service, sink, fake) = service(temp.path());
+        let a = project(temp.path(), "a").root.display().to_string();
+        fake.connector.panic_once.store(true, Ordering::SeqCst);
+        Inner::handle(&service.inner, json!(1), "readMemory", json!({"path": a, "address": 0x2000_0000_u32, "length": 4}));
+        assert_eq!(reply(&sink, 1)["code"], "internal");
+        assert!(!service.inner.device_busy.load(Ordering::Acquire), "RAII guard cleared device_busy on panic");
+
+        // Subsequent device-queue requests proceed normally instead of deadlocking on deviceBusy.
+        Inner::handle(&service.inner, json!(2), "readMemory", json!({"path": a, "address": 0x2000_0020_u32, "length": 4}));
+        assert_eq!(reply(&sink, 2)["result"]["halted"], false);
+    }
+}
+
+#[cfg(test)]
+mod dacir_bridge_tests {
+    use super::*;
+
+    fn test_service(dir: &Path) -> (Service, Toolkit) {
+        let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32");
+        let toolkit_root = dir.join("toolkit");
+        fs::create_dir_all(&toolkit_root).unwrap();
+        write_json(&toolkit_root.join("toolkit.json"), &json!({"version": "test", "files": []})).unwrap();
+        let toolkit = Toolkit::open(&toolkit_root).unwrap();
+        let service = Service::new(resources, toolkit_root, dir.join("data"), Box::new(std::io::sink()));
+        (service, toolkit)
+    }
+
+    fn valid_f103_image(len: usize) -> Vec<u8> {
+        let mut bytes = vec![0xffu8; len];
+        bytes[0..4].copy_from_slice(&0x2000_5000u32.to_le_bytes());
+        bytes[4..8].copy_from_slice(&0x0800_0101u32.to_le_bytes());
+        bytes
+    }
+
+    fn flash_args(op_byte: char, bytes: &[u8], project_path: Option<&Path>) -> Value {
+        let mut args = json!({
+            "method": "stlink",
+            // Invalid selector syntax stops before any USB enumeration or OpenOCD launch.
+            "probe": "invalid!probe",
+            "operationId": op_byte.to_string().repeat(32),
+            "uid": "b".repeat(24),
+            "sha256": sha256_hex(bytes),
+            "data": B64.encode(bytes),
+        });
+        if let Some(p) = project_path {
+            args["projectPath"] = json!(p.display().to_string());
+        }
+        args
+    }
+
+    #[test]
+    fn flash_image_refuses_unopenable_projects_chip_mismatch_and_invalid_reserve() {
+        let temp = tempfile::tempdir().unwrap();
+        let (service, toolkit) = test_service(temp.path());
+        let full_image = valid_f103_image(65536);
+
+        // Missing directory, missing nodu.json, broken JSON and non-STM32 manifests are refused.
+        assert_eq!(
+            service.inner.dacir_device("flashImage", &flash_args('1', &full_image, Some(&temp.path().join("missing"))), &toolkit).unwrap_err().code,
+            "notProject",
+        );
+        let empty = temp.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert_eq!(
+            service.inner.dacir_device("flashImage", &flash_args('2', &full_image, Some(&empty)), &toolkit).unwrap_err().code,
+            "notProject",
+        );
+        let broken = temp.path().join("broken");
+        fs::create_dir_all(&broken).unwrap();
+        fs::write(broken.join("nodu.json"), "{not-json").unwrap();
+        assert_eq!(
+            service.inner.dacir_device("flashImage", &flash_args('3', &full_image, Some(&broken)), &toolkit).unwrap_err().code,
+            "badFile",
+        );
+
+        // Wrong target chip (both openable project and unknown-board fallback) is refused.
+        let f407 = temp.path().join("f407");
+        fs::create_dir_all(&f407).unwrap();
+        write_json(&f407.join("nodu.json"), &json!({"kind": "stm32-hal", "target": {"mcu": "STM32F407ZGTx", "board": "chip-f407zg@1"}})).unwrap();
+        assert_eq!(
+            service.inner.dacir_device("flashImage", &flash_args('4', &full_image, Some(&f407)), &toolkit).unwrap_err().code,
+            "wrongChip",
+        );
+        let f407_unknown = temp.path().join("f407-unknown");
+        fs::create_dir_all(&f407_unknown).unwrap();
+        write_json(&f407_unknown.join("nodu.json"), &json!({"kind": "stm32-hal", "target": {"mcu": "STM32F407ZGTx", "board": "future-board@99"}})).unwrap();
+        assert_eq!(
+            service.inner.dacir_device("flashImage", &flash_args('5', &full_image, Some(&f407_unknown)), &toolkit).unwrap_err().code,
+            "wrongChip",
+        );
+
+        // Project::open fails on an unknown board pack, fallback reads nodu.json and enforces reserveTailKiB.
+        let unknown_board = temp.path().join("unknown-board");
+        fs::create_dir_all(&unknown_board).unwrap();
+        write_json(
+            &unknown_board.join("nodu.json"),
+            &json!({"kind": "stm32-hal", "target": {"mcu": "STM32F103C8Tx", "board": "future-board@99"}, "flash": {"reserveTailKiB": 1}}),
+        ).unwrap();
+        assert!(Project::open(&unknown_board, &service.inner.catalog).is_err());
+        let journal = service.inner.dacir_device("flashImage", &flash_args('6', &full_image, Some(&unknown_board)), &toolkit).unwrap();
+        assert_eq!(journal["state"], "failed");
+        assert_eq!(journal["error"]["code"], "flashReserved");
+        assert_eq!(journal["reserveChecked"], true);
+
+        // Invalid `reserveTailKiB` values are rejected on both openable and fallback projects, never treated as 0.
+        for bad_flash in [
+            json!({"reserveTailKiB": "1"}),
+            json!({"reserveTailKiB": 1.5}),
+            json!({"reserveTailKiB": -1}),
+            json!({"reserveTailKiB": true}),
+            json!({"reserveTailKiB": 64}),
+            json!("not-an-object"),
+        ] {
+            for board in ["chip-f103c8@1", "future-board@99"] {
+                let dir = temp.path().join(new_id("bad-reserve"));
+                fs::create_dir_all(&dir).unwrap();
+                write_json(&dir.join("nodu.json"), &json!({"kind": "stm32-hal", "target": {"mcu": "STM32F103C8Tx", "board": board}, "flash": bad_flash})).unwrap();
+                assert_eq!(
+                    service.inner.dacir_device("flashImage", &flash_args('7', &full_image, Some(&dir)), &toolkit).unwrap_err().code,
+                    "badManifest",
+                    "{board}: {bad_flash}",
+                );
+            }
+        }
+
+        // Without `projectPath`, existing behaviour is preserved and the journal marks `reserveChecked: false`.
+        let unchecked = service.inner.dacir_device("flashImage", &flash_args('8', &full_image, None), &toolkit).unwrap();
+        assert_eq!(unchecked["reserveChecked"], false);
+        assert_eq!(unchecked["error"]["code"], "badProbe", "passed reserve check and stopped on invalid probe selector");
+
+        // `upgradeProject` requires a trusted project, matching `build`.
+        let p_dir = temp.path().join("untrusted-upgrade");
+        fs::create_dir_all(p_dir.join("cmake")).unwrap();
+        fs::write(p_dir.join("cmake/nodu.cmake"), "# v1\n").unwrap();
+        write_json(&p_dir.join("nodu.json"), &json!({"kind": "stm32-hal", "target": {"mcu": "STM32F103C8Tx", "board": "chip-f103c8@1"}})).unwrap();
+        assert_eq!(
+            service.inner.quick("upgradeProject", &json!({"path": p_dir.display().to_string(), "apply": false})).unwrap_err().code,
+            "untrusted",
+        );
+        service.inner.quick("trustProject", &json!({"path": p_dir.display().to_string()})).unwrap();
+        assert!(service.inner.quick("upgradeProject", &json!({"path": p_dir.display().to_string(), "apply": false})).is_ok());
+
+        // `addComponent` allows preview on untrusted projects, but `apply: true` requires trust.
+        let c_dir = temp.path().join("untrusted-component");
+        fs::create_dir_all(&c_dir).unwrap();
+        write_json(&c_dir.join("nodu.json"), &json!({"kind": "stm32-hal", "target": {"mcu": "STM32F103C8Tx", "board": "chip-f103c8@1"}})).unwrap();
+        let preview = service.inner.quick("addComponent", &json!({"path": c_dir.display().to_string(), "id": "rtt", "apply": false})).unwrap();
+        assert_eq!(preview["applied"], false);
+        assert_eq!(
+            service.inner.quick("addComponent", &json!({"path": c_dir.display().to_string(), "id": "rtt", "apply": true})).unwrap_err().code,
+            "untrusted",
+        );
+        assert!(!c_dir.join("App/nodu_rtt.c").exists());
+        service.inner.quick("trustProject", &json!({"path": c_dir.display().to_string()})).unwrap();
+        let applied = service.inner.quick("addComponent", &json!({"path": c_dir.display().to_string(), "id": "rtt", "apply": true})).unwrap();
+        assert_eq!(applied["applied"], true);
     }
 }

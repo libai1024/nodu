@@ -1,0 +1,246 @@
+{
+  "at": "2026-12-06T17:13:05.309Z",
+  "sidecar": "/Users/wangwei/Model/k210-studio/desktop/native/target/debug/nodu-embedded",
+  "base": "/var/folders/b0/df_pc2213nj1ld31vtwzl5cm0000gn/T/nodu-gui-render-P1K5xz",
+  "results": [
+    {
+      "check": "capacity shows the reserved tail and the size list opens at >= 80 % Flash",
+      "pass": true,
+      "detail": {
+        "flash": "Flash 已用 82.9%，末尾 4.0 KB 保留",
+        "reserved": true,
+        "open": "true",
+        "symbols": [
+          "big_table",
+          "HAL_RCC_OscConfig",
+          "g_fb",
+          "HAL_RCC_ClockConfig",
+          "SystemClock_Config"
+        ],
+        "links": [
+          "ThirdParty/minilib/minilib.c",
+          "ThirdParty/minilib/minilib.c",
+          "Board/board_clock.c",
+          "ThirdParty/minilib/minilib.c",
+          "Startup/startup_stm32f103xb.s"
+        ]
+      }
+    },
+    {
+      "check": "a size row opens its source file",
+      "pass": true,
+      "detail": [
+        "资源管理器",
+        "搜索",
+        "Source Control",
+        "Debug",
+        "Testing",
+        "资源管理器",
+        "搜索",
+        "Source Control",
+        "Debug",
+        "Testing",
+        "资源管理器",
+        "搜索",
+        "Source Control",
+        "Debug",
+        "Testing",
+        "main.c",
+        "minilib.c",
+        "开发面板",
+        "帧缓冲",
+        "大纲",
+        "帧缓冲",
+        "大纲",
+        "大纲",
+        "帧缓冲"
+      ]
+    },
+    {
+      "check": "the preBuild hook result appears in the build output",
+      "pass": true
+    },
+    {
+      "check": "RTT is a monitor source without a serial port or baud rate",
+      "pass": true,
+      "detail": {
+        "source": "RTT（ST-LINK）",
+        "baud": false,
+        "open": [
+          [
+            "RTT（ST-LINK）",
+            false
+          ],
+          [
+            "UTF-8",
+            false
+          ],
+          [
+            "打开",
+            false
+          ]
+        ],
+        "input": "发送到 RTT"
+      }
+    },
+    {
+      "check": "settings pages move with the arrow keys",
+      "pass": true,
+      "detail": [
+        "nodu-settings-tab-build",
+        "nodu-settings-tab-build"
+      ]
+    },
+    {
+      "check": "build page lists scanned libraries and read-only hooks",
+      "pass": true,
+      "detail": {
+        "preset": "Debug",
+        "libraries": [
+          "ThirdParty/minilib"
+        ],
+        "hooks": "stamp/bin/sh tools/stamp.sh30 秒超时"
+      }
+    },
+    {
+      "check": "size-debug preset is offered",
+      "pass": true,
+      "detail": [
+        "Debug",
+        "体积优先调试-Os -g3",
+        "Release"
+      ]
+    },
+    {
+      "check": "the Flash reserve shows the configured size and address range",
+      "pass": true,
+      "detail": {
+        "value": "4 KB",
+        "range": "0x0800F000 – 0x0800FFFF程序可用 60 KB · 1 KB 页"
+      }
+    },
+    {
+      "check": "settings fit an 800 px window",
+      "pass": true,
+      "detail": {
+        "client": 744,
+        "scroll": 744
+      }
+    },
+    {
+      "check": "a component preview lists the files it would write",
+      "pass": true,
+      "detail": [
+        "App/nodu_rtt.h新建",
+        "App/nodu_rtt.c新建"
+      ]
+    },
+    {
+      "check": "the PATH dialog shows the current state",
+      "pass": true,
+      "detail": "未安装\n链接位置\n/usr/local/bin/nodu\n\nnodu 不在 PATH 中。可安装到 /usr/local/bin/nodu。\n\n重新检查\n安装到 PATH"
+    },
+    {
+      "check": "observation starts from debug.watch with the framebuffer mirror",
+      "pass": true,
+      "detail": {
+        "names": [
+          "uwTick",
+          "SystemCoreClock",
+          "g_fb[0]"
+        ],
+        "start": false,
+        "canvas": true
+      }
+    },
+    {
+      "check": "expression suggestions come from the ELF symbols",
+      "pass": true,
+      "detail": [
+        "big_table"
+      ]
+    },
+    {
+      "check": "an expression can be added with the keyboard",
+      "pass": true,
+      "detail": [
+        "uwTick",
+        "SystemCoreClock",
+        "g_fb[0]",
+        "big_table[1]"
+      ]
+    },
+    {
+      "check": "observation controls are reachable with Tab",
+      "pass": true,
+      "detail": [
+        "button:采样间隔",
+        "button:十六进制显示",
+        "button:开始观测",
+        "button:设为工程默认",
+        "button:移除 uwTick",
+        "button:移除 SystemCoreClock",
+        "button:移除 g_fb[0]",
+        "button:移除 big_table[1]",
+        "input:变量表达式",
+        "summary:修改变量",
+        "button:显存放大倍数",
+        "button:读取一次"
+      ]
+    },
+    {
+      "check": "observation fits an 800 px window without horizontal scrolling",
+      "pass": true,
+      "detail": {
+        "client": 748,
+        "scroll": 748
+      }
+    },
+    {
+      "check": "a manifest error appears in the status bar",
+      "pass": true,
+      "detail": [
+        "STM32F103C8T6",
+        "ST-LINK",
+        "nodu.json",
+        "4  0",
+        "clangd: idle",
+        "行 1，列 1",
+        "LF",
+        "UTF-8",
+        "空格：4",
+        "C"
+      ]
+    },
+    {
+      "check": "the device popover explains the manifest error with upgrade and nodu.json entries",
+      "pass": true,
+      "detail": "nodu.json 用到了 flash.reserveTailKiB，需要新版构建文件。请先在工程设置中“升级构建文件”（命令行：nodu upgrade --apply）。\n\n升级构建文件…\n打开 nodu.json"
+    },
+    {
+      "check": "the upgrade preview lists replaced and kept files and behaviour notes",
+      "pass": true,
+      "detail": "构建文件 v1 → v2\n\nC 语言标准由 gnu11（C11 加 GNU 扩展）改为 C99 并关闭 GNU 扩展，与 Keil 共用的写法一致；用到 C11 或 GNU 扩展语法的代码需要改写。\n将更新\ncmake/nodu.cmake\n替换\n已是最新 2 个\n取消\n升级"
+    },
+    {
+      "check": "the manifest error clears after the upgrade",
+      "pass": true,
+      "detail": [
+        "STM32F103C8T6",
+        "ST-LINK",
+        "4  0",
+        "clangd: idle",
+        "行 1，列 1",
+        "LF",
+        "UTF-8",
+        "空格：4",
+        "C"
+      ]
+    },
+    {
+      "check": "no browser runtime errors",
+      "pass": true,
+      "detail": []
+    }
+  ]
+}

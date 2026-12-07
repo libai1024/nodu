@@ -1,0 +1,36 @@
+✔ Keil lists preserve quoted macro values and Target, group, file configuration (9.5671ms)
+✔ XML entities, unknown flags, build hooks, and unsupported chips cannot import silently (4.4805ms)
+✔ conflicting macros and per-file ABI changes are reported without affecting the Target ABI (2.1666ms)
+✔ explicit C90 mode, CPU mismatch and unsupported Armclang modes are handled explicitly (3.3532ms)
+✔ scatter conversion retains application range, RAM, stack and RAM functions (2.1389ms)
+✔ STM32F103C8 preflight rejects IROM and scatter offsets before creating an import (59.4071ms)
+✔ STM32F103C8 preflight accepts the native Flash base with reserved top-of-flash space (22.2369ms)
+✔ STM32F407ZG preflight rejects IROM and scatter offsets before creating an import (32.0568ms)
+✔ STM32F407ZG preflight accepts the native Flash base with reserved top-of-flash space (21.4967ms)
+✔ preflight reports missing dependencies and custom startup while keeping source bytes (29.7987ms)
+✔ preflight rejects symlinks and dependencies outside the selected source root (20.9331ms)
+✔ source changes after review and existing destinations are protected (35.3331ms)
+✔ real GCC STM32F103C8 imports mapped sources and produces portable verified artifacts (842.3712ms)
+✔ real GCC STM32F407ZG imports mapped sources and produces portable verified artifacts (823.5145ms)
+✔ failed real compilation leaves no published directory or lock and retains source (737.5886ms)
+✔ cancellation before build cleans the staging directory (19.2579ms)
+✔ host cancellation stops an import through the normal workbench signal (19.8444ms)
+✔ concurrent imports to one destination publish one complete project (835.5793ms)
+✔ cancel during a real compiler process terminates the build and clears the reservation (542.6124ms)
+✔ profile validation rejects generator expressions, repeated macro names and escaping paths (1.8156ms)
+✔ linker overrides are rejected while legacy records remain readable and can return to project layout (60.3754ms)
+✔ activation and deactivation preserve the original build defaults and enforce revisions (53.975ms)
+✔ batch cancellation stops before the next profile and restores all configuration files (69.973ms)
+✔ batch records failed builds and preserves concurrent user configuration changes (117.1528ms)
+✔ dirty editors block mutation and late lease failure rolls back committed writes (15.7191ms)
+✔ persistent transaction recovery preserves bytes and refuses to overwrite later user edits (13.4474ms)
+﹣ tool cancellation kills the spawned compiler process group (0.1406ms) # SKIP
+﹣ real ARM GCC consumes escaped macros, selected sources and exclusions through generated CMake (0.1687ms) # SKIP
+ℹ tests 28
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 2
+ℹ todo 0
+ℹ duration_ms 4188.809

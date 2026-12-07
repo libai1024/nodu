@@ -1,0 +1,20 @@
+✔ absolute configuration references include foreign roots and Windows paths without treating URLs as paths (0.559084ms)
+✔ delivery rejects an existing destination and destinations inside the source before export (2.464333ms)
+✔ cancelled export removes its unpublished staging directory (3.938667ms)
+✔ standalone F103/F407 deliveries rebuild active profiles and wiring at both staging and final destinations (5075.356ms)
+✔ serialized RPC arguments cannot impersonate an internal abort signal (0.674041ms)
+✔ workbench public bridge routes builds through the existing Keil gate and keeps internal leases private (0.683417ms)
+✔ workbench trust and action checks apply before device or filesystem operations (0.905083ms)
+✔ bridge preserves structured failures from normal build operations (0.249667ms)
+✔ MQTT disconnect bypasses a pending connect job while retaining the trust boundary (1.660167ms)
+✔ cold project opening with a damaged toolkit preserves the metadata needed to reach repair (17.08375ms)
+✔ cancelling one workbench job aborts only its linked build and sends a path-scoped coordinator cancellation (0.864209ms)
+✔ cancel during project preflight prevents the deferred workbench mutation from starting (0.189083ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5141.486583

@@ -85,6 +85,7 @@ impl Project {
     pub fn preset(&self) -> &str {
         match str_field(&self.manifest, &["build", "preset"]) {
             Some("release") => "release",
+            Some("size-debug") => "size-debug",
             _ => "debug",
         }
     }
@@ -125,18 +126,33 @@ impl Project {
     }
 
     pub fn set_manifests(&mut self, values: &[(&str, Value)]) -> Outcome<()> {
+        let edits: Vec<(&str, Option<Value>)> = values.iter().map(|(pointer, value)| (*pointer, Some(value.clone()))).collect();
+        let manifest = self.edited_manifest(&edits);
+        self.write_manifest(manifest)
+    }
+
+    /// The manifest with `edits` applied; `None` removes the field.
+    pub fn edited_manifest(&self, edits: &[(&str, Option<Value>)]) -> Value {
         let mut manifest = self.manifest.clone();
-        for (pointer, value) in values {
-        let mut node = &mut manifest;
-        let keys: Vec<&str> = pointer.trim_start_matches('/').split('/').collect();
-        for key in &keys[..keys.len() - 1] {
-            if !node.get(*key).is_some_and(Value::is_object) {
-                node[*key] = json!({});
+        for (pointer, value) in edits {
+            let mut node = &mut manifest;
+            let keys: Vec<&str> = pointer.trim_start_matches('/').split('/').collect();
+            for key in &keys[..keys.len() - 1] {
+                if !node.get(*key).is_some_and(Value::is_object) {
+                    node[*key] = json!({});
+                }
+                node = &mut node[*key];
             }
-            node = &mut node[*key];
+            let last = keys[keys.len() - 1];
+            match value {
+                Some(value) => node[last] = value.clone(),
+                None => { if let Some(map) = node.as_object_mut() { map.remove(last); } }
+            }
         }
-        node[keys[keys.len() - 1]] = value.clone();
-        }
+        manifest
+    }
+
+    pub fn write_manifest(&mut self, manifest: Value) -> Outcome<()> {
         write_json(&self.root.join("nodu.json"), &manifest)?;
         self.manifest = manifest;
         Ok(())
@@ -435,12 +451,12 @@ pub fn create(request: &NewProject<'_>, catalog: &Catalog, toolkit: &Toolkit) ->
         let sdk_id = str_field(&chip.0, &["sdk", "id"]).unwrap_or_default();
         let sdk_version = str_field(&chip.0, &["sdk", "version"]).unwrap_or_default();
         let manifest = json!({
-            "schema": 1,
+            "schema": 2,
             "kind": "stm32-hal",
             "name": request.name,
             "target": { "mcu": chip.id(), "board": board.reference() },
             "sdk": format!("{sdk_id}@{sdk_version}"),
-            "build": { "preset": "debug", "printfFloat": false },
+            "build": { "preset": "debug", "printfFloat": false, "libraries": { "scan": crate::manifest::DEFAULT_SCAN } },
             "flash": { "method": if request.method == "uart" { "uart" } else { "stlink" } },
             "monitor": { "baud": uart["baud"].as_u64().unwrap_or(115_200), "encoding": "utf-8", "lineEnding": "lf" },
         });
@@ -453,7 +469,8 @@ pub fn create(request: &NewProject<'_>, catalog: &Catalog, toolkit: &Toolkit) ->
                      "hal": sdk_lock.get("halCommit"), "device": sdk_lock.get("deviceCommit") },
             "toolkit": { "id": toolkit.manifest.get("id"), "version": toolkit.version() },
             "board": { "id": board.id(), "version": board.version(), "sha256": board.digest() },
-            "template": { "id": request.template, "version": template.get("version"), "files": written },
+            "template": { "id": request.template, "version": template.get("version"), "files": written,
+                          "buildFiles": crate::upgrade::version(&root) },
         });
         write_json(&root.join("nodu.lock.json"), &lock)
     })();
@@ -512,6 +529,18 @@ mod tests {
         assert_eq!(snapshot(true), before);
         fs::write(root.join("src/main.c"), "changed source").unwrap();
         assert_ne!(snapshot(true), before);
+    }
+
+    #[test]
+    fn size_debug_has_its_own_build_directory() {
+        let catalog = Catalog::new(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32"));
+        let mut project = Project { root: PathBuf::from("/p"), manifest: json!({"build": {"preset": "size-debug"}}),
+            chip: catalog.chip("STM32F103C8Tx").unwrap(), board: catalog.board("chip-f103c8").unwrap() };
+        assert_eq!((project.preset(), project.build_dir()), ("size-debug", PathBuf::from("/p/build/size-debug")));
+        project.manifest = json!({"build": {"preset": "fast"}});
+        assert_eq!(project.preset(), "debug");
+        let edited = project.edited_manifest(&[("/flash/reserveTailKiB", Some(json!(1))), ("/build/preset", None)]);
+        assert_eq!(edited, json!({"build": {}, "flash": {"reserveTailKiB": 1}}));
     }
 
     #[test]

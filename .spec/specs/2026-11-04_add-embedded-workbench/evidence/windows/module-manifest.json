@@ -1,0 +1,174 @@
+{
+  "preparedAt": "2026-11-04T16:39:34.596Z",
+  "files": [
+    {
+      "file": "scope-extension/lib/node/nodu-workbench.js",
+      "sha256": "0ff4d0da3096ff9bfa25d58d5d98158987a41f29dc63b4155defb854e3467a40"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-debug-controller.js",
+      "sha256": "7d552c0131bee3d96b989dbafb518a516cfd1172c3ed203f47f74a66181e899e"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-debug-mi.js",
+      "sha256": "b73e5830e24b7345dc5654fa6280b66d61aeec75662356c732c8905760252646"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-debug-svd.js",
+      "sha256": "797c62ee8d4be7dd1a743d28828a4ff778e5598dd59ddce7f4347c18815789e6"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-keil-import.js",
+      "sha256": "4048551f31949b9487715add8887e9d197948ceb90493f1389517a246c915875"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-keil-import-model.js",
+      "sha256": "2b2590187b626a47277476ee2e1174746125377ef9e417b4a5ebbfcc59e3636e"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-keil-project.js",
+      "sha256": "95c3776a0af1ed9cd94417b696e8f52ee5288588f8d44913077414eea0046ca7"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-keil-layout.js",
+      "sha256": "7f209af9d0a52d8587a33e78a6b6e8e5837018c3adc002250821e88b8656f6c9"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-keil-compatibility.js",
+      "sha256": "ad3b93ba695daf334932fa4c58b73dcc401b1692742098a5a96efc0b6e8bf291"
+    },
+    {
+      "file": "scope-extension/lib/common/nodu-keil.js",
+      "sha256": "ace38a9ec5c39e05c1e4ad17230cd8fcf7c29eae14a95f01a79d2fe792e419ae"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-peripherals.js",
+      "sha256": "0a0733091482b605e90f99907db29cddf352ff36598530587d5385377651429d"
+    },
+    {
+      "file": "scope-extension/lib/common/nodu-peripheral.js",
+      "sha256": "b81531040a77b4daca839bc8f94ca11d0e38ed4ab4bb8734d377c0ec1e1aaf0f"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-peripheral-wiring.js",
+      "sha256": "2f6aa4996609d804c53228641c84565f77649d10e2a00af3950769587a197df7"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-build-profiles.js",
+      "sha256": "e4827fdda27fd6d8315584eed65c34b29b5441889191503540b946ef43e6e7e0"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-workbench-files.js",
+      "sha256": "bd009fe231c6e90cad3d915229a740ac6e7a82ddd79c367263f8cfc7d9127612"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-delivery.js",
+      "sha256": "744e80accc38ef6c9d246232aa509fdd9c69cfe8bd0b2f528c718d35971c4e3c"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-toolkit-manager.js",
+      "sha256": "74156be9c8246a05fb0048ad0514190aa262a76eee2d201c4294d21bbd79ee95"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-telemetry.js",
+      "sha256": "de45935526aab7e0987ee03e9074f3a9b09f47128eeaf5d6be51c9b26f8759e8"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-cloud.js",
+      "sha256": "4980af7329b8d9800c62eb80f83232693521ffec0333ac1cef95818c033cd894"
+    },
+    {
+      "file": "scope-extension/lib/common/nodu-cloud.js",
+      "sha256": "256508751d49d544bc217212ed88fe410e9c985a51365201342f3be038327fe5"
+    },
+    {
+      "file": "scope-extension/lib/node/nodu-keil-build.js",
+      "sha256": "875fcca07f010fe80608c8d685cf506932f4c9718d4843322282861fb012dd95"
+    },
+    {
+      "file": "scope-extension/test/workbench-cloud.cjs",
+      "sha256": "366cfa6a2a2daadd556a3cbe4b0fa25ec7596922481cfc30e3cdccf06525a130"
+    },
+    {
+      "file": "scope-extension/test/workbench-keil-import.cjs",
+      "sha256": "9aa558ed48102ed12c83fce06f122512fc9b7e4af11efaa59be80d803e97a5c7"
+    },
+    {
+      "file": "scope-extension/test/workbench-profiles.cjs",
+      "sha256": "d4baefca7e596c77a11a540a11b52fd53d77829f8ddf50aa1aec223254fd37c0"
+    },
+    {
+      "file": "scope-extension/test/workbench-delivery.cjs",
+      "sha256": "08ca015f1b738649e5f1d40cf694d52de5bb5c8a54cd04500a6e21bba510d21b"
+    },
+    {
+      "file": "scope-extension/test/workbench-toolkits.cjs",
+      "sha256": "38305d5da047d0a7c3b1879c84ba7bfcf6340a50213738feabeb1676967f0c12"
+    },
+    {
+      "file": "scope-extension/test/workbench-telemetry.cjs",
+      "sha256": "a4fc2ec272a940b2b7fe17b82ff174b49386d0bd5956e21b23a28680c4ff9a31"
+    },
+    {
+      "file": "scope-extension/test/workbench-peripherals.cjs",
+      "sha256": "2a6f5e7a1b52b1357a9fc67e5d44ef31c4cad7d9277cf680d9d12880695d9d65"
+    },
+    {
+      "file": "scope-extension/test/workbench-peripheral-runtime.cjs",
+      "sha256": "d4563d614ddc82707611a2968d5e397999049cd33ce48f2f27415fbba9a2e6d6"
+    },
+    {
+      "file": "scope-extension/test/workbench-debug.cjs",
+      "sha256": "2c4950495d798f165871aee2506045fee9d699e8e48b37deec741a9beeac6b42"
+    }
+  ],
+  "packages": [
+    "node_modules/@xmldom/xmldom",
+    "node_modules/mqtt",
+    "node_modules/commist",
+    "node_modules/concat-stream",
+    "node_modules/buffer-from",
+    "node_modules/inherits",
+    "node_modules/concat-stream/node_modules/readable-stream",
+    "node_modules/string_decoder",
+    "node_modules/safe-buffer",
+    "node_modules/util-deprecate",
+    "node_modules/typedarray",
+    "node_modules/debug",
+    "node_modules/ms",
+    "node_modules/help-me",
+    "node_modules/lru-cache",
+    "node_modules/minimist",
+    "node_modules/mqtt-packet",
+    "node_modules/mqtt-packet/node_modules/bl",
+    "node_modules/mqtt-packet/node_modules/buffer",
+    "node_modules/base64-js",
+    "node_modules/ieee754",
+    "node_modules/mqtt-packet/node_modules/readable-stream",
+    "node_modules/abort-controller",
+    "node_modules/event-target-shim",
+    "node_modules/events",
+    "node_modules/process",
+    "node_modules/mqtt-packet/node_modules/string_decoder",
+    "node_modules/mqtt-packet/node_modules/safe-buffer",
+    "node_modules/process-nextick-args",
+    "node_modules/mqtt/node_modules/readable-stream",
+    "node_modules/mqtt/node_modules/buffer",
+    "node_modules/mqtt/node_modules/string_decoder",
+    "node_modules/mqtt/node_modules/safe-buffer",
+    "node_modules/rfdc",
+    "node_modules/socks",
+    "node_modules/ip-address",
+    "node_modules/smart-buffer",
+    "node_modules/split2",
+    "node_modules/worker-timers",
+    "node_modules/@babel/runtime",
+    "node_modules/tslib",
+    "node_modules/worker-timers-broker",
+    "node_modules/broker-factory",
+    "node_modules/fast-unique-numbers",
+    "node_modules/worker-factory",
+    "node_modules/worker-timers-worker",
+    "node_modules/ws"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "supported": true,
+  "compatibility": "passed",
+  "compilation": "passed",
+  "project": "MDK-ARM/Nodu.uvprojx",
+  "targets": [
+    {
+      "name": "Nodu AC6",
+      "warnings": 0,
+      "log": "Nodu-Reports/keil-Nodu-AC6.log"
+    },
+    {
+      "name": "Nodu AC5",
+      "warnings": 0,
+      "log": "Nodu-Reports/keil-Nodu-AC5.log"
+    }
+  ]
+}

@@ -149,10 +149,15 @@ impl Parser {
         self.items.push(item);
     }
 
+    /// A diagnostic produced outside tool output (preBuild hooks), explained by the same rules.
+    pub fn add(&mut self, item: Value) {
+        self.push(item);
+    }
+
     pub fn line(&mut self, line: &str) {
         let gcc = Regex::new(r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+): (?P<sev>fatal error|error|warning|note): (?P<msg>.*?)(?: \[(?P<flag>-W[^\]]+)\])?$").expect("regex");
         let ld_line = Regex::new(r"^(?P<file>[^:]+\.[cshS]):(?P<line>\d+):(?:\s*\(.*?\):)?\s*(?P<msg>(?:undefined reference|multiple definition).*)$").expect("regex");
-        let ld_plain = Regex::new(r"(?:^|: )(?P<msg>(?:region [`'][A-Z]+' overflowed by \d+ bytes|undefined reference to .*|multiple definition of .*|cannot find .*|section .* will not fit in region .*))$").expect("regex");
+        let ld_plain = Regex::new(r"(?:^|: )(?P<msg>(?:region [`'][A-Z]+' overflowed by \d+ bytes|undefined reference to .*|multiple definition of .*|cannot find .*|section .* will not fit in region .*|NODU_FLASH_RESERVED: .*))$").expect("regex");
         let cmake = Regex::new(r"^CMake Error at (?P<file>.+?):(?P<line>\d+)").expect("regex");
         if let Some(c) = gcc.captures(line) {
             let path = self.resolve(&c["file"]);
@@ -297,6 +302,23 @@ mod tests {
         assert_eq!(items[0]["line"], 30);
         assert_eq!(items[1]["explanation"]["rule"], "ram-overflow");
         assert!(items[1]["explanation"]["title"].as_str().unwrap().contains("4096"));
+    }
+
+    #[test]
+    fn reserve_assertion_and_hook_failures_are_explained() {
+        let mut p = parser();
+        p.line("/arm/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/bin/ld: NODU_FLASH_RESERVED: firmware reaches the 1 KiB flash tail reserved by nodu.json");
+        p.add(json!({"source": "hook", "severity": "error", "file": null, "message": "preBuild hook 'font' exited with code 2"}));
+        p.add(json!({"source": "hook", "severity": "error", "file": null, "message": "preBuild hook 'slow' timed out after 60 s"}));
+        p.add(json!({"source": "hook", "severity": "error", "file": null, "message": "preBuild hook 'gen' could not start: not found in PATH: python9"}));
+        p.add(json!({"source": "hook", "severity": "warning", "file": "App/font.c", "message": "preBuild hook 'font' did not produce App/font.c"}));
+        let items = p.finish();
+        assert_eq!(items[0]["source"], "linker");
+        assert_eq!(items[0]["explanation"]["rule"], "flash-reserved");
+        assert!(items[0]["explanation"]["title"].as_str().unwrap().contains("1 KB"));
+        let rules: Vec<&str> = items[1..].iter().map(|i| i["explanation"]["rule"].as_str().unwrap()).collect();
+        assert_eq!(rules, ["hook-failed", "hook-timeout", "hook-start", "hook-missing-output"]);
+        assert!(items[1]["explanation"]["title"].as_str().unwrap().contains("font"));
     }
 
     #[test]

@@ -1,0 +1,224 @@
+# 第一波独立评审（review-w1）
+
+- **评审对象**：第一波 6 条 lane（core-build、probe、cli-mcp、keil-libs、firmware-kits、font）自快照 `refs/nodu/snapshots/2026-12-06-pre-field-feedback` 以来的改动。
+- **读取时间**：2026-12-06 23:59 至 12-07 00:22。
+  - core-build 续作在此期间改过：`nodu.cmake`（00:01、00:11）、`build.rs` 和 `service.rs`（00:01）、`manifest.rs`（00:02）、`upgrade.rs`（00:04）。
+  - probe 续作改过：`session.rs`、`framebuffer.rs`（加入 `ssd1306-col`）。
+  - 行号以括注时间的读取为准。
+- **复现方式**：一律在临时目录中进行，使用临时的 `NODU_DACIR_HOME` / `NODU_EMBEDDED_HOME`，没有访问下载器或实板。
+
+## 严重
+- 无。
+  - 没有找到能绕过观测白名单发出 halt/reset/program 的路径，也没有找到能让写内存越出 RAM 的路径。
+  - 链接、产物、`flash::run`（ST-LINK、串口 ISP、自动 ISP）三处的保留区检查与擦除计划相互一致，见文末"已核对"。
+  - 唯一能绕过保留区的是下面高 1 这一处。
+
+## 高
+- [x] **高** DACIR 桥接 `flashImage` 拿不到工程时，保留区检查静默放行（fail-open） — `desktop/native/crates/nodu-embedded/src/service.rs:542-546`（00:21 读取）
+  - 依据：以下任一情况，`project.manifest` 都不带 `flash`，`flash::run` 里的 `reserve::check_image` 等于没有检查：
+    - `Project::open(projectPath).ok()` 失败。例如 nodu.json 无法解析；或 `target.board` 不在当前侧车的目录里。共同服务用的是先启动的那个应用的侧车，旧版 DACIR 侧车不认识 `bluepill-f103c8` 等新板卡包，就属于这种情况。
+    - 请求没有传 `projectPath`。
+    - 芯片 id 不一致。
+  - 联动快照构建本来就丢掉了 `flash`（core-build 集成请求 3），所以桥接下载时这里是唯一一道保留区防线。映像一旦长到末页，参数区就会被页擦除覆盖。
+  - 建议：
+    - 带了 `projectPath` 却打不开工程，或芯片不一致时，直接拒绝（`flashReserved` 或 `badRequest`）。
+    - 打不开工程时，退而只读 nodu.json 的 `flash.reserveTailKiB`；值不是整数时拒绝，不要按 0 处理。
+    - 给 dacir-bridge 补一条"工程无法打开时拒绝下载"的单元测试。
+
+## 中
+- [x] **中** 侧车里钩子的裸程序名总是先在 `/usr/bin` 找到，和外部 `cmake --build` 执行的不是同一个程序 — `nodu-embedded/src/hooks.rs:46-52`、`toolkit.rs:86-87`
+  - 原因：`search_path` 先用工具包 `child_env` 的 PATH（里面含 `/usr/bin:/bin`），之后才是继承的 PATH。
+  - 复现：本机终端的 `python3` 是 Homebrew 3.15.2。用侧车构建一个钩子为 `run: ["python3","--version"]` 的工程，钩子输出 `Python 3.9.6`（即 `/usr/bin/python3`）。同一工程在终端执行 `cmake --build --preset debug`，由 `nodu_prebuild` 运行时输出 `Python 3.15.2`。
+  - 继承的 PATH 还取决于谁先启动了常驻的共同服务：`embedded-core/client.cjs:30` 和 `service.cjs:222` 原样继承第一个客户端的环境，所以 GUI、CLI、DACIR 会互相影响。
+  - 后果：契约里的示例 `["python3","tools/generate_font12.py"]`，在 GUI/CLI 和外部 CMake 中会用不同的解释器运行，前者还可能找不到用户装的包。
+  - 建议（任选其一）：
+    - 裸程序名只按发起请求的客户端的 PATH 解析（随请求传入），不预置 `/usr/bin`。
+    - 要求钩子写绝对路径或工程内路径。
+  - 无论选哪种，都把解析出的程序路径写进 `hooks[]` 结果和 `build.hook` 事件。
+- [x] **中** `build{clean, prepared}` 会先删构建目录，把准备阶段刚写进构建目录的钩子产物一起删掉 — `nodu-embedded/src/build.rs:267-271`（00:21 读取）
+  - 依据：`prepare` 在 `configure{prepare:true}` 中执行，并给钩子提供 `NODU_BUILD_DIR`（`hooks.rs:62,65`）。随后的 `build{clean:true, prepared:true, expectedInputDigest}` 跳过了准备阶段，却仍然执行 `remove_dir_all(build_dir)`。
+  - 复现：临时工程，钩子为 `run: ["/usr/bin/touch","build/debug/gen.marker"]`。`configure{prepare}` 之后标记文件存在；`build{clean,prepared}` 之后文件不在了，结果里 `hooks: []`。
+  - 影响范围：第二波按 IR-3 接好 Keil 门禁后，F103/F407 工程上的 `nodu build --clean` 和界面"清除后编译"都会走到这里。
+  - 建议（任选其一）：
+    - 把清理挪到 `configure{prepare}` 之前，由门禁调用方在 configure 时传 `clean`。
+    - `prepared` 时忽略 `clean`，并在结果中说明。
+- [x] **中** 表达式下标的地址运算没有溢出检查：debug 构建会 panic，release 构建会回绕成负下标 — `nodu-probe/src/expr.rs:215`、`expr.rs:350,358`
+  - 位置：215 行是 `u64::from(value) + offset`；350、358 行是 `cursor.address += …`，长度未知的数组也走这里。
+  - 复现：用夹具 ELF 求 `g_table_ptr[0x7fffffffffffffff]`。
+    - debug 构建：在 expr.rs:215:31 报 `attempt to add with overflow`。
+    - release 构建：解析成"指针值减 2"的地址，并且通过了 RAM 检查。
+  - 影响：
+    - RAM 边界仍由 `MemoryMap` 兜住，但 `writeSymbol` 会写到相邻的变量。
+    - 开发和测试用的正是 `target/debug` 侧车，panic 会让侧车丢掉这个请求线程，甚至整个进程。
+  - 建议：
+    - 全部改用 `checked_add`。
+    - 按"指针目标必须落在 RAM 内"先截断下标上限。
+    - 补一条"超大下标被拒绝"的用例。
+- [x] **中** 清单校验不接受 `ssd1306-col`，与 contracts §1 和 probe 续作不一致 — `nodu-embedded/src/manifest.rs:247`（00:20 读取）
+  - 现状：`manifest.rs` 只允许 `ssd1306 / mono-hmsb / rgb565 / rgb565-be`，而 `nodu-probe/src/framebuffer.rs:21,54` 已经支持 `ssd1306-col`。
+  - 影响：`build::check_manifest` 在每次 build/configure 前都会校验。nodu.json 里写了 `"format":"ssd1306-col"`，编译就以 `badManifest` 失败；`setProjectOptions.framebuffers` 也会拒绝。用户毕设的 `OLED_GRAM[128][8]` 驱动正好需要这个格式。
+  - IR-15 只派给了 probe。
+  - 建议：
+    - core-build 续作把 `ssd1306-col` 加进允许列表，并补测试。
+    - 以后格式表从 `nodu_probe::Format` 单一来源导出。
+- [x] **中** Keil 门禁按逐句匹配来识别 `nodu-reserve.ld`，和 `nodu.cmake` 里的片段文本强耦合，续作期间已经实际断过一次 — `scope-extension/src/node/nodu-keil-layout.ts:58-66`，以及 `templates/common/cmake/nodu.cmake` 中 `file(CONFIGURE … nodu-reserve.ld)` 一段
+  - 复现经过：
+    - 00:10 运行 `NODU_STM32_TOOLKIT_DEV=… node --test scripts/stm32-keil-libs.test.cjs` 失败，报错 `Flash 保留区链接脚本片段不是 Nodu 生成的格式`。当时片段里多了一行 `ASSERT(__nodu_reserve_start == 0x…)`。
+    - 00:11 续作删掉了这一行，00:21 复测通过。
+  - 断开期间，所有支持 Keil 且设了保留区的 F103/F407 工程，每次编译都会被拦下。
+  - core-build 的 Verification（`cargo test` 加 `stm32-build-model.test.cjs`）测不到这个问题。
+  - 建议（任选其一）：
+    - 把 `scripts/stm32-keil-libs.test.cjs` 加进 core-build 和 task-acceptance 的 verify。
+    - 让 Keil 侧只认片段里的 `__nodu_reserve_size` 和固定标记行，其余以 compile_commands 中的 `NODU_FLASH_RESERVE_*` 宏为准。
+- [x] **中** "真实侧车"端到端测试和开发态界面，默认用的都是 11 月 5 日的暂存侧车，第一波的侧车改动一项都没覆盖到 — `scope-extension/test/cli-e2e.cjs:16`、`scripts/stm32-components.test.cjs:21-22`、`src/node/nodu-embedded-server.ts:86-91`（打包路径优先于 `native/target`）
+  - 依据：`resources/bin/{darwin-arm64,darwin-x64,win32-x64}/nodu-embedded*` 的修改时间是 2026-11-05，`strings` 里没有 `reserveTailKiB`、`upgradeProject`、`sizeReport`。
+  - cli-mcp 报告的集成请求 2（"侧车不接受 size-debug"）就是因此误判的，core-build 早已实现。
+  - 我用 `NODU_EMBEDDED_BIN=native/target/debug/nodu-embedded` 复跑 `cli-e2e.cjs`，3/3 通过。
+  - 建议：
+    - 测试缺省优先使用 `native/target/{debug,release}`；或者在暂存二进制比 crate 源码旧时跳过，并说明原因。
+    - 第二波开工前跑一次 `npm run build:native` 重新暂存。打包前必须做这一步。
+- [x] **中** MCP 让模型自己确认兼容芯片 — `scope-extension/src/node/cli/mcp/tools.ts:142,148`
+  - 依据：`compatibleConfirmed` 是 `service.rs:758-759` 中要求"人工确认具体型号"的门。CLI 非交互模式要求人输入 `--confirm-compatible`；MCP 却把它做成了 `nodu_flash` 的普通参数，描述还写着"已人工确认"。模型遇到 `compatibilityConfirmation`，会直接带上 `true` 重试。
+  - 建议：
+    - 改为启动参数，由用户写在 MCP 配置里，例如 `nodu mcp --allow-device-write --confirm-compatible`；或者走 MCP elicitation。
+    - 从工具参数里删掉这一项。
+- [x] **中** Windows 上 MCP 客户端大多不经 shell 启动 server，`nodu.cmd` 不能直接作为 MCP 的 `command` — `scope-extension/resources/cli/nodu.cmd`
+  - 依据：
+    - 从 Node 18.20.2 / 20.12.2 起，`child_process.spawn` 不带 `shell:true` 启动 `.cmd`/`.bat` 时直接抛 `EINVAL`（CVE-2024-27980 的修复）。基于 Electron 的 MCP 客户端同样受影响。
+    - 批处理在 Ctrl-C 时会询问"终止批处理操作吗(Y/N)"。
+    - `%*` 转发 `^ & % "` 这些字符不可靠。
+  - 建议：
+    - 文档和界面给出 Windows 专用配置：`"command": "<安装目录>\\Nodu.exe", "args": ["<…>\\resources\\cli\\nodu-cli.cjs", "mcp", …], "env": {"ELECTRON_RUN_AS_NODE": "1"}`。或者另提供一个 `nodu.exe` 小启动器。
+    - 界面的"复制 MCP 配置"按平台生成。
+
+## 低
+- [x] **低** 外部 `cmake --build` 执行钩子时，argv 与侧车执行时不一致 — `templates/common/cmake/nodu.cmake:33,36`
+  - 复现：钩子为 `run: ["/usr/bin/printf","<%s>\n","[a","b]","","c"]`。
+    - `cmake -P nodu.cmake` 输出 `<[a;b]>`、`<c>`：未配对的方括号把两项并成了一项，空串被丢掉。
+    - 直接执行输出 `<[a>`、`<b]>`、`<>`、`<c>`。
+  - 建议：清单校验在侧车和 CMake 两处都拒绝含 `[`、`]` 的参数和空串；或者在文档中写明这项限制。
+- [x] **低** CMake 侧的路径校验可以用方括号绕过 `..` — `nodu.cmake:65-76`（先 `string(REPLACE "/" ";")`，再用 `IN_LIST` 判断）
+  - 复现：把 `nodu_check_path` 抽出来单独用 `cmake -P` 运行，`"[a/../../outside]"` 和 `"x[/../../y"` 都被接受。
+  - 侧车的 `manifest::check_path` 会拒绝这两个值，所以只影响没有经过侧车校验的外部 `cmake --preset`。
+  - 建议：改用 `string(REGEX MATCH "(^|/)\\.\\.(/|$)")` 判断，并拒绝 `[`、`]`。
+- [x] **低** `Launch::validate` 只约束 `-c`，`-f`/`-s`/`-l` 接受任意路径 — `nodu-probe/src/openocd.rs:45-61`
+  - 依据：OpenOCD 配置脚本里可以有 `halt`、`reset` 和事件处理器，Tcl 白名单管不到进程启动阶段。目前 stm32f1x/f4x 的 examine-end 只写 DBGMCU，probe 已报告。
+  - 建议：
+    - 第二波只传工具包自带的脚本。
+    - `Launch` 增加一个选项：`-s` 必须等于工具包 scripts 目录，`-f` 只能是 `interface/*.cfg`、`target/*.cfg` 这样的相对名。
+    - `-l` 不对外开放。
+- [x] **低** OpenOCD 子进程已被回收后，仍会对它的进程组发 `killpg(SIGKILL)` — `nodu-probe/src/openocd.rs:312-335`
+  - 现状：`kill()` 无条件调用 `signal_group(pid, true)`，`Drop` 时还会再调一次。
+  - 依据：`exited()` 里的 `try_wait` 已经回收了 PID，之后这个 PGID 可能被新的进程组复用，例如下一次会话的 OpenOCD 或构建进程。会话长时间处于 broken 状态后才 drop，这个窗口会更大。
+  - 建议：只在回收之前发信号（先 `killpg`，再 `wait`）；已经回收就跳过。
+- [x] **低** RTT 和 Tcl 端口对本机任意进程开放，RTT 下行写入的目标地址取自固件里的控制块 — `nodu-probe/src/session.rs:239,664`（先探测空闲端口，再交给 OpenOCD）、`tcl.rs:139-143`
+  - 依据：
+    - 本机其他进程可以抢先连上 Tcl 端口发 `halt`/`reset`，也可以连 RTT 端口注入下行数据。
+    - 控制块损坏时，OpenOCD 会按其中的 `pBuffer` 写内存，不经过 `check_write`。
+  - 这属于契约允许的 `rtt *` 带来的残余风险。
+  - 建议：
+    - 在 README 中写明。
+    - `rtt_open` 之前，先按 ELF 中 `_SEGGER_RTT` 的地址读出各通道缓冲区，校验都在 RAM 内，再执行 `rtt start`。
+- [x] **低** 升级构建文件不检查信任，并且会跟随符号链接写出 — `nodu-embedded/src/service.rs:334-340`、`upgrade.rs:186-205`
+  - 依据：
+    - `cmake/` 或 `.nodu/` 是指向工程外的链接时，`write_atomic` 会把模板写进链接目标（写入内容固定为 Nodu 模板）。
+    - `nodu.json` 是按启动时读到的 manifest 整体重写的，和同时进行的 `setProjectOptions` 之间会丢失更新。
+  - 建议：
+    - 写入前对父目录做 `canonicalize`，要求结果在工程内。
+    - `nodu.json` 只改写 `schema` 一项：重新读盘后再合并。
+- [x] **低** 用户改过 `CMakePresets.json` 时，选择 `size-debug` 会陷入"请先升级"的循环 — `upgrade.rs:44-49,62-67`
+  - 依据：
+    - 对用户改过的预设文件，升级只生成提案，`has_preset("size-debug")` 仍为假，`require` 继续提示"升级构建文件"，而 `upgradable` 已经是 false。
+    - 结果中的 `to` 恒为 2，实际版本要看 `version`。
+  - 建议：
+    - 错误消息区分出"已是 v2，需要手动合并 .nodu/upgrade/CMakePresets.json"。
+    - `to` 改为实际版本。
+- [x] **低** v2 模板摘要表是被替换的，而不是追加 — `templates/templates.json` 的 `buildFiles.files["cmake/nodu.cmake"]["2"]`，以及 `embedded-core/profiles.json` 的 `hal72`
+  - 依据：第一波中途的 v2 摘要（cli-mcp 报告记录的 `ea595628…`）已经不在表里。
+  - 以后每改一次模板，都要同时在这两处追加摘要。否则旧的 v2 工程升级时会被当成"用户改过"，HAL72 工程会报 `unsupportedRecipe`。
+  - 现有测试只检查"当前模板在表中"。
+  - 建议：
+    - 加一条测试，要求这两张表相对快照或上一个发布版只增不减。
+    - 提醒每次改模板都同步 `profiles.json`。
+- [x] **低** Windows 下用反斜线写的钩子程序路径，在两条执行路径上表现不同 — `hooks.rs:33-43`、`manifest.rs:200-202`、`nodu.cmake:30`
+  - 依据：
+    - `tools\\gen.bat` 不含 `/`，侧车把它当成裸程序名去 PATH 中找，报"not found in PATH"；CMake 则交给 CreateProcess 按工作目录解析，能够运行。
+    - 反过来，Windows 绝对路径 `C:/…` 在 macOS 上会被 `check_path` 拒绝。
+  - 建议：
+    - `run[0]` 拒绝反斜线，并提示改用正斜线。
+    - 在文档中说明绝对路径不可移植。
+- [x] **低** 钩子超时用例没有断言孙进程已被结束 — `hooks.rs:202`、`process.rs` 的 `timeout_ends_the_process_group`
+  - 依据：两个用例只检查了失败码和耗时，没有检查 `sleep 30 &` 是否已经退出。
+  - 建议：让后台进程写一个 pid 文件，超时后断言 `kill(pid,0)` 返回 ESRCH。
+- [x] **低** `nodu mcp` 没给 `--project` 时，会把当前目录所在的工程加入允许列表，偏离 contracts §5 — `cli/commands/mcp.ts:25`、`cli/mcp/server.ts:221`
+  - 依据：MCP 客户端常以用户主目录或任意工作区为 cwd 启动 server，允许范围会随启动位置变化。信任门禁仍然有效。
+  - 建议（任选其一）：
+    - 修改契约，并在 `initialize.instructions` 和 stderr 中写明这一行为。
+    - 没有 `--project` 时不允许任何工程。
+- [x] **低** MCP 中部分设备与工具文本没有标 `untrusted`，`nodu_monitor_read` 的串口也不受工程约束
+  - 未标注的内容：
+    - `cli/mcp/tools.ts:101`：`nodu_identify` 返回的 `probe` 字符串。
+    - `cli/mcp/server.ts:209-212`：失败结果的 `detail.output`，其中含 OpenOCD/stm32flash 的输出。
+    - `nodu_build` 的 `output`，其中含钩子的打印。
+  - `nodu_monitor_read` 的 `port` 参数不受工程约束，可以打开机器上任意一个串口。
+  - 建议：
+    - 凡是来自设备、工具、钩子的原文，统一包成 `{untrusted:true, text}`。
+    - 没有工程时，串口限定为工程设置中的串口，或唯一检测到的那个串口。
+- [x] **低** 编译就等于执行工程代码，而信任是按路径而不是按内容授予的 — `cli/commands/project.ts:115`、`mcp/tools.ts` 的 `nodu_build`
+  - 依据：
+    - 能写文件的 Agent 改 nodu.json 加一个钩子，再调用默认工具 `nodu_build`，就能执行任意命令。
+    - `nodu trust` 只判断是否为 TTY，带 PTY 的 Agent 也能完成信任。
+  - 这和 CMake 本身的行为一致，但 contracts §5 的"默认只读加编译"容易被理解为没有副作用。
+  - 建议：
+    - 在 docs 和 MCP 的 `instructions` 中明说"编译会运行工程中的 CMake 脚本和钩子"。
+    - `nodu_build` 的 `annotations` 不要标 `idempotentHint`。
+- [x] **低** CLI `monitor` 的人读模式把串口原始字节直接写到终端 — `cli/output.ts:53-57`
+  - 依据：设备输出中的 ANSI/OSC 控制序列会被终端执行，例如修改窗口标题、用 OSC 52 写剪贴板。
+  - 建议：在 TTY 下过滤 C0/C1 控制字符（保留 `\n\r\t`），另提供 `--raw` 选项保留原样输出。
+- [x] **低** `sizeReport` 不指定 `bundle` 时，从 `.nodu/current-build.json` 读到的 bundle 不做格式校验 — `nodu-embedded/src/size.rs:402-406`
+  - 依据：显式传入的 `bundle` 要求是 64 位十六进制，缺省分支却直接 `join`。工程内的文件可以借此把 nm/objdump 引到工程外，读取外部 ELF（只读）。
+  - 建议：两个分支做同样的校验。
+- [x] **低** macOS 应用处于 App Translocation 状态时，PATH 链接会指向一个随机的临时路径 — `cli/install.ts:83-86`
+  - 依据：`launcher` 取的是正在运行的扩展目录。直接从"下载"文件夹打开的 Nodu.app 位于 `/private/var/folders/…/AppTranslocation/…`，重启后链接就失效了。
+  - 建议：检测到路径含 `/AppTranslocation/` 时返回 `manual`，提示先把应用移到"应用程序"文件夹。
+
+## 已核对、未发现问题的要点
+- **观测白名单**
+  - `tcl.rs` 禁止 `[ ] $ ; \` 和控制字符，命令按固定的 token 形态匹配。
+  - `write_memory` 的地址、宽度、值逐项解析，`covers` 按 `u64` 计算，没有截断。
+  - 会话层的 `read_memory`、`read_ranges`、表达式、显存，每条路径都经过 `MemoryMap`：读只允许 RAM、Flash 和显式声明的区域；写只允许 RAM。
+- **`write_scalar`**：编码长度与目标大小一致；位域按读-改-写窗口处理；写前、写后各读一次。
+- **保留区**
+  - `validate_flash_loads` 要求最低 LMA 等于 Flash 起点，且 BIN 长度等于加载跨度，因此 `check_image(len)` 等价于"末地址不进入保留区"。
+  - 三种下载方式都只擦除映像所在的页或扇区：ST-LINK 用 `flash write_image erase`，串口用 stm32flash `-S base:len`，自动 ISP 按页数擦除。
+  - F407 的可选值只取末尾的整扇区，并且保留第 0 扇区。
+  - 工程的 `flash` 要求当前产物与输入摘要一致，改了 nodu.json 之后无法绕过。
+- **钩子**
+  - 只在通过 `trusted()` 之后的 `build` 和 `configure{prepare}` 中执行。
+  - argv 不经过 shell。
+  - `env_clear` 之后只提供工具包变量和 HOME、TMP 等基本变量。
+  - Unix 上使用新进程组加 `killpg`；Windows 上用 `taskkill /T`。
+  - 外部 `cmake --build` 时，`nodu_prebuild` 在构建期读取 JSON 再执行，没有把清单字符串放进 `add_custom_target` 的 COMMAND。
+- **CMake 字符串**
+  - 路径、宏、glob 在 Rust 和 CMake 两侧都禁止 `$<`、`;`、换行。
+  - 宏值禁止 `$`、空格、引号、反斜线、逗号。
+  - 没有发现能拼出生成器表达式的写法。
+- **MCP**
+  - 工具集在构造时就按 `--allow-device-write` 过滤。
+  - `tools/call` 入口统一按顺序检查：realpath → 向上找工程根 → 白名单 → 信任。
+  - 参数 schema 带 `additionalProperties:false`。
+  - `--json` 和 `mcp` 模式下，`console.log` 被改到 stderr；实测 `status --json` 的 stdout 只有 1 行 JSON。
+- **PATH 安装**：已有的普通文件，或指向别处的链接，一律不覆盖；Windows 上不改注册表。
+- **字模输出**：拒绝写入符号链接和位于工程外的父目录；拒绝覆盖不含 Nodu 标记的文件；扫描时不跟随指向工程外的链接。
+
+## 未能评审的部分
+- **第二波尚未接入的部分**：侧车会话管理、设备队列的挂起与恢复、与停核调试的互斥，以及 `addComponent`、`test`、`generateFonts` 的写入与执行。本文只就第一波库层 API 的约束给出建议，这些部分的竞态无法评审。
+- **没有逐行阅读的代码**
+  - `nodu-probe`：`dwarf.rs`、`types.rs`、`value.rs` 中的解码分支，以及 `png.rs`。
+  - `nodu-font`：`bdf.rs`、`hex.rs`、`pack.rs`（区间编码）、`emit.rs`。
+  - firmware-kits 的 C 源码：RTT 环形缓冲、printf-lite、CSS 回退。
+  - `size.rs` 的 map 解析。
+  - Keil 生成器的 AC5/AC6 选项映射。
+- **没有运行 `cargo test`**：为了避免与正在进行的续作争用 Cargo 构建锁。Rust 侧的结论来自阅读代码和上述临时复现程序。
+- **沿用各 lane 自报、没有补验证的部分**：真实 OpenOCD 的行为（`read_memory` 的回应格式、`rtt *` 子命令、`shutdown` 后目标是否继续运行）、Windows、Keil 实编、实板。
+- **读取之后的改动**：如果续作在 00:22 之后又改了 `nodu-embedded`、`templates/common` 或 `nodu-probe`，本文没有覆盖。

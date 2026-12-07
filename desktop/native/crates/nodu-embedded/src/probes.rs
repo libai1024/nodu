@@ -90,6 +90,11 @@ pub fn parse_pnp(text: &str) -> Vec<Value> {
 }
 
 pub fn list() -> Vec<Value> {
+    // Integration tests run without hardware; this branch does not exist in release builds.
+    #[cfg(feature = "test-doubles")]
+    if let Ok(text) = std::env::var("NODU_TEST_PROBES") {
+        return serde_json::from_str(&text).unwrap_or_default();
+    }
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("/usr/sbin/ioreg")

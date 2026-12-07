@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "bluepill-f103c8",
+  "version": 1,
+  "name": "Blue Pill（STM32F103C8T6 蓝色小板）",
+  "mcu": "STM32F103C8Tx",
+  "description": "常见的 STM32F103C8T6 蓝色核心板。8 MHz 晶振 × 9 = 72 MHz，晶振没有起振时自动改用内部时钟 64 MHz。用户 LED 在 PC13，低电平点亮。",
+  "clock": {
+    "source": "HSE × 9（晶振未起振时 HSI/2 × 16 = 64 MHz）",
+    "sysclk": 72000000,
+    "hse": 8000000,
+    "verified": "2026-12-06 原理图核对：Y2 为 8MHz 晶振（VCC-GND 原始原理图 2016/1/26）；stm32-base.org Blue Pill 页 HSE 8MHz",
+    "note": "运行中晶振失效时，时钟安全系统切到 HSI 8 MHz，程序继续运行（Core/Src/stm32f1xx_it.c 的 NMI_Handler 调用 HAL_RCC_NMI_IRQHandler()，见 Board/board_clock.c）。"
+  },
+  "debugUart": {
+    "instance": "USART1",
+    "tx": "PA9",
+    "rx": "PA10",
+    "baud": 115200,
+    "via": "外接 USB 转 TTL 串口（3.3 V）",
+    "verified": "2026-12-06 原理图核对：板上没有 USB 转串口芯片，PA9 / PA10 引到排针；芯片事实：USART1 默认引脚 PA9 / PA10（RM0008，无重映射）",
+    "note": "TX（PA9）接转换器 RX，RX（PA10）接转换器 TX，GND 相连。板上的 USB 口接 PA11 / PA12（芯片自带 USB），不是串口。"
+  },
+  "leds": [
+    {
+      "name": "LED0",
+      "pin": "PC13",
+      "activeLow": true,
+      "verified": "2026-12-06 原理图核对：D1 经 R1（510 Ω）接在 VCC3V3 与 PC13 之间，PC13 输出低电平点亮（VCC-GND 原始原理图 2016/1/26；stm32-base.org User LED：PC13，Sink）"
+    }
+  ],
+  "boot": {
+    "boot0": "跳线帽",
+    "boot1": "跳线帽（PB2）",
+    "note": "串口下载时 BOOT0 接 1（BOOT1 接 0），按复位；下载后 BOOT0 接回 0 再按复位",
+    "verified": "2026-12-06 原理图核对：BOOT0 与 BOOT1（PB2）各经 100 kΩ 接到 3×2 跳线排针 P1（VCC-GND 原始原理图 2016/1/26）"
+  },
+  "flash": {
+    "stlink": {
+      "speedKhz": 1000,
+      "resetConfig": "none",
+      "wiring": "ST-LINK 的 SWDIO、SWCLK、GND、3.3V 接板端 4 针 SWD 排针的同名引脚"
+    },
+    "uart": {
+      "port": "debugUart",
+      "baud": 115200,
+      "autoBoot": null
+    }
+  },
+  "templates": [
+    "empty",
+    "uart-hello",
+    "blink"
+  ],
+  "sources": [
+    {
+      "title": "STM32F103C8T6 核心板原理图（VCC-GND 源地工作室，2016/1/26）",
+      "url": "https://stm32-base.org/assets/pdf/boards/original-schematic-STM32F103C8T6-Blue_Pill.pdf",
+      "checked": "2026-12-06",
+      "note": "晶振 Y2 8MHz、Y3 32.768K；D1/R1 接 PC13；BOOT0/BOOT1 跳线；SWD 排针"
+    },
+    {
+      "title": "STM32-base：Blue Pill",
+      "url": "https://stm32-base.org/boards/STM32F103C8T6-Blue-Pill.html",
+      "checked": "2026-12-06",
+      "note": "HSE 8MHz、LSE 32.768kHz；User LED 接 PC13（Sink）；BOOT0、BOOT1（PB2）跳线。各厂家的蓝色小板大同小异，USB D+ 上拉电阻常见错误值（10 kΩ 或 4.7 kΩ）"
+    },
+    {
+      "title": "RM0008 参考手册（时钟树、USART1 引脚）",
+      "note": "HSE × 9 = 72 MHz、APB1 ≤ 36 MHz、HSI/2 × 16 = 64 MHz、时钟安全系统"
+    }
+  ]
+}

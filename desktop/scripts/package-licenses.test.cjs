@@ -115,3 +115,49 @@ test('portable native material tampering rejects packaging and incomplete invent
     assert.throws(() => f.bundle(), /Incomplete portable/);
     assert.deepEqual(fs.readFileSync(exported.manifest), before);
 });
+test('collects builtin bitmap fonts and all declared upstream license files from resources/fonts/fonts.json, blocking when any file is missing', t => {
+    const f = fixture(t);
+    const realFontsDir = path.resolve(__dirname, '../scope-extension/resources/fonts');
+    const catalog = JSON.parse(fs.readFileSync(path.join(realFontsDir, 'fonts.json'), 'utf8'));
+    f.write('scope-extension/resources/fonts/fonts.json', catalog);
+    for (const entry of catalog.fonts) {
+        for (const relFile of entry.licenseFiles) {
+            f.write(`scope-extension/resources/fonts/${relFile}`, fs.readFileSync(path.join(realFontsDir, relFile), 'utf8'));
+        }
+    }
+    const result = f.collect();
+    assert.equal(result.missing.length, 0);
+    const indexText = fs.readFileSync(result.index, 'utf8');
+    assert.ok(!indexText.includes(f.root));
+    const fonts = f.read().packages.filter(p => p.kind === 'font');
+    assert.deepEqual(fonts.map(p => [p.name, p.version, p.license, p.materials.length]), [
+        ['Fusion Pixel Font', '2026.11.10', 'OFL-1.1', 4],
+        ['GNU Unifont', '18.0.01', 'OFL-1.1', 3],
+        ['IBM Plex', 'bundled', 'OFL-1.1', 1],
+    ]);
+    const fusion = fonts.find(p => p.name === 'Fusion Pixel Font');
+    const unifont = fonts.find(p => p.name === 'GNU Unifont');
+    assert.match(fusion.source, /^https:\/\/github\.com\/TakWolf\/fusion-pixel-font\//);
+    assert.match(unifont.source, /^https:\/\/unifoundry\.com\/pub\/unifont\//);
+    assert.match(unifont.licenseSource, /^https:\/\/unifoundry\.com\/pub\/unifont\//);
+    for (const pkg of [fusion, unifont]) {
+        for (const m of pkg.materials) {
+            assert.match(m.file, /^font\//);
+            assert.match(m.source, /^https:\/\//);
+            const copied = fs.readFileSync(path.join(f.appInput, 'licenses', m.file));
+            assert.equal(copied.length, m.size);
+            assert.equal(crypto.createHash('sha256').update(copied).digest('hex'), m.sha256);
+        }
+    }
+    const summary = fs.readFileSync(path.join(f.appInput, 'licenses/SUMMARY.md'), 'utf8');
+    assert.match(summary, /\| font \| Fusion Pixel Font \| 2026\.11\.10 \| OFL-1\.1 \| 4 \|/);
+    assert.match(summary, /\| font \| GNU Unifont \| 18\.0\.01 \| OFL-1\.1 \| 3 \|/);
+
+    fs.rmSync(path.join(f.desktop, 'scope-extension/resources/fonts/licenses/fusion-pixel-font/LICENSES/galmuri/LICENSE.txt'));
+    assert.throws(() => f.collect(), /unresolved entries/);
+    const afterMissing = f.read().missing;
+    assert.equal(afterMissing.length, 1);
+    assert.equal(afterMissing[0].kind, 'font');
+    assert.equal(afterMissing[0].name, 'Fusion Pixel Font');
+    assert.match(afterMissing[0].reason, /galmuri\/LICENSE\.txt/);
+});

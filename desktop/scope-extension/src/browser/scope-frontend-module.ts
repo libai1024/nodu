@@ -21,6 +21,8 @@ import { NODU_UPDATE_SCHEMA, NoduUpdateContribution } from './nodu-update';
 import { PreferenceContribution } from '@theia/core/lib/common/preferences/preference-schema';
 import { NoduConsoleWidget } from './nodu-console-widget';
 import { NoduBoardGuideContribution, NoduBoardWidget } from './nodu-board-widget';
+import { NoduWorkbenchContribution, NoduWorkbenchWidget } from './nodu-workbench-widget';
+import '../../style/workbench.css';
 import { ScopeConsoleContribution } from './scope-workbench';
 import { NoduBoardFilesContribution, NoduBoardFilesWidget } from './nodu-board-files';
 import { NoduTutorModel } from './nodu-tutor-model';
@@ -45,6 +47,8 @@ import { NoduArduinoModel } from './nodu-arduino-model';
 import { NoduArduinoLibrariesWidget, NoduArduinoLibrariesContribution } from './nodu-arduino-libraries';
 import { NoduEmbeddedPanel } from './nodu-embedded-panel';
 import { NoduEmbeddedContribution } from './nodu-embedded-contribution';
+import { NoduFieldContribution } from './nodu-field-contribution';
+import '../../style/field-feedback.css';
 import { NoduStartPage, NoduStartContribution } from './nodu-start-page';
 import { NoduBottomPanelWidget, NoduBottomPanelContribution } from './nodu-bottom-panel';
 import { NoduShellPanelWidget } from './nodu-shell-panel';
@@ -84,6 +88,10 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     for (const contribution of [FrontendApplicationContribution, CommandContribution, MenuContribution, KeybindingContribution]) {
         bind(contribution).toService(NoduEmbeddedContribution);
     }
+    bind(NoduFieldContribution).toSelf().inSingletonScope();
+    for (const contribution of [FrontendApplicationContribution, CommandContribution, MenuContribution]) {
+        bind(contribution).toService(NoduFieldContribution);
+    }
     bind(NoduStartPage).toSelf();
     bind(WidgetFactory).toDynamicValue(ctx => ({ id: NoduStartPage.ID, createWidget: () => ctx.container.get(NoduStartPage) })).inSingletonScope();
     bindViewContribution(bind, NoduStartContribution);
@@ -101,6 +109,9 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(ScopeDeviceWidget).toSelf();
     bind(NoduConsoleWidget).toSelf();
     bind(NoduBoardWidget).toSelf();
+    bind(NoduWorkbenchWidget).toSelf();
+    bind(WidgetFactory).toDynamicValue(ctx => ({ id: NoduWorkbenchWidget.ID, createWidget: () => ctx.container.get(NoduWorkbenchWidget) })).inSingletonScope();
+    bindViewContribution(bind, NoduWorkbenchContribution);
     bind(WidgetFactory).toDynamicValue(ctx => ({ id: NoduBoardWidget.ID, createWidget: () => ctx.container.get(NoduBoardWidget) })).inSingletonScope();
     bindViewContribution(bind, NoduBoardGuideContribution);
     bind(WidgetFactory).toDynamicValue(ctx => ({ id: ScopeVisionWidget.ID, createWidget: () => ctx.container.get(ScopeVisionWidget) })).inSingletonScope();

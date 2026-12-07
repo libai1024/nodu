@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "license": "MIT",
+  "targets": ["STM32F103C8Tx", "STM32F407ZGTx"],
+  "components": ["ssd1306", "dht11", "bh1750", "relay", "buzzer"],
+  "implementation": "Original Nodu HAL component drivers; shared HAL and CMSIS remain under their bundled licenses.",
+  "transport": { "i2c": "GPIO open-drain, external pull-ups, ACK and timeout", "microsecondTiming": "DWT CYCCNT" },
+  "test": { "singleModule": true, "maxDurationMs": 8000, "actuatorPulseMs": 200, "oledPatternMs": 700, "restoresOutput": true },
+  "references": [
+    "https://www.solomon-systech.com/product-search",
+    "https://gabotronics.com/download/datasheets/ssd1306.pdf",
+    "https://m5stack.oss-cn-shenzhen.aliyuncs.com/resource/docs/datasheet/hat/BH1750FVI.pdf",
+    "https://device.report/m/0b6c5e6e63148c6dfd47b446c641f809fa8a5ac3e2ac9ae98689230e619f8d96"
+  ]
+}

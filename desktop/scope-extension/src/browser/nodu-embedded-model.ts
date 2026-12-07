@@ -18,13 +18,18 @@ import { ProblemManager } from '@theia/markers/lib/browser/problem/problem-manag
 import { Diagnostic as LspDiagnostic } from '@theia/core/shared/vscode-languageserver-protocol';
 import {
     BackupRecord, BuildResult, CallOutcome, CatalogBoard, ChipIdentity, Diagnostic, EmbeddedClient, EmbeddedFailure,
-    EmbeddedMethod, FlashResult, MonitorWriteResult, NODU_EMBEDDED_PATH, NoduEmbeddedService, PortInfo, ProbeInfo, ProjectStatus
+    EmbeddedMethod, FlashResult, MonitorRttSnapshot, MonitorWriteResult, NODU_EMBEDDED_PATH, NoduEmbeddedService, ObserveStatusResult, PortInfo, ProbeInfo, ProjectStatus,
+    RttWriteResult, SizeReport, isRttPort
 } from '../common/nodu-embedded-protocol';
 
 export type Tone = 'busy' | 'ok' | 'error' | 'warn';
 export interface TaskStrip { text: string; tone: Tone; steps?: { id: string; label: string; state: string }[]; target?: 'problems' | 'output' | 'device' | 'monitor'; at: number }
 export interface MonitorLine { text: string; kind: 'data' | 'sent' | 'separator' | 'system'; at?: number }
 export type PanelTab = 'problems' | 'monitor' | 'output';
+/** The serial monitor shows either the selected serial port or RTT channel 0 over the ST-LINK. */
+export type MonitorSource = 'serial' | 'rtt';
+export interface RttMonitorState { open: boolean; port: string; state: string; session: string | null; message?: string }
+export interface SidecarEvent { event: string; data: unknown }
 
 /** Thrown by `call` with the sidecar's stable code and tool output. */
 export class EmbeddedError extends Error {
@@ -53,9 +58,13 @@ export class NoduEmbeddedModel implements EmbeddedClient {
     readonly onDidChange = this.changed.event;
     readonly onDidMonitor = this.monitorChanged.event;
     readonly onDidChangeProject = this.projectChanged.event;
+    private readonly sidecarEvents = new Emitter<SidecarEvent>();
+    /** Every sidecar event, for views that own a session (observation) and filter by its id. */
+    readonly onDidEvent = this.sidecarEvents.event;
     private cProjectKey!: ContextKey<boolean>;
     private espProjectKey!: ContextKey<boolean>;
     private arduinoProjectKey!: ContextKey<boolean>;
+    unknownProject = false;
     isEsp = false;
     espChip = '';
     isArduino = false;
@@ -67,6 +76,7 @@ export class NoduEmbeddedModel implements EmbeddedClient {
     keil: KeilStatus | undefined;
     keilUpdating = false;
     keilError = '';
+    private readonly keilMarkerUris = new Set<string>();
     private keilTimer: ReturnType<typeof setTimeout> | undefined;
     private keilNotice = '';
     building = false;
@@ -81,6 +91,7 @@ export class NoduEmbeddedModel implements EmbeddedClient {
     romDetected = false;
     private bootOutputSeen = false;
     lastFlash: FlashResult | undefined;
+    workbenchProgress?: { action: string; text: string };
     lastError: EmbeddedFailure | undefined;
     task: TaskStrip | undefined;
     identity: ChipIdentity | undefined;
@@ -92,6 +103,11 @@ export class NoduEmbeddedModel implements EmbeddedClient {
     monitorPort = '';
     private monitorPortExplicit = false;
     monitor = { open: false, port: '', baud: 115200, state: 'closed', message: '' as string | undefined };
+    monitorSource: MonitorSource = 'serial';
+    rtt: RttMonitorState = { open: false, port: 'rtt:0', state: 'closed', session: null };
+    sizeReport: SizeReport | undefined;
+    sizeLoading = false;
+    sizeError = '';
     readonly monitorLines: MonitorLine[] = [];
     readonly output: string[] = [];
     panelTab: PanelTab = 'problems';
@@ -153,6 +169,7 @@ export class NoduEmbeddedModel implements EmbeddedClient {
         const savedPort = localStorage.getItem('nodu.stm32.monitor-port');
         this.monitorPort = savedPort || '';
         this.monitorPortExplicit = savedPort !== null;
+        this.monitorSource = localStorage.getItem('nodu.stm32.monitor-source') === 'rtt' ? 'rtt' : 'serial';
     }
 
     get isC(): boolean { return !!this.project; }
@@ -178,10 +195,10 @@ export class NoduEmbeddedModel implements EmbeddedClient {
     /** A folder is a C project when its nodu.json says `kind: stm32-hal`. */
     async detect(root: URI | undefined): Promise<void> {
         const generation = ++this.detection;
-        clearTimeout(this.keilTimer); this.keil = undefined; this.keilError = ''; this.keilNotice = '';
+        clearTimeout(this.keilTimer); this.clearKeilDiagnostics(); this.keil = undefined; this.keilError = ''; this.keilNotice = '';
         let project: ProjectStatus | undefined;
         let espChip = '';
-        let arduino = false;
+        let arduino = false, k210 = false;
         if (root) {
             try {
                 const manifest = root.resolve('nodu.json');
@@ -189,6 +206,7 @@ export class NoduEmbeddedModel implements EmbeddedClient {
                     const text = (await this.files.read(manifest)).value;
                     const metadata = JSON.parse(text) as { kind?: string; target?: { mcu?: string } };
                     if (metadata.kind === 'esp-idf' || metadata.kind === 'esp32-arduino') { espChip = metadata.target?.mcu || 'esp32'; arduino = metadata.kind === 'esp32-arduino'; }
+                    k210 = metadata.kind === 'k210-maixpy';
                     if (metadata.kind === 'stm32-hal') {
                         project = await this.call<ProjectStatus>('openProject', { path: root.path.fsPath() });
                     }
@@ -213,7 +231,11 @@ export class NoduEmbeddedModel implements EmbeddedClient {
                     retry: () => this.detect(root) });
             }
         }
+        if (root && !project && !espChip && !k210) {
+            try { if (await this.files.exists(root.resolve('board.json'))) k210 = /k210/i.test(JSON.parse((await this.files.read(root.resolve('board.json'))).value).chip ?? ''); } catch { /* Let the user choose. */ }
+        }
         if (generation !== this.detection) { return; }
+        this.unknownProject = !!root && !project && !espChip && !k210;
         if (project && root) { this.systemDiagnostics.resolve('工程', root.toString()); }
         const switched = project?.path !== this.project?.path || (root?.path.fsPath() ?? '') !== this.localRoot;
         const targetChanged = this.hasTargetChanged(project);
@@ -225,8 +247,15 @@ export class NoduEmbeddedModel implements EmbeddedClient {
         this.arduinoProjectKey?.set(arduino);
         this.cProjectKey.set(!!project);
         if (targetChanged) { this.clearDeviceIdentity(); void this.loadBackups(); }
-        if (switched) { this.buildId = ''; this.runId = ''; this.cancelledFlashRun = ''; this.awaitUser = undefined; this.lastFlash = undefined; this.clearMarkers(); this.lastBuild = undefined; this.diagnosticsStale = false; this.projectChanged.fire(project); }
-        if (project) { void this.refreshDevices(); void this.syncMonitor(); void this.refreshKeil().then(() => this.scheduleKeil()); }
+        if (switched) {
+            this.buildId = ''; this.runId = ''; this.cancelledFlashRun = ''; this.awaitUser = undefined; this.lastFlash = undefined; this.clearMarkers(); this.lastBuild = undefined; this.diagnosticsStale = false;
+            this.sizeReport = undefined; this.sizeError = '';
+            // An RTT session reads the previous project's ELF; it must not outlive the switch.
+            if (this.rtt.open && this.monitorSource === 'rtt') { void this.call('rttClose', {}).catch(() => undefined); }
+            this.rtt = { open: false, port: 'rtt:0', state: 'closed', session: null };
+            this.projectChanged.fire(project);
+        }
+        if (project) { void this.refreshDevices(); void this.syncMonitor(); void this.syncRtt(); void this.refreshKeil().then(() => this.scheduleKeil()); }
         this.fire();
     }
 
@@ -253,6 +282,15 @@ export class NoduEmbeddedModel implements EmbeddedClient {
 
     // ── events from the sidecar (all windows receive them; filter by our ids) ──
     onEvent(event: string, data: unknown): void {
+        this.sidecarEvents.fire({ event, data });
+        if (event === 'workbench.progress') {
+            const progress = data as { path?: string; action?: string; text?: string };
+            if (progress.path === this.project?.path && progress.action && progress.text) {
+                this.workbenchProgress = { action: progress.action, text: progress.text.trim().slice(-320) };
+                this.fire();
+            }
+            return;
+        }
         const d = (data ?? {}) as Record<string, unknown>;
         if (event === 'link.open' && d.target === 'nodu' && (!d.editorClientId || d.editorClientId === this.sharedEditorId) && typeof d.path === 'string') {
             if (this.hasUnsavedSources()) { void this.messages.warn('DACIR 请求打开工程，请先保存当前草稿。'); void this.call('linkAcknowledge', { id: d.id, accepted: false }).catch(() => undefined); return; }
@@ -260,8 +298,11 @@ export class NoduEmbeddedModel implements EmbeddedClient {
         }
         if (event === 'link.result' && d.path === this.project?.path) { this.appendOutput(`DACIR ${d.engineId} · ${d.status} · ELF ${String(d.elfSHA256).slice(0, 12)} · run ${d.runId}`); }
         switch (event) {
+            case 'keil.validation':
+                if (d.path === this.project?.path && this.building) { this.appendOutput(String(d.text)); this.setTask(String(d.text), 'busy', { target: 'output' }); }
+                break;
             case 'build.started':
-                if (d.path === this.project?.path) { this.buildId = String(d.buildId); this.output.length = 0; this.appendOutput(`── 编译，${new Date().toLocaleTimeString()} ──`); }
+                if (d.path === this.project?.path) { this.buildId = String(d.buildId); if (!this.building) { this.output.length = 0; this.appendOutput(`── 编译，${new Date().toLocaleTimeString()} ──`); } }
                 break;
             case 'build.progress':
                 if (d.buildId === this.buildId) {
@@ -272,6 +313,10 @@ export class NoduEmbeddedModel implements EmbeddedClient {
                 break;
             case 'build.output':
                 if (d.buildId === this.buildId) { this.appendOutput(String(d.line)); }
+                break;
+            case 'build.hook':
+                // Behind the Keil gate hooks run in `configure {prepare}`, before `build.started` names the build.
+                if (this.building && (d.buildId === this.buildId || !this.buildId) && d.state !== 'started') { this.reportHook(String(d.name), d.state === 'done', d.ms as number | undefined); }
                 break;
             case 'flash.started':
                 if (d.path === this.project?.path && this.activeDownloadIntent !== undefined && this.activeDownloadIntent !== this.downloadIntent) {
@@ -310,6 +355,16 @@ export class NoduEmbeddedModel implements EmbeddedClient {
                 }
                 break;
             case 'monitor.state':
+                if (isRttPort(d.port as string | undefined)) {
+                    if (d.port !== this.rtt.port || (typeof d.path === 'string' && d.path !== this.project?.path)
+                        || (this.rtt.session && d.session && d.session !== this.rtt.session && this.rtt.state !== 'closed')) { break; }
+                    ++this.monitorRevision;
+                    const state = String(d.state || 'closed');
+                    this.rtt = { open: state !== 'closed', port: this.rtt.port, state, session: state === 'closed' ? null : String(d.session ?? this.rtt.session ?? '') || null, message: d.message as string | undefined };
+                    if (d.message && this.monitorSource === 'rtt') { this.pushMonitor(String(d.message), 'system'); }
+                    this.fire();
+                    break;
+                }
                 ++this.monitorRevision;
                 this.monitor = { open: d.state === 'open' || d.state === 'disconnected' || d.state === 'lent', port: String(d.port || ''), baud: Number(d.baud || this.monitor.baud), state: String(d.state), message: d.message as string | undefined };
                 if (d.state === 'closed' || d.state === 'disconnected' || d.state === 'lent') { this.partial += this.decoder.finish(); }
@@ -318,8 +373,9 @@ export class NoduEmbeddedModel implements EmbeddedClient {
                 this.fire();
                 break;
             case 'monitor.data':
-
-                if (!d.port || d.port === this.monitor.port) { this.decode(String(d.data || '')); }
+                // Serial and RTT may both be open; only the source the monitor shows is decoded.
+                if (this.monitorSource === 'rtt' ? d.port === this.rtt.port && (!this.rtt.session || !d.session || d.session === this.rtt.session)
+                    : (!d.port || d.port === this.monitor.port)) { this.decode(String(d.data || '')); }
                 break;
             case 'service.state':
                 if (d.running === false) {
@@ -341,6 +397,13 @@ export class NoduEmbeddedModel implements EmbeddedClient {
         if (!active) { return '下载中'; }
         const percent = this.flashPercent !== undefined ? ` ${Math.round(this.flashPercent)}%` : '';
         return `${STEP_LABELS[active] || active}${percent}${active === 'program' ? '，勿断电' : ''}`;
+    }
+
+    private readonly reportedHooks = new Set<string>();
+    private reportHook(name: string, ok: boolean, ms?: number): void {
+        if (this.reportedHooks.has(name)) { return; }
+        this.reportedHooks.add(name);
+        this.appendOutput(`构建钩子 ${name}${ok ? ' 完成' : ' 失败'}${typeof ms === 'number' ? `（${Math.round(ms)} ms）` : ''}`);
     }
 
     appendOutput(line: string): void {
@@ -451,7 +514,7 @@ export class NoduEmbeddedModel implements EmbeddedClient {
         const relative = canonical.slice(root.length + 1);
         if (relative === 'nodu.json') {
             void this.reload().then(() => this.refreshKeil()).then(() => this.scheduleKeil()).catch(() => undefined);
-        } else if (affectsKeil(relative, structureChanged)) this.scheduleKeil();
+        } else if (affectsKeil(relative, structureChanged, project.manifest)) this.scheduleKeil();
     }
 
     private scheduleKeil(): void {
@@ -474,6 +537,11 @@ export class NoduEmbeddedModel implements EmbeddedClient {
         }, 1200);
     }
 
+    private clearKeilDiagnostics(): void {
+        for (const uri of this.keilMarkerUris) this.problems.setMarkers(new URI(uri), 'nodu-keil', []);
+        this.keilMarkerUris.clear();
+    }
+
     async generateKeil(automatic = false): Promise<KeilResult> {
         const project = this.project, generation = this.detection;
         if (!project || this.busy) throw new Error('请等待当前任务完成。');
@@ -482,11 +550,38 @@ export class NoduEmbeddedModel implements EmbeddedClient {
         try {
             const result = await this.call<KeilResult>('generateKeil', { path: project.path });
             if (generation === this.detection) {
+                this.clearKeilDiagnostics();
                 this.keilNotice = ''; await this.refreshKeil();
                 if (!automatic) this.setTask(result.created ? 'Keil 工程已生成' : 'Keil 工程已更新', 'ok');
             }
             return result;
+        } catch (error) {
+            if (generation === this.detection) this.keilFailure(error, project);
+            throw error;
         } finally { this.keilUpdating = false; this.fire(); }
+    }
+
+    private keilFailure(error: unknown, project: ProjectStatus): void {
+        if (error instanceof EmbeddedError && error.code === 'keilSource') {
+            this.clearKeilDiagnostics();
+            const rows = (error.failure.detail as { diagnostics?: { file: string; line: number; column: number; message: string; fix: string }[] } | undefined)?.diagnostics ?? [];
+            const byFile = new Map<string, LspDiagnostic[]>();
+            for (const row of rows) {
+                if (row.file.startsWith('/') || /^(?:[A-Za-z]:|\.\.)/.test(row.file)) continue;
+                const uri = URI.fromFilePath(this.toLocal(project.path)).resolve(row.file).toString();
+                const line = Math.max(0, row.line - 1), character = Math.max(0, row.column - 1);
+                const list = byFile.get(uri) ?? [];
+                list.push({ range: { start: { line, character }, end: { line, character: character + 1 } }, severity: 1, source: 'Keil C99', message: `${row.message}\n改法：${row.fix}` });
+                byFile.set(uri, list);
+                this.appendOutput(`${row.file}:${row.line}:${row.column}: ${row.message} ${row.fix}`);
+            }
+            for (const [uri, list] of byFile) { this.problems.setMarkers(new URI(uri), 'nodu-keil', list); this.keilMarkerUris.add(uri); }
+            this.setTask('Keil 兼容检查未通过', 'error', { target: 'problems' });
+        }
+        if (error instanceof EmbeddedError && ['keilCompile', 'keilConfiguration'].includes(error.code)) {
+            const rows = (error.failure.detail as { diagnostics?: Diagnostic[] } | undefined)?.diagnostics ?? [];
+            this.setDiagnostics(rows);
+        }
     }
 
     // ── device lists ──
@@ -680,13 +775,20 @@ export class NoduEmbeddedModel implements EmbeddedClient {
             const previous = this.lastSharedPath; this.lastSharedPath = '';
             void this.call('editorClose', { path: previous, clientId: this.sharedEditorId, generation: this.sharedEditorGeneration, dirty: this.hasUnsavedSources(previous) ? ['*'] : [] }).catch(() => undefined);
         }
-        if (!project || this.sharedFlight || !['dacir-directory-v1', 'nodu-hal-f103-72mhz-v1'].includes(project.manifest.build?.adapter || '')) return;
+        if (!project || this.sharedFlight) return;
         this.lastSharedPath = project.path;
         this.sharedFlight = true;
         try {
             const body = { path: project.path, dirty: this.hasUnsavedSources(project.path) ? ['*'] : [], clientId: this.sharedEditorId, generation: this.sharedEditorGeneration,
                 ...(this.sharedLease ? { leaseId: this.sharedLease.id, ready: true } : {}) };
             const response = await this.call<{ requestedLeaseId: string | null; expiresAt: number | null }>('editorPulse', body);
+            if (this.project?.path !== project.path) {
+                this.sharedLease = undefined;
+                this.syncSharedReadOnly();
+                await this.call('editorClose', { path: project.path, clientId: this.sharedEditorId, generation: this.sharedEditorGeneration,
+                    dirty: this.hasUnsavedSources(project.path) ? ['*'] : [] });
+                return;
+            }
             if (response.requestedLeaseId && response.expiresAt && response.expiresAt > Date.now()) {
                 this.sharedLease = { id: response.requestedLeaseId, expires: response.expiresAt };
                 const supported = this.syncSharedReadOnly();
@@ -702,6 +804,9 @@ export class NoduEmbeddedModel implements EmbeddedClient {
         const generation = this.detection;
         const sourceRevision = this.sourceRevision;
         this.building = true;
+        project.currentBuild = null; project.buildStale = true;
+        this.buildId = ''; this.reportedHooks.clear();
+        this.lastBuild = undefined; this.sizeReport = undefined; this.sizeError = ''; this.clearKeilDiagnostics(); this.output.length = 0; this.appendOutput(`── 编译，${new Date().toLocaleTimeString()} ──`);
         this.lastError = undefined;
         this.buildProgress = undefined;
         this.setTask('编译中', 'busy', { target: 'output' });
@@ -709,6 +814,7 @@ export class NoduEmbeddedModel implements EmbeddedClient {
             const result = await this.call<BuildResult>('build', { path: project.path, clean });
             if (generation !== this.detection || this.project?.path !== project.path) { return undefined; }
             result.stale = !!result.stale || sourceRevision !== this.sourceRevision;
+            for (const hook of result.hooks ?? []) { this.reportHook(hook.name, hook.ok, hook.ms); }
             this.lastBuild = result;
             this.diagnosticsStale = !!result.stale;
             if (this.diagnosticsStale) { this.clearMarkers(); } else { this.setDiagnostics(result.diagnostics); }
@@ -722,6 +828,9 @@ export class NoduEmbeddedModel implements EmbeddedClient {
             } else {
                 const label = result.warnings ? `编译成功（${result.warnings} 个警告）` : '编译成功';
                 this.appendOutput(label);
+                if (result.keil) this.appendOutput(result.keil.compilation === 'passed'
+                    ? `Keil 实编通过：${result.keil.targets.map(t => `${t.name}${t.warnings ? `（${t.warnings} 个警告）` : ''}`).join('、')}`
+                    : 'Keil 兼容检查通过；本机未检测到 Keil，未进行实编验证。');
                 this.settle(label, 'ok', { target: result.warnings ? 'problems' : 'output' });
             }
             await this.reload().catch(() => undefined);
@@ -731,6 +840,12 @@ export class NoduEmbeddedModel implements EmbeddedClient {
             if (error instanceof EmbeddedError && error.code === 'untrusted') { throw error; }
             this.appendOutput(error instanceof EmbeddedError && error.code === 'cancelled' ? '编译已停止' : `编译失败：${error instanceof Error ? error.message : String(error)}`);
             this.fail(error, '编译');
+            this.keilFailure(error, project);
+            if (error instanceof EmbeddedError && error.code?.startsWith('keil')) {
+                const detail = error.failure.detail as { log?: string; diagnostics?: unknown[] } | undefined;
+                if (detail?.log) this.appendOutput(`Keil 验证日志：${detail.log}`);
+                this.setTask(`编译失败：${error.message}`, 'error', { target: error.code === 'keilSource' || detail?.diagnostics?.length ? 'problems' : 'output' });
+            }
             return undefined;
         } finally {
             this.building = false;
@@ -934,12 +1049,15 @@ export class NoduEmbeddedModel implements EmbeddedClient {
     }
 
     async ensureMonitor(): Promise<void> {
+        // RTT shares the ST-LINK: the sidecar suspends and resumes it around a download.
+        if (this.monitorSource === 'rtt' && this.project?.flashMethod === 'stlink') { return; }
         const baud = this.monitorConfig.baud;
         if ((!this.project && !this.isArduino) || (this.isArduino && this.monitorLocked) || !this.monitorPort || (this.monitor.open && this.monitor.port === this.monitorPort && this.monitor.baud === baud)) { return; }
         await this.openSelectedMonitor();
     }
 
     async toggleMonitor(): Promise<void> {
+        if (this.monitorSource === 'rtt') { await this.toggleRtt(); return; }
         if (this.monitorLocked || this.monitor.state === 'lent') { return; }
         await this.changeMonitor(() => this.monitor.open ? this.call('closeMonitor') : this.openSelectedMonitor());
     }
@@ -962,6 +1080,7 @@ export class NoduEmbeddedModel implements EmbeddedClient {
     async syncArduinoMonitor(): Promise<void> { if (this.isArduino) { await this.syncMonitor(); } }
 
     async sendMonitor(text: string): Promise<boolean> {
+        if (this.monitorSource === 'rtt') { return this.sendRtt(text); }
         if (!text || !this.monitor.open || this.monitor.state !== 'open' || this.monitorLocked || this.sendingMonitor) { return false; }
         const revision = this.monitorRevision, generation = this.detection, path = this.project?.path;
         const port = this.monitor.port, selectedPort = this.monitorPort, baud = this.monitor.baud;
@@ -977,6 +1096,89 @@ export class NoduEmbeddedModel implements EmbeddedClient {
             this.monitorError = ''; this.fire(); return true;
         } catch (error) { if (current()) { this.monitorError = error instanceof Error ? error.message : String(error); this.fire(); } return false; }
         finally { this.sendingMonitor = false; }
+    }
+
+    /** The connection the monitor currently shows: the serial port, or RTT channel 0. */
+    get activeMonitor(): { open: boolean; port: string; state: string; message?: string } {
+        return this.monitorSource === 'rtt' ? this.rtt : this.monitor;
+    }
+
+    setMonitorSource(source: MonitorSource): void {
+        if (source === this.monitorSource || this.monitorSettingsLocked || this.isArduino) { return; }
+        ++this.monitorRevision;
+        const previous = this.monitorSource;
+        this.monitorSource = source; this.monitorError = '';
+        localStorage.setItem('nodu.stm32.monitor-source', source);
+        this.pushMonitor(source === 'rtt' ? '── RTT 通道 0 ──' : '── 串口 ──', 'separator');
+        // One visible source at a time keeps TX and RX on the same connection.
+        if (previous === 'rtt' && this.rtt.open) { void this.changeRtt(() => this.call('rttClose', {})); }
+        if (previous === 'serial' && this.monitor.open && this.monitor.state !== 'lent') { void this.changeMonitor(() => this.call('closeMonitor')); }
+        this.fire();
+    }
+
+    private async syncRtt(): Promise<void> {
+        try { this.acceptRtt(await this.call<MonitorRttSnapshot>('rttStatus', {})); this.fire(); }
+        catch { /* Backends without RTT keep the closed state. */ }
+    }
+
+    private acceptRtt(snapshot: MonitorRttSnapshot | undefined): void {
+        if (!snapshot || (snapshot.path && this.project && snapshot.path !== this.project.path)) { return; }
+        const state = snapshot.state || (snapshot.open ? 'open' : 'closed');
+        this.rtt = { open: state !== 'closed', port: snapshot.port || 'rtt:0', state, session: snapshot.session ?? snapshot.sessionId ?? null, message: snapshot.message };
+    }
+
+    private async changeRtt(action: () => Promise<unknown>): Promise<void> {
+        if (this.monitorBusy) { return; }
+        ++this.monitorRevision;
+        this.monitorBusy = true; this.monitorError = ''; this.fire();
+        try { const result = await action(); if (result && typeof result === 'object' && 'port' in result) { this.acceptRtt(result as MonitorRttSnapshot); } }
+        catch (error) { this.monitorError = error instanceof Error ? error.message : String(error); }
+        finally { await this.syncRtt(); this.monitorBusy = false; this.fire(); }
+    }
+
+    async toggleRtt(): Promise<void> {
+        const project = this.project;
+        if (!project || this.monitorLocked) { return; }
+        await this.changeRtt(() => this.rtt.open ? this.call('rttClose', {}) : this.call('rttOpen', { path: project.path, probe: this.probe || undefined, channel: 0 }));
+    }
+
+    private async sendRtt(text: string): Promise<boolean> {
+        if (!text || !this.rtt.open || this.rtt.state !== 'open' || this.monitorLocked || this.sendingMonitor) { return false; }
+        const revision = this.monitorRevision, session = this.rtt.session;
+        const current = (): boolean => revision === this.monitorRevision && this.monitorSource === 'rtt' && this.rtt.session === session && this.rtt.state === 'open';
+        this.sendingMonitor = true;
+        try {
+            const result = await this.call<RttWriteResult>('rttWrite', { session: session || undefined, text, encoding: this.monitorConfig.encoding });
+            if (!current()) { return false; }
+            if (result?.data) { this.monitorTranscript.append('TX', Uint8Array.from(atob(result.data), char => char.charCodeAt(0))); }
+            this.pushMonitor(text, 'sent');
+            this.monitorError = ''; this.fire(); return true;
+        } catch (error) { if (current()) { this.monitorError = error instanceof Error ? error.message : String(error); this.fire(); } return false; }
+        finally { this.sendingMonitor = false; }
+    }
+
+    /** The halting debugger needs the ST-LINK alone: leave this client's observation and RTT (the service closes them when no one else listens). */
+    async releaseObservation(): Promise<void> {
+        const status = await this.call<ObserveStatusResult>('observeStatus', {}).catch(() => undefined);
+        if (status?.session) { await this.call('observeClose', { session: status.session }).catch(() => undefined); }
+        const rtt = await this.call<MonitorRttSnapshot>('rttStatus', {}).catch(() => undefined);
+        if (rtt?.open) { await this.call('rttClose', { session: rtt.session ?? undefined }).catch(() => undefined); }
+        await this.syncRtt(); this.fire();
+    }
+
+    /** Largest symbols and files of the current build, on request (a build at ≥ 80 % Flash carries them already). */
+    async loadSizeReport(top = 10): Promise<SizeReport | undefined> {
+        const project = this.project, generation = this.detection, build = this.lastBuild;
+        if (!project || this.sizeLoading) { return this.sizeReport; }
+        this.sizeLoading = true; this.sizeError = ''; this.fire();
+        try {
+            const report = await this.call<SizeReport>('sizeReport', { path: project.path, top });
+            if (generation === this.detection && project.path === this.project?.path && build === this.lastBuild) { this.sizeReport = report; }
+            return report;
+        } catch (error) {
+            if (generation === this.detection) { this.sizeError = error instanceof Error ? error.message : String(error); }
+            return undefined;
+        } finally { this.sizeLoading = false; this.fire(); }
     }
 
     async identify(): Promise<void> {

@@ -162,3 +162,25 @@ language configuration from Microsoft VS Code 1.105.1. The grammar's upstream is
 Jeff Hykin's better-cpp-syntax, commit f1d127a8af2b184db570345f0bb179503c47fdf6.
 Original Microsoft and Jeff Hykin license notices, source URLs and file hashes
 are preserved under the plugin's `grammar/` directory.
+
+## Bundled bitmap fonts for generated glyph tables
+
+`scope-extension/resources/fonts/` contains two subsets used by `nodu-font` (the
+`"font": "builtin:12"` and `"builtin:16"` options of the `fonts` entries in
+`nodu.json`). Each `.nfnt` file is a format conversion and subset of a pinned
+upstream release, produced reproducibly with `nodu-font convert`; `fonts.json`
+records the upstream URL, version, archive and member SHA-256, the Unicode ranges,
+the exact conversion command and the SHA-256 of the result.
+
+| Builtin | Upstream | License |
+| --- | --- | --- |
+| `builtin:12` | Fusion Pixel Font 2026.11.10, 12px monospaced `zh_hans` BDF (https://github.com/TakWolf/fusion-pixel-font), which merges Ark Pixel Font, Cubic 11 (with JF Dot M+H 12 / M+ BITMAP FONTS notices) and Galmuri | SIL Open Font License 1.1; upstream files in `resources/fonts/licenses/fusion-pixel-font/` |
+| `builtin:16` | GNU Unifont 18.0.01, `unifont-18.0.01.hex` (https://unifoundry.com/unifont/) | Dual-licensed OFL-1.1 / GPL-2.0-or-later with the GNU font embedding exception; Nodu distributes the subset under OFL-1.1. `NOTICE.txt`, `OFL-1.1.txt` and `COPYING` in `resources/fonts/licenses/unifont/` |
+
+None of the upstream license files declares a Reserved Font Name, so the converted
+files may keep descriptive names; they are labelled "(Nodu subset)" to mark them
+as Modified Versions. Glyph tables generated into user projects from these fonts
+remain under OFL-1.1: every generated `.c` file carries the upstream copyright
+notices and the full OFL text in its header comment (OFL condition 2; OFL FAQ 1.21
+covers inclusion in firmware). Fonts supplied by users as BDF or HEX files keep
+their own terms; their copyright properties are copied into the generated header.

@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "components": [
+    {
+      "id": "rtt",
+      "version": 1,
+      "name": "RTT 日志通道",
+      "description": "经 SWD 不停机收发日志和指令，不占用串口；控制块与 SEGGER RTT 布局兼容。可选把 printf 输出改发到 RTT。",
+      "families": ["f1", "f4"],
+      "requires": [],
+      "files": [
+        { "source": "rtt/1/App/nodu_rtt.h", "target": "App/nodu_rtt.h" },
+        { "source": "rtt/1/App/nodu_rtt.c", "target": "App/nodu_rtt.c" }
+      ],
+      "options": [
+        {
+          "id": "upSize",
+          "placeholder": "NODU_RTT_UP_SIZE",
+          "label": "上行缓冲（字节）",
+          "description": "板子发往电脑的缓冲区，占用同样大小的 RAM。日志多、刷新慢时调大。",
+          "type": "integer",
+          "default": 1024,
+          "min": 16,
+          "max": 16384
+        },
+        {
+          "id": "downSize",
+          "placeholder": "NODU_RTT_DOWN_SIZE",
+          "label": "下行缓冲（字节）",
+          "description": "电脑发往板子的缓冲区，用 nodu_rtt_read 读取。",
+          "type": "integer",
+          "default": 16,
+          "min": 4,
+          "max": 4096
+        },
+        {
+          "id": "mode",
+          "placeholder": "NODU_RTT_MODE",
+          "label": "上行缓冲区满时",
+          "type": "enum",
+          "default": "skip",
+          "values": [
+            { "value": "skip", "text": "0", "label": "丢弃放不下的整条数据" },
+            { "value": "trim", "text": "1", "label": "写入放得下的部分" },
+            { "value": "overwrite", "text": "3", "label": "覆盖最旧的数据（电脑同时读取时可能读到错位内容）" }
+          ]
+        },
+        {
+          "id": "stdout",
+          "placeholder": "NODU_RTT_STDOUT",
+          "label": "printf 输出",
+          "description": "只对 GCC 编译生效；Keil 工程的 printf 仍走串口。",
+          "type": "enum",
+          "default": "off",
+          "values": [
+            { "value": "off", "text": "0", "label": "不改动（串口）" },
+            { "value": "rtt", "text": "1", "label": "只发到 RTT" },
+            { "value": "both", "text": "2", "label": "同时发到 RTT 和串口" }
+          ]
+        },
+        {
+          "id": "printf",
+          "placeholder": "NODU_RTT_PRINTF",
+          "label": "nodu_rtt_printf 的格式化",
+          "type": "enum",
+          "default": "libc",
+          "values": [
+            { "value": "libc", "text": "1", "label": "C 库 vsnprintf（%f 受 printfFloat 控制）" },
+            { "value": "lite", "text": "2", "label": "printf-lite 组件（更小，自带 %f）", "requires": ["printf-lite"] }
+          ]
+        }
+      ],
+      "edits": [],
+      "manifest": {},
+      "notes": [
+        "在 main() 中 HAL_Init() 之后调用 nodu_rtt_init();（不调用时第一次读写会自动初始化）。",
+        "#include \"nodu_rtt.h\" 后用 nodu_rtt_write_str(\"...\") 或 nodu_rtt_printf(...) 输出，用 nodu_rtt_read(buf, len) 读取电脑发来的数据。",
+        "控制块的符号是 _SEGGER_RTT，在串口监视器中选择 RTT 来源即可查看。"
+      ]
+    },
+    {
+      "id": "printf-lite",
+      "version": 1,
+      "name": "轻量 printf",
+      "description": "nodu_printf / nodu_snprintf：不用堆，不依赖 newlib 的浮点格式化，%f 按精确值舍入，比 newlib 的 printf 加 %f 小得多。",
+      "families": ["f1", "f4"],
+      "requires": [],
+      "files": [
+        { "source": "printf-lite/1/App/nodu_printf.h", "target": "App/nodu_printf.h" },
+        { "source": "printf-lite/1/App/nodu_printf.c", "target": "App/nodu_printf.c" }
+      ],
+      "options": [
+        {
+          "id": "float",
+          "placeholder": "NODU_PRINTF_FLOAT",
+          "label": "支持 %f",
+          "description": "关闭后程序约小 1.5 KB，%f 原样输出。与 nodu.json 的 printfFloat（newlib 的 %f）无关。",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "id": "output",
+          "placeholder": "NODU_PRINTF_OUTPUT",
+          "label": "nodu_printf 输出到",
+          "type": "enum",
+          "default": "board",
+          "values": [
+            { "value": "board", "text": "1", "label": "调试串口（Board_DebugWrite）" },
+            { "value": "rtt", "text": "2", "label": "RTT（nodu_rtt_write）", "requires": ["rtt"] },
+            { "value": "none", "text": "0", "label": "不输出，由 nodu_printf_set_output 指定" }
+          ]
+        }
+      ],
+      "edits": [],
+      "manifest": {},
+      "notes": [
+        "#include \"nodu_printf.h\" 后用 nodu_printf(...) 代替 printf(...)；输出到缓冲区用 nodu_snprintf(buf, sizeof buf, ...)。",
+        "不需要 newlib 的 %f 时，保持 nodu.json 的 build.printfFloat 为 false。"
+      ]
+    },
+    {
+      "id": "host-test",
+      "version": 1,
+      "name": "主机单元测试",
+      "description": "tests/ 目录：用电脑上的 C 编译器（cc、clang 或 gcc）编译并运行与硬件无关的代码，默认开启 AddressSanitizer 与 UndefinedBehaviorSanitizer。",
+      "families": ["f1", "f4"],
+      "requires": [],
+      "files": [
+        { "source": "host-test/1/tests/CMakeLists.txt", "target": "tests/CMakeLists.txt" },
+        { "source": "host-test/1/tests/sources.cmake", "target": "tests/sources.cmake" },
+        { "source": "host-test/1/tests/nodu_test.h", "target": "tests/nodu_test.h" },
+        { "source": "host-test/1/tests/nodu_test_main.c", "target": "tests/nodu_test_main.c" },
+        { "source": "host-test/1/tests/test_example.c", "target": "tests/test_example.c" }
+      ],
+      "options": [],
+      "edits": [],
+      "manifest": {},
+      "notes": [
+        "在 tests/ 下新建 test_xxx.c，用 NODU_TEST(名称) 定义用例。",
+        "要测试 App/ 中的源文件，把它的路径（例如 App/filter.c）加入 tests/sources.cmake。",
+        "需要电脑上装有 clang 或 gcc（macOS：xcode-select --install）。"
+      ]
+    },
+    {
+      "id": "clock-hse72",
+      "version": 1,
+      "name": "HSE 72 MHz 时钟（失效回退 HSI）",
+      "description": "STM32F103：8 MHz 晶振 × 9 = 72 MHz；晶振未起振时用内部 HSI 64 MHz，运行中晶振失效由时钟安全系统切到 HSI 8 MHz。提供 Board_ClockSource() 查询当前时钟来源。",
+      "families": ["f1"],
+      "requires": [],
+      "files": [
+        { "source": "clock-hse72/1/Board/board_clock.c", "target": "Board/board_clock.c", "replaces": true },
+        { "source": "clock-hse72/1/Board/board_clock.h", "target": "Board/board_clock.h" }
+      ],
+      "options": [],
+      "edits": [
+        {
+          "target": "Core/Src/stm32f1xx_it.c",
+          "find": "void NMI_Handler(void)\n{\n    while (1)\n    {\n    }\n}\n",
+          "present": "HAL_RCC_NMI_IRQHandler();",
+          "replace": "/* 时钟安全系统（CSS）发现外部晶振失效时进入这里；没有开启 CSS 时只检查标志后返回。 */\nvoid NMI_Handler(void)\n{\n    HAL_RCC_NMI_IRQHandler();\n}\n",
+          "note": "在 Core/Src/stm32f1xx_it.c 的 NMI_Handler 中调用 HAL_RCC_NMI_IRQHandler(); 并去掉其中的 while (1) 死循环，否则运行中晶振失效时程序会停在 NMI_Handler。2026-12 之后新建的工程模板已是这种写法。"
+        }
+      ],
+      "manifest": {},
+      "notes": [
+        "需要板上有 8 MHz 晶振，并且 Core/Inc/stm32f1xx_hal_conf.h 中 HSE_VALUE 为 8000000U。",
+        "需要知道是否用上了晶振时：#include \"board_clock.h\"，调用 Board_ClockSource() 或 Board_ClockSourceName()。",
+        "主循环中 Board_ClockChanged() 返回 1 时，重新初始化串口等外设，例如 Board_DebugUartInit(BOARD_DEBUG_BAUD);。"
+      ]
+    }
+  ]
+}

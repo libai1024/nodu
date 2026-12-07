@@ -1,0 +1,40 @@
+✔ OneNET token matches an independent Python HMAC vector and encodes resource once (4.023ms)
+✔ model validates permissions, exact decimal steps, enums and complete structures (3.3389ms)
+✔ private credentials remain outside the project with mode 0600 and never enter status or logs (36.5253ms)
+✔ corrupt private JSON and invalid private model never leak parser excerpts (18.3828ms)
+✔ HTTP uses official HTTPS host, product credentials and blocked redirects (59.8283ms)
+✔ property parsing rejects stale, future, missing and malformed values independently (0.727ms)
+✔ HTTP control requires platform acceptance, correlated device acknowledgement and fresh matching readback (20.7007ms)
+✔ HTTP acceptance without device id or unchanged cached value remains unverified (17.2676ms)
+✔ HTTP timeout or unexpected reply never retries a write or reports device success (17.0517ms)
+✔ HTTP response bounds and timeouts prevent unbounded operations (51.9341ms)
+✔ global workbench cancellation aborts HTTP and disposal waits for in-flight work (15.6642ms)
+✔ MQTT prevents physical identity reuse and only becomes ready after all SUBACK grants (26.073ms)
+✔ MQTT PUBACK is distinct from matching application response and logs redact credentials (24.1384ms)
+✔ unexpected MQTT close releases identity ownership and allows an explicit reconnect (16.0508ms)
+✔ late PUBACK after disconnect cannot update test state (22.4056ms)
+✔ host abort cancels MQTT connection before CONNACK (14.2065ms)
+✔ MQTT.js runs a real local CONNECT/SUBSCRIBE/QoS1 exchange without contacting cloud (125.1632ms)
+✔ Keil lists preserve quoted macro values and Target, group, file configuration (8.6305ms)
+✔ XML entities, unknown flags, build hooks, and unsupported chips cannot import silently (4.385ms)
+✔ conflicting macros and per-file ABI changes are reported without affecting the Target ABI (2.3503ms)
+✔ explicit C90 mode, CPU mismatch and unsupported Armclang modes are handled explicitly (4.2501ms)
+✔ scatter conversion retains application range, RAM, stack and RAM functions (2.1272ms)
+✔ preflight reports missing dependencies and custom startup while keeping source bytes (62.525ms)
+✔ preflight rejects symlinks and dependencies outside the selected source root (22.6473ms)
+✔ source changes after review and existing destinations are protected (41.3251ms)
+✔ real GCC STM32F103C8 imports mapped sources and produces portable verified artifacts (2259.6353ms)
+✔ real GCC STM32F407ZG imports mapped sources and produces portable verified artifacts (963.7324ms)
+✔ failed real compilation leaves no published directory or lock and retains source (795.0534ms)
+✔ cancellation before build cleans the staging directory (20.6566ms)
+✔ host cancellation stops an import through the normal workbench signal (20.5009ms)
+✔ concurrent imports to one destination publish one complete project (924.7544ms)
+✔ cancel during a real compiler process terminates the build and clears the reservation (625.4846ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7235.5791

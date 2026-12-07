@@ -2,11 +2,10 @@
 #include "main.h"
 #include "{{SERIES_LOWER}}_it.h"
 
+/* 时钟安全系统（CSS）发现外部晶振失效时进入这里；没有开启 CSS 时只检查标志后返回。 */
 void NMI_Handler(void)
 {
-    while (1)
-    {
-    }
+    HAL_RCC_NMI_IRQHandler();
 }
 
 /* 访问了非法地址、栈溢出或调用了空函数指针时进入这里。 */

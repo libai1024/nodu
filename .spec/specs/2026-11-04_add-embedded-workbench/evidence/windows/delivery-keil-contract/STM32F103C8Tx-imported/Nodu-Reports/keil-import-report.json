@@ -1,0 +1,99 @@
+{
+  "file": "<导入来源>\\MDK-ARM\\app.uvprojx",
+  "sourceRoot": "<导入来源>",
+  "targets": [
+    {
+      "name": "Imported",
+      "device": "STM32F103C8",
+      "compiler": "AC6"
+    }
+  ],
+  "selected": {
+    "name": "Imported",
+    "device": "STM32F103C8",
+    "chip": "STM32F103C8Tx",
+    "compiler": "AC6",
+    "units": [
+      {
+        "file": "..\\Core\\main.c",
+        "group": "App",
+        "enabled": true,
+        "type": 1,
+        "defines": [],
+        "undefines": [],
+        "includes": [
+          "..\\Core"
+        ],
+        "flags": [
+          "-std=c99",
+          "-funsigned-char",
+          "-fshort-enums",
+          "-O0",
+          "-fno-short-enums",
+          "-funsigned-char",
+          "-std=c99"
+        ]
+      },
+      {
+        "file": "startup_stm32f103xb.s",
+        "group": "App",
+        "enabled": true,
+        "type": 2,
+        "defines": [],
+        "undefines": [],
+        "includes": [
+          "..\\Core"
+        ],
+        "flags": [
+          "-std=c99",
+          "-funsigned-char",
+          "-fshort-enums",
+          "-O0",
+          "-fno-short-enums",
+          "-funsigned-char",
+          "-std=c99"
+        ]
+      }
+    ],
+    "issues": [
+      {
+        "severity": "info",
+        "code": "startupMapped",
+        "message": "标准 ST Arm 启动文件转换为同芯片 GNU 启动文件，保留堆栈容量和原文件副本。",
+        "file": "MDK-ARM/startup_stm32f103xb.s"
+      },
+      {
+        "severity": "warning",
+        "code": "runtimeLibrary",
+        "message": "GNU C 运行库使用 newlib-nano。导入会执行真实 GCC 构建，硬件时序、printf 和配置保留仍需实板验收。"
+      }
+    ],
+    "cpuFlags": [
+      "-mcpu=cortex-m3",
+      "-mthumb",
+      "-mfloat-abi=soft"
+    ],
+    "memory": {
+      "flashBase": 134217728,
+      "flashSize": 65536,
+      "ramBase": 536870912,
+      "ramSize": 20480,
+      "stack": 1024,
+      "heap": 512,
+      "ramVectors": false,
+      "ramFunctions": false
+    }
+  },
+  "fingerprint": "6b37df02407190ed5427657bdc73b85c9bda157789ed793c5fe044e730af083f",
+  "ready": true,
+  "fileCount": 4,
+  "bytes": 12950,
+  "destination": "<导入工程>",
+  "build": {
+    "status": "passed",
+    "compiler": "GCC",
+    "firmwareBytes": 472,
+    "sha256": "7c3aab572eb5ae66b708961fbee4b2644f8f093ea4a515183efb347e6c2e870a",
+    "verifiedAt": "2026-11-04T17:43:01.793Z"
+  }
+}

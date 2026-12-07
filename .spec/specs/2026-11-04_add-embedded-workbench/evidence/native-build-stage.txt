@@ -1,0 +1,20 @@
+
+> scope-studio@0.2.4 build:native
+> node scripts/build-native.cjs
+
+build-native: cargo build --release --locked -p nodu-device -p nodu-resources -p nodu-embedded -p nodu-tutor --features nodu-device/mock --bins --target aarch64-apple-darwin
+   Compiling nodu-embedded v0.2.1 (/Users/wangwei/Model/k210-studio/desktop/native/crates/nodu-embedded)
+    Finished `release` profile [optimized] target(s) in 2.61s
+build-native: cargo build --release --locked -p nodu-device -p nodu-resources -p nodu-embedded -p nodu-tutor --features nodu-device/mock --bins --target x86_64-apple-darwin
+   Compiling nodu-embedded v0.2.1 (/Users/wangwei/Model/k210-studio/desktop/native/crates/nodu-embedded)
+    Finished `release` profile [optimized] target(s) in 2.49s
+build-native: staged scope-extension/resources/bin/darwin-arm64/nodu-device
+build-native: staged scope-extension/resources/bin/darwin-x64/nodu-device
+build-native: staged scope-extension/resources/bin/darwin-arm64/nodu-terminal
+build-native: staged scope-extension/resources/bin/darwin-x64/nodu-terminal
+build-native: staged scope-extension/resources/bin/darwin-arm64/nodu-resources
+build-native: staged scope-extension/resources/bin/darwin-x64/nodu-resources
+build-native: staged scope-extension/resources/bin/darwin-arm64/nodu-embedded
+build-native: staged scope-extension/resources/bin/darwin-x64/nodu-embedded
+build-native: staged scope-extension/resources/bin/darwin-arm64/nodu-tutor
+build-native: staged scope-extension/resources/bin/darwin-x64/nodu-tutor

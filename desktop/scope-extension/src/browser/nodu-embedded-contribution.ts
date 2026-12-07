@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 import * as React from '@theia/core/shared/react';
-import { NoduProjectDialog, ModuleForm, ProjectSettings, ToolkitInfo } from './nodu-project-dialogs';
+import { NoduProjectDialog, ModuleForm, ProjectSettings, ToolkitInfo, ProjectChipForm } from './nodu-project-dialogs';
 import { inject, injectable } from '@theia/core/shared/inversify';
 import { CommandContribution, CommandRegistry, CommandService, MAIN_MENU_BAR, MenuContribution, MenuModelRegistry, MessageService } from '@theia/core/lib/common';
 import { URI } from '@theia/core/lib/common/uri';
 import { ApplicationShell, CommonCommands, CommonMenus, FrontendApplicationContribution, KeybindingContribution, KeybindingRegistry } from '@theia/core/lib/browser';
 import { ConfirmDialog } from '@theia/core/lib/browser/dialogs';
+import { WindowService } from '@theia/core/lib/browser/window/window-service';
 import { StatusBarImpl, StatusBarAlignment } from '@theia/core/lib/browser/status-bar/status-bar';
 import { EditorManager } from '@theia/editor/lib/browser/editor-manager';
 import { EditorWidget } from '@theia/editor/lib/browser/editor-widget';
@@ -15,6 +16,7 @@ import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service
 import { ProjectStatus } from '../common/nodu-embedded-protocol';
 import { EmbeddedError, NoduEmbeddedModel, PanelTab } from './nodu-embedded-model';
 import { NoduNewProjectDialog } from './nodu-new-project';
+import { NoduProjectFormDialog } from './nodu-project-target';
 import { NODU_PROJECT_MENU, ScopeConsoleContribution } from './scope-workbench';
 import { ScopeLayoutState } from './scope-layout-state';
 import { C_COMMANDS, NODU_C_RUN_MENU } from './nodu-embedded-commands';
@@ -42,6 +44,7 @@ export class NoduEmbeddedContribution implements FrontendApplicationContribution
     @inject(StatusBarImpl) protected readonly status!: StatusBarImpl;
     @inject(ScopeLayoutState) protected readonly layoutState!: ScopeLayoutState;
     @inject(NoduDiagnostics) protected readonly systemDiagnostics!: NoduDiagnostics;
+    @inject(WindowService) protected readonly windows!: WindowService;
     private openedFor = '';
     private helpOpen = false;
     private readonly versionNotices = new Set<string>();
@@ -142,9 +145,10 @@ export class NoduEmbeddedContribution implements FrontendApplicationContribution
         }
         const flash = this.model.isC ? (this.model.lastBuild?.capacity?.FLASH ?? this.model.project?.currentBuild?.capacity?.FLASH) : undefined;
         if (!flash) { this.status.removeElement('nodu:c-flash'); return; }
+        const reserved = flash.reserved ? `，末尾保留 ${Math.round(flash.reserved / 1024)} KB` : '';
         void this.status.setElement('nodu:c-flash', {
             text: `Flash ${flash.percent.toFixed(1)}%`, alignment: StatusBarAlignment.RIGHT, priority: 70,
-            tooltip: '程序占用的 Flash（最近一次编译）', command: C_COMMANDS.showProblems,
+            tooltip: `程序占用的 Flash（最近一次编译）${reserved}`, command: C_COMMANDS.showOutput,
             accessibilityInformation: { label: `Flash 已用 ${flash.percent.toFixed(1)}%`, role: 'button' },
         });
     }
@@ -263,12 +267,33 @@ export class NoduEmbeddedContribution implements FrontendApplicationContribution
         const title = kind === 'module' ? '新建 C 模块' : kind === 'settings' ? '工程设置' : 'STM32 工具包';
         const view = (close: () => void): React.ReactNode => kind === 'module'
             ? React.createElement(ModuleForm, { model: this.model, close, open: (path: string) => this.editors.open(URI.fromFilePath(path), { mode: 'activate' }) })
-            : kind === 'settings' ? React.createElement(ProjectSettings, { model: this.model, close }) : React.createElement(ToolkitInfo, { model: this.model, close });
-        try { await new NoduProjectDialog(title, view).open(); }
+            : kind === 'settings' ? React.createElement(ProjectSettings, { model: this.model, close,
+                openManifest: async () => { close(); await this.commands.executeCommand(C_COMMANDS.openManifest); },
+                listDirs: relative => this.listDirs(relative), openExternal: url => { this.windows.openNewWindow(url, { external: true }); },
+                upgradeBuildFiles: async () => { close(); await this.commands.executeCommand(C_COMMANDS.upgradeBuildFiles); } })
+            : React.createElement(ToolkitInfo, { model: this.model, close });
+        try { await new NoduProjectDialog(title, view, kind === 'settings').open(); }
         finally { if (returnTo?.isConnected) { returnTo.focus({ preventScroll: true }); } }
     }
 
+    private async listDirs(relative: string): Promise<string[]> {
+        const project = this.model.project;
+        if (!project) { return []; }
+        try {
+            const stat = await this.files.resolve(URI.fromFilePath(this.model.toLocal(project.path)).resolve(relative));
+            return (stat.children ?? []).filter(child => child.isDirectory).map(child => child.name);
+        } catch { return []; }
+    }
+
     registerCommands(registry: CommandRegistry): void {
+        registry.registerCommand({ id: 'nodu.project.selectChip', label: '选择项目芯片…', category: 'Nodu' }, {
+            isEnabled: () => !this.model.busy,
+            execute: async () => {
+                const root = (await this.workspace.roots)[0]?.resource;
+                if (!root) { void this.messages.info('请先打开项目文件夹。'); return; }
+                await new NoduProjectFormDialog({ title: '选择项目芯片' }, close => React.createElement(ProjectChipForm, { model: this.model, path: root.path.fsPath(), close, applied: () => this.model.detect(root) })).open();
+            },
+        });
         const c = () => this.model.isC;
         const add = (id: string, label: string, execute: () => unknown, enabled: () => boolean = c) =>
             registry.registerCommand({ id, label, category: 'STM32' }, { execute, isEnabled: enabled, isVisible: enabled });
@@ -288,7 +313,10 @@ export class NoduEmbeddedContribution implements FrontendApplicationContribution
                 if (path !== this.model.project?.path) return;
                 if (action === '在 Keil 中打开') await this.model.call('openKeil', { path });
                 if (action === '工程设置') await this.projectDialog('settings');
-            } catch (error) { void this.messages.error(errorText(error)); }
+            } catch (error) {
+                if (error instanceof EmbeddedError && error.code === 'keilSource') await this.showPanel('problems');
+                void this.messages.error(errorText(error));
+            }
         };
         for (const [id, label, generated] of [[C_COMMANDS.generateKeil, '生成 Keil 工程', false], [C_COMMANDS.updateKeil, '更新 Keil 工程', true]] as const) {
             registry.registerCommand({ id, label, category: 'STM32' }, { execute: keil,
@@ -358,6 +386,8 @@ export class NoduEmbeddedContribution implements FrontendApplicationContribution
     }
 
     registerMenus(menus: MenuModelRegistry): void {
+        menus.registerMenuAction([...CommonMenus.FILE, '2_project_target'], { commandId: 'nodu.project.selectChip', order: '0' });
+        menus.registerMenuAction([...NODU_PROJECT_MENU, '4_settings'], { commandId: 'nodu.project.selectChip', order: '-1' });
         const keilMenu = [...CommonMenus.FILE, '3_keil', 'keil'];
         menus.registerSubmenu(keilMenu, 'Keil 工程');
         menus.registerMenuAction([...keilMenu, '0_actions'], { commandId: C_COMMANDS.generateKeil, order: '0' });
