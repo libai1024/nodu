@@ -9,42 +9,44 @@ pub struct Region {
 }
 
 impl Region {
+    #[must_use]
     pub const fn new(start: u32, size: u32) -> Self {
         Self { start, size }
     }
 
+    #[must_use]
     pub fn end(&self) -> u64 {
         u64::from(self.start) + u64::from(self.size)
     }
 
+    #[must_use]
     pub fn contains(&self, address: u64) -> bool {
         address >= u64::from(self.start) && address < self.end()
     }
 }
 
-/// True when `[address, address + len)` is covered by `regions` (adjacent regions join).
-pub fn covers(regions: &[Region], address: u64, len: u64) -> bool {
+fn covers_slices(slices: &[&[Region]], address: u64, len: u64) -> bool {
     let Some(end) = address.checked_add(len) else {
         return false;
     };
+    let all = || slices.iter().copied().flatten();
     if len == 0 {
-        return regions
-            .iter()
-            .any(|r| r.contains(address) || r.end() == address);
+        return all().any(|r| r.contains(address) || r.end() == address);
     }
     let mut cursor = address;
     while cursor < end {
-        match regions
-            .iter()
-            .filter(|r| r.contains(cursor))
-            .map(Region::end)
-            .max()
-        {
+        match all().filter(|r| r.contains(cursor)).map(Region::end).max() {
             Some(next) => cursor = next,
             None => return false,
         }
     }
     true
+}
+
+/// True when `[address, address + len)` is covered by `regions` (adjacent regions join).
+#[must_use]
+pub fn covers(regions: &[Region], address: u64, len: u64) -> bool {
+    covers_slices(&[regions], address, len)
 }
 
 /// Which target memory the session may read and write.
@@ -60,6 +62,7 @@ pub struct MemoryMap {
 }
 
 impl MemoryMap {
+    #[must_use]
     pub fn new(ram: Region, flash: Region) -> Self {
         Self {
             ram: vec![ram],
@@ -69,6 +72,7 @@ impl MemoryMap {
     }
 
     /// STM32 layout: Flash at `0x0800_0000`, SRAM at `0x2000_0000`.
+    #[must_use]
     pub fn stm32(flash_bytes: u32, ram_bytes: u32) -> Self {
         Self::new(
             Region::new(0x2000_0000, ram_bytes),
@@ -82,22 +86,18 @@ impl MemoryMap {
         self
     }
 
+    #[must_use]
     pub fn in_ram(&self, address: u64, len: u64) -> bool {
         covers(&self.ram, address, len)
     }
 
+    #[must_use]
     pub fn in_flash(&self, address: u64, len: u64) -> bool {
         covers(&self.flash, address, len)
     }
 
+    #[must_use]
     pub fn can_read(&self, address: u64, len: u64) -> bool {
-        let all: Vec<Region> = self
-            .ram
-            .iter()
-            .chain(&self.flash)
-            .chain(&self.readable)
-            .copied()
-            .collect();
-        covers(&all, address, len)
+        covers_slices(&[&self.ram, &self.flash, &self.readable], address, len)
     }
 }

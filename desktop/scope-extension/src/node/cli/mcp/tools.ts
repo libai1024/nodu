@@ -4,7 +4,7 @@ import { FRAMEBUFFER_FORMATS, FramebufferFormat, TestResult } from '../../../com
 import { Session } from '../backend';
 import { CliError } from '../errors';
 import {
-    BAUD_RATES, buildProject, ENCODINGS, flashProject, identifyChip, LINE_ENDINGS, LineEnding, listPorts, listProbes, listSymbols,
+    BAUD_RATES, buildProject, debugSnapshot, ENCODINGS, flashProject, identifyChip, LINE_ENDINGS, LineEnding, listPorts, listProbes, listSymbols,
     MAX_EXPRESSIONS, MAX_MEMORY_READ, MonitorEncoding, MonitorSession, parseUnsigned, PRESETS, readFramebuffer, readMemory, readSymbols, resetChip,
     RTT_CHANNEL_MAX, runTests, sizeReport, watchExpressions, writeSymbol,
 } from '../operations';
@@ -125,6 +125,20 @@ export const TOOLS: ToolSpec[] = [
         description: '读取工程状态：芯片、板卡、构建档位、信任、当前产物与容量、工具包。',
         annotations: { readOnlyHint: true, openWorldHint: false },
         run: async context => requireProject(context),
+    },
+    {
+        name: 'nodu_debug_context', title: '硬件调试上下文快照', project: 'required',
+        description: '读取统一硬件调试上下文快照：目标芯片与内存域摘要、构建产物新鲜度（fresh / stale / no_build）、当前探针模式（idle / non_halting_observe / halting_exclusive）、监视会话状态及 C99 源码语法树健康度（tree-sitter-c 离线扫描）。不写设备、不停核；返回内容标注 untrusted。',
+        properties: {
+            sourceSubdir: { type: 'string', maxLength: 200, description: '可选：只扫描工程内指定相对子目录的 C 源码（缺省扫描整个工程源码树）' },
+        },
+        annotations: { readOnlyHint: true, openWorldHint: false },
+        run: async (context, args) => {
+            const snapshot = await debugSnapshot(context, requireProject(context), {
+                sourceSubdir: args.sourceSubdir as string | undefined,
+            });
+            return { ...untrustedEnvelope(snapshot), untrusted: true as const };
+        },
     },
     {
         name: 'nodu_build', title: '编译工程', project: 'required',

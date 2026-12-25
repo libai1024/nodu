@@ -31,6 +31,7 @@ pub struct Launch {
 }
 
 impl Launch {
+    #[must_use]
     pub fn new(program: impl Into<PathBuf>, args: Vec<String>) -> Self {
         Self {
             program: program.into(),
@@ -42,6 +43,10 @@ impl Launch {
 
     /// Refuse anything but `-s <dir>`, `-f <file>`, `-d<n>`, `-l <file>` and
     /// whitelisted configuration commands in `-c`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::COMMAND_REJECTED`] on any non-whitelisted flag or `-c` command.
     pub fn validate(&self) -> Result<()> {
         let mut args = self.args.iter();
         while let Some(arg) = args.next() {
@@ -63,6 +68,11 @@ impl Launch {
     /// [`Launch::validate`] plus the strict rules for toolkit scripts: every `-s` names
     /// `scripts` (and at least one is present), `-f` is only `interface/<name>.cfg`,
     /// `target/<name>.cfg` or `board/<name>.cfg`, and `-l` is refused.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::COMMAND_REJECTED`] when `self` violates [`Launch::validate`] or
+    /// references scripts outside `scripts`.
     pub fn validate_strict(&self, scripts: &Path) -> Result<()> {
         self.validate()?;
         let strict = |arg: &str, why: &str| {
@@ -114,6 +124,7 @@ impl Launch {
     }
 
     /// The full argument list for a session on `tcl_port`.
+    #[must_use]
     pub fn session_args(&self, tcl_port: u16) -> Vec<String> {
         let mut args = self.args.clone();
         for command in [
@@ -173,6 +184,10 @@ fn token(text: &str) -> bool {
 /// Configuration commands allowed before `init`: probe selection, speed, transport,
 /// target script variables and `reset_config none`. Everything that could halt,
 /// reset, program or open extra ports is refused.
+///
+/// # Errors
+///
+/// Returns [`code::COMMAND_REJECTED`] when `command` is outside the startup whitelist.
 pub fn check_config(command: &str) -> Result<()> {
     let tokens: Vec<&str> = command.split(' ').collect();
     let allowed = match tokens.as_slice() {
@@ -180,9 +195,9 @@ pub fn check_config(command: &str) -> Result<()> {
             khz.bytes().all(|b| b.is_ascii_digit()) && !khz.is_empty() && khz.len() <= 6
         }
         ["adapter", "serial" | "driver", value]
+        | ["adapter", "usb", "location", value]
         | ["transport", "select", value]
         | ["hla_serial", value] => token(value),
-        ["adapter", "usb", "location", value] => token(value),
         ["set", name, value] => {
             name.chars()
                 .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
@@ -219,6 +234,7 @@ impl Log {
 }
 
 /// Map OpenOCD's output at exit to a stable error (codes match the sidecar's `classify`).
+#[must_use]
 pub fn classify_exit(output: &str, status: Option<ExitStatus>) -> ProbeError {
     let voltage = output
         .lines()
@@ -273,10 +289,17 @@ fn tail(text: &str, max: usize) -> String {
     text[start..].to_string()
 }
 
-/// A running OpenOCD. Dropping it ends the process group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GroupSignal {
+    Terminate,
+    ForceKill,
+}
+
+/// A running OpenOCD. Dropping it signals the process group without blocking.
 #[derive(Debug)]
 pub struct OpenOcd {
-    child: Child,
+    child: Option<Child>,
+    pid: u32,
     log: Arc<Mutex<Log>>,
     status: Option<ExitStatus>,
     signals: u32,
@@ -301,6 +324,11 @@ fn drain(stream: impl Read + Send + 'static, log: Arc<Mutex<Log>>) {
 
 impl OpenOcd {
     /// Validate `launch` and start OpenOCD with the Tcl server on `127.0.0.1:tcl_port`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::COMMAND_REJECTED`] on invalid `launch` arguments, or
+    /// [`code::TOOL_START`] if the OpenOCD process cannot be spawned.
     pub fn spawn(launch: &Launch, tcl_port: u16) -> Result<Self> {
         launch.validate()?;
         let mut command = Command::new(&launch.program);
@@ -333,6 +361,7 @@ impl OpenOcd {
                 format!("无法启动 OpenOCD（{}）：{e}", launch.program.display()),
             )
         })?;
+        let pid = child.id();
         let log = Arc::new(Mutex::new(Log::default()));
         if let Some(stdout) = child.stdout.take() {
             drain(stdout, log.clone());
@@ -341,26 +370,31 @@ impl OpenOcd {
             drain(stderr, log.clone());
         }
         Ok(Self {
-            child,
+            child: Some(child),
+            pid,
             log,
             status: None,
             signals: 0,
         })
     }
 
+    #[must_use]
     pub fn pid(&self) -> u32 {
-        self.child.id()
+        self.pid
     }
 
     /// Exit status once the process has ended.
     pub fn exited(&mut self) -> Option<ExitStatus> {
-        if self.status.is_none() {
-            self.status = self.child.try_wait().ok().flatten();
+        if self.status.is_none()
+            && let Some(child) = &mut self.child
+        {
+            self.status = child.try_wait().ok().flatten();
         }
         self.status
     }
 
-    /// The last 16 KiB of combined stdout and stderr.
+    /// The last 16 `KiB` of combined stdout and stderr.
+    #[must_use]
     pub fn log(&self) -> String {
         self.log
             .lock()
@@ -393,10 +427,10 @@ impl OpenOcd {
     /// group id, cannot be reused before that. Once reaped (it exited by itself),
     /// nothing is signalled; calling again, or dropping, does nothing.
     pub fn kill(&mut self) {
-        if self.exited().is_some() {
+        if self.exited().is_some() || self.child.is_none() {
             return;
         }
-        self.signal(false);
+        self.signal(GroupSignal::Terminate);
         if cfg!(unix) {
             let deadline = Instant::now() + Duration::from_millis(500);
             while Instant::now() < deadline {
@@ -406,16 +440,91 @@ impl OpenOcd {
                 thread::sleep(Duration::from_millis(20));
             }
         }
-        self.signal(true);
-        let _ = self.child.kill();
-        if let Ok(status) = self.child.wait() {
-            self.status = Some(status);
+        self.signal(GroupSignal::ForceKill);
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            if let Ok(status) = child.wait() {
+                self.status = Some(status);
+            }
         }
     }
 
-    fn signal(&mut self, force: bool) {
+    /// Non-blockingly terminate the process group and reap asynchronously if needed.
+    ///
+    /// Used by `Drop` implementations (`C-DTOR-BLOCK`) so dropping an unclosed
+    /// [`OpenOcd`] or [`crate::Session`] never stalls the caller on sleeps or `wait()`.
+    pub(crate) fn terminate_nonblocking(&mut self) {
+        if self.exited().is_some() {
+            return;
+        }
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        if let Ok(Some(status)) = child.try_wait() {
+            self.status = Some(status);
+            return;
+        }
         self.signals += 1;
-        signal_group(self.child.id(), force);
+        #[cfg(unix)]
+        {
+            signal_group(self.pid, GroupSignal::ForceKill);
+            let _ = child.kill();
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    self.status = Some(status);
+                }
+                _ => {
+                    let _ =
+                        thread::Builder::new()
+                            .name("nodu-probe-reap".into())
+                            .spawn(move || {
+                                let _ = child.wait();
+                            });
+                }
+            }
+        }
+        #[cfg(windows)]
+        {
+            let _ = child.kill();
+            let pid = self.pid;
+            let reaped = match child.try_wait() {
+                Ok(Some(status)) => {
+                    self.status = Some(status);
+                    true
+                }
+                _ => false,
+            };
+            let _ = thread::Builder::new()
+                .name("nodu-probe-reap".into())
+                .spawn(move || {
+                    signal_group(pid, GroupSignal::ForceKill);
+                    if !reaped {
+                        let _ = child.wait();
+                    }
+                });
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = child.kill();
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    self.status = Some(status);
+                }
+                _ => {
+                    let _ =
+                        thread::Builder::new()
+                            .name("nodu-probe-reap".into())
+                            .spawn(move || {
+                                let _ = child.wait();
+                            });
+                }
+            }
+        }
+    }
+
+    fn signal(&mut self, kind: GroupSignal) {
+        self.signals += 1;
+        signal_group(self.pid, kind);
     }
 
     #[cfg(test)]
@@ -426,27 +535,30 @@ impl OpenOcd {
 
 impl Drop for OpenOcd {
     fn drop(&mut self) {
-        self.kill();
+        self.terminate_nonblocking();
     }
 }
 
 #[cfg(unix)]
-fn signal_group(pid: u32, force: bool) {
+fn signal_group(pid: u32, kind: GroupSignal) {
     use nix::sys::signal::{Signal, killpg};
     use nix::unistd::Pid;
-    let _ = killpg(
-        Pid::from_raw(pid as i32),
-        if force {
-            Signal::SIGKILL
-        } else {
-            Signal::SIGTERM
-        },
-    );
+    let Ok(raw_pid) = i32::try_from(pid) else {
+        return;
+    };
+    if raw_pid <= 0 {
+        return;
+    }
+    let signal = match kind {
+        GroupSignal::Terminate => Signal::SIGTERM,
+        GroupSignal::ForceKill => Signal::SIGKILL,
+    };
+    let _ = killpg(Pid::from_raw(raw_pid), signal);
 }
 
 #[cfg(windows)]
-fn signal_group(pid: u32, force: bool) {
-    if force {
+fn signal_group(pid: u32, kind: GroupSignal) {
+    if kind == GroupSignal::ForceKill {
         let _ = Command::new("taskkill")
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdout(Stdio::null())
@@ -456,4 +568,4 @@ fn signal_group(pid: u32, force: bool) {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn signal_group(_pid: u32, _force: bool) {}
+fn signal_group(_pid: u32, _kind: GroupSignal) {}

@@ -60,6 +60,7 @@ pub struct ProbeError {
 }
 
 impl ProbeError {
+    #[must_use]
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,

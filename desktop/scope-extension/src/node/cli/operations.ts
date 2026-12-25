@@ -348,3 +348,18 @@ export function framebufferArgs(project: ProjectStatus, request: FramebufferRequ
 export function readFramebuffer(session: Session, project: ProjectStatus, request: FramebufferRequest): Promise<FramebufferFrame> {
     return deviceCall<FramebufferFrame>(session, 'readFramebuffer', framebufferArgs(project, request), project);
 }
+
+/* ---------- AI bus & unified hardware debug snapshot ---------- */
+
+export interface DebugSnapshotOptions { sourceSubdir?: string }
+
+export function debugSnapshot(session: Session, project: ProjectStatus, options: DebugSnapshotOptions = {}): Promise<Record<string, unknown>> {
+    return call<Record<string, unknown>>(session, 'aiDebugSnapshot', {
+        path: project.path,
+        ...(options.sourceSubdir ? { sourceSubdir: options.sourceSubdir } : {}),
+    });
+}
+
+export function aiListTools(session: Session, allowDeviceWrite = false): Promise<Record<string, unknown>> {
+    return call<Record<string, unknown>>(session, 'aiListTools', { allowDeviceWrite });
+}

@@ -16,21 +16,60 @@ use nodu_protocol::SerialPortInfo;
 /// Byte-level serial contract used by `nodu-repl`.
 pub trait Transport: Send {
     /// Bytes currently buffered without blocking.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if querying the underlying port's readable byte count fails.
     fn in_waiting(&mut self) -> io::Result<usize>;
     /// Read up to `buf.len()` bytes; may return fewer, never blocks past the
     /// transport timeout.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if reading from the transport fails for a non-timeout reason.
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>;
+    /// Writes every byte in `buf` to the transport.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if the transport cannot write the entire buffer.
     fn write_all(&mut self, buf: &[u8]) -> io::Result<()>;
+    /// Flushes any buffered outbound bytes to the device.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if flushing the underlying port fails.
     fn flush(&mut self) -> io::Result<()>;
     /// Drop any buffered input (used after Ctrl-C so the raw-REPL banner is
     /// found cleanly).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if clearing the underlying port's input buffer fails.
     fn reset_input_buffer(&mut self) -> io::Result<()>;
+    /// Reconfigures the transport's baud rate to `baud`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if the port rejects `baud` or reconfiguration fails.
     fn set_baud_rate(&mut self, baud: u32) -> io::Result<()>;
     /// Push `data` back so the next reads return it first (used to put back
     /// bytes consumed past an end marker).
+    ///
+    /// Infallible by design: implementations only prepend already-received
+    /// bytes into an in-memory pushback buffer without performing device I/O.
     fn unread(&mut self, data: &[u8]);
-    /// DTR/RTS primitives; board reset sequences are layered on top later.
+    /// Sets the DTR control line state (`true` asserts the line).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if driving DTR on the underlying port fails.
     fn set_dtr(&mut self, level: bool) -> io::Result<()>;
+    /// Sets the RTS control line state (`true` asserts the line).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if driving RTS on the underlying port fails.
     fn set_rts(&mut self, level: bool) -> io::Result<()>;
 }
 
@@ -44,6 +83,10 @@ pub struct SerialTransport {
 impl SerialTransport {
     /// Open `path` at `baud` with exclusive access (POSIX) and a short read
     /// timeout; REPL code layers its own deadlines on top.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::Error`] if `path` cannot be opened or configured at `baud`.
     pub fn open(path: &str, baud: u32) -> io::Result<Self> {
         let port = serialport::new(path, baud)
             .timeout(Duration::from_millis(50))
@@ -121,30 +164,42 @@ impl Transport for SerialTransport {
     }
 }
 
+fn to_port_info(p: serialport::SerialPortInfo) -> SerialPortInfo {
+    let (description, vid, pid, serial_number) = match &p.port_type {
+        serialport::SerialPortType::UsbPort(usb) => (
+            usb.product.clone().unwrap_or_else(|| p.port_name.clone()),
+            Some(usb.vid),
+            Some(usb.pid),
+            usb.serial_number.clone(),
+        ),
+        other => (format!("{other:?}"), None, None, None),
+    };
+    SerialPortInfo {
+        path: p.port_name,
+        description,
+        vid,
+        pid,
+        serial_number,
+    }
+}
+
+/// Enumerate serial ports with USB VID/PID/serial where the OS reports them,
+/// preserving OS enumeration errors instead of swallowing them.
+///
+/// # Errors
+///
+/// Returns [`io::Error`] if the OS serial-port enumeration call fails.
+pub fn try_list_ports() -> io::Result<Vec<SerialPortInfo>> {
+    let ports = serialport::available_ports().map_err(io::Error::other)?;
+    Ok(ports.into_iter().map(to_port_info).collect())
+}
+
 /// List serial ports with USB VID/PID/serial where the OS reports them.
+///
+/// Retained as an infallible wrapper around [`try_list_ports`] for cross-crate
+/// callers that degrade gracefully to an empty port list.
 pub fn list_ports() -> Vec<SerialPortInfo> {
-    serialport::available_ports()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|p| {
-            let (description, vid, pid, serial_number) = match &p.port_type {
-                serialport::SerialPortType::UsbPort(usb) => (
-                    usb.product.clone().unwrap_or_else(|| p.port_name.clone()),
-                    Some(usb.vid),
-                    Some(usb.pid),
-                    usb.serial_number.clone(),
-                ),
-                other => (format!("{other:?}"), None, None, None),
-            };
-            SerialPortInfo {
-                path: p.port_name,
-                description,
-                vid,
-                pid,
-                serial_number,
-            }
-        })
-        .collect()
+    try_list_ports().unwrap_or_default()
 }
 
 /// In-memory transport for tests: a script of chunks fed to reads, writes

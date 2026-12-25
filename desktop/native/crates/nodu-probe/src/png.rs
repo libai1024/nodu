@@ -50,7 +50,7 @@ impl Bits {
         self.acc |= u64::from(value) << self.count;
         self.count += bits;
         while self.count >= 8 {
-            self.out.push(self.acc as u8);
+            self.out.push(self.acc.to_le_bytes()[0]);
             self.acc >>= 8;
             self.count -= 8;
         }
@@ -72,7 +72,7 @@ impl Bits {
 
     fn finish(mut self) -> Vec<u8> {
         if self.count > 0 {
-            self.out.push(self.acc as u8);
+            self.out.push(self.acc.to_le_bytes()[0]);
         }
         self.out
     }
@@ -92,6 +92,7 @@ fn adler32(data: &[u8]) -> u32 {
 }
 
 /// zlib stream: one fixed-Huffman block, literals plus distance-1 runs.
+#[must_use]
 pub fn zlib_compress(data: &[u8]) -> Vec<u8> {
     let mut bits = Bits {
         out: vec![0x78, 0x01],
@@ -102,25 +103,29 @@ pub fn zlib_compress(data: &[u8]) -> Vec<u8> {
     bits.put(1, 2);
     let mut i = 0;
     while i < data.len() {
-        let mut run = 0;
+        let mut run = 0u16;
         if i > 0 {
             let previous = data[i - 1];
-            while run < 258 && i + run < data.len() && data[i + run] == previous {
+            while run < 258
+                && i + usize::from(run) < data.len()
+                && data[i + usize::from(run)] == previous
+            {
                 run += 1;
             }
         }
         if run >= 3 {
             let index = LENGTH_BASE
                 .iter()
-                .rposition(|base| usize::from(*base) <= run)
+                .rposition(|base| *base <= run)
                 .unwrap_or(0);
-            bits.literal(257 + index as u32);
+            let index_u32 = u32::try_from(index).unwrap_or(0);
+            bits.literal(257 + index_u32);
             let extra = u32::from(LENGTH_EXTRA[index]);
             if extra > 0 {
-                bits.put((run - usize::from(LENGTH_BASE[index])) as u32, extra);
+                bits.put(u32::from(run - LENGTH_BASE[index]), extra);
             }
             bits.code(0, 5);
-            i += run;
+            i += usize::from(run);
         } else {
             bits.literal(u32::from(data[i]));
             i += 1;
@@ -134,8 +139,8 @@ pub fn zlib_compress(data: &[u8]) -> Vec<u8> {
 
 fn crc32(data: &[u8]) -> u32 {
     let mut table = [0u32; 256];
-    for (n, entry) in table.iter_mut().enumerate() {
-        let mut c = n as u32;
+    for (n, entry) in (0u32..).zip(&mut table) {
+        let mut c = n;
         for _ in 0..8 {
             c = if c & 1 != 0 {
                 0xEDB8_8320 ^ (c >> 1)
@@ -151,7 +156,8 @@ fn crc32(data: &[u8]) -> u32 {
 }
 
 fn chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
-    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    let len = u32::try_from(data.len()).expect("PNG chunk length fits in u32");
+    out.extend_from_slice(&len.to_be_bytes());
     let mut body = kind.to_vec();
     body.extend_from_slice(data);
     out.extend_from_slice(&body);
@@ -176,7 +182,7 @@ fn filtered(rows: &[u8], row_bytes: usize, bpp: usize) -> Vec<u8> {
         let cost = |bytes: &[u8]| {
             bytes
                 .iter()
-                .map(|b| u32::from((*b as i8).unsigned_abs()))
+                .map(|b| u32::from((*b).cast_signed().unsigned_abs()))
                 .sum::<u32>()
         };
         let candidates = [(0u8, row.to_vec()), (1u8, sub), (2u8, up)];
@@ -192,6 +198,7 @@ fn filtered(rows: &[u8], row_bytes: usize, bpp: usize) -> Vec<u8> {
 }
 
 /// Encode packed rows (`ColorKind::row_bytes` per row, `height` rows) as PNG.
+#[must_use]
 pub fn encode(width: u32, height: u32, kind: ColorKind, rows: &[u8]) -> Vec<u8> {
     let row_bytes = kind.row_bytes(width);
     debug_assert_eq!(rows.len(), row_bytes * height as usize);

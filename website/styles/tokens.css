@@ -1,0 +1,87 @@
+/* SPDX-License-Identifier: MIT */
+/* Nodu · 见微 2.0 官网设计令牌 — 旗舰 IDE 官网暗黑芯片墨体系（严格源自 brand/tokens.css v2.1.0） */
+
+@font-face {
+  font-family: 'Scope Plex';
+  src: url('../assets/fonts/plex-sans.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Scope Plex Mono';
+  src: url('../assets/fonts/plex-mono.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Nodu 品牌 v2.1 核心四色 */
+  --nd-blue: #2F5BFF;
+  --nd-blue-hover: #3F68FF;
+  --nd-blue-active: #2449DB;
+  --nd-accent: #8FA8FF;
+  --nd-soft: #1E2A56;
+  --nd-signal: #FFC23D;
+  --nd-ink: #14171C;
+  --nd-paper: #FFFFFF;
+
+  /* IDE 官网画布层级（芯片墨同色相 218° 精密色阶，零紫色） */
+  --bg-canvas: #0B0D11;
+  --bg-band: #0F1217;
+  --bg-card: #14171C;
+  --bg-elevated: #181C23;
+  --bg-surface: #1D212A;
+  --bg-hover: #252A35;
+
+  /* 文本与边框色阶（全部通过 WCAG AA >= 4.5:1 校验） */
+  --fg-primary: #F2F4F8;
+  --fg-secondary: #B9C0CB;
+  --fg-muted: #8E97A6;
+  --border-subtle: #1F242E;
+  --border-default: #2B313E;
+  --border-strong: #465063;
+
+  /* 硬件状态语义色 */
+  --st-ok: #45C486;
+  --st-ok-bg: rgba(69, 196, 134, 0.14);
+  --st-warn: #F0A43A;
+  --st-warn-bg: rgba(240, 164, 58, 0.15);
+  --st-err: #F2706A;
+
+  /* 字体栈（零外部 CDN，国内秒开） */
+  --font-sans: 'Scope Plex', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'Scope Plex Mono', 'SF Mono', Menlo, Consolas, monospace;
+
+  /* 空间与栅格 */
+  --nav-h: 64px;
+  --wrap-max: 1240px;
+  --gut: 48px;
+  --section-py: 108px;
+  --bar: 0px;
+
+  /* 精密工业圆角 */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+}
+
+@media (max-width: 1023px) {
+  :root {
+    --gut: 28px;
+    --section-py: 84px;
+  }
+}
+
+@media (max-width: 639px) {
+  :root {
+    --nav-h: 56px;
+    --gut: 18px;
+    --section-py: 68px;
+  }
+}

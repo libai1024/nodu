@@ -50,7 +50,13 @@ struct Encoder {
 
 impl Encoder {
     fn new() -> Self {
-        Self { low: 0, range: u32::MAX, cache: 0, pending: 1, out: Vec::new() }
+        Self {
+            low: 0,
+            range: u32::MAX,
+            cache: 0,
+            pending: 1,
+            out: Vec::new(),
+        }
     }
 
     fn bit(&mut self, prob: &mut u16, bit: bool) {
@@ -71,7 +77,8 @@ impl Encoder {
 
     fn shift_low(&mut self) {
         if self.low < 0xFF00_0000 || self.low >> 32 != 0 {
-            let carry = (self.low >> 32) as u8;
+            let low_bytes = self.low.to_le_bytes();
+            let carry = low_bytes[4];
             let mut byte = self.cache;
             loop {
                 self.out.push(byte.wrapping_add(carry));
@@ -81,7 +88,7 @@ impl Encoder {
                     break;
                 }
             }
-            self.cache = (self.low >> 24) as u8;
+            self.cache = low_bytes[3];
         }
         self.pending += 1;
         self.low = (self.low & 0x00FF_FFFF) << 8;
@@ -108,7 +115,12 @@ impl<'a> Decoder<'a> {
             return Err(corrupt("数据流头无效"));
         }
         let code = u32::from_be_bytes([data[1], data[2], data[3], data[4]]);
-        Ok(Self { data, pos: 5, range: u32::MAX, code })
+        Ok(Self {
+            data,
+            pos: 5,
+            range: u32::MAX,
+            code,
+        })
     }
 
     fn bit(&mut self, prob: &mut u16) -> bool {
@@ -163,7 +175,7 @@ impl ByteModel {
             let bit = coder.bit(&mut self.0[node], (value >> i) & 1 != 0);
             node = (node << 1) | usize::from(bit);
         }
-        (node - 256) as u8
+        u8::try_from(node - 256).expect("8-bit tree leaf index fits in u8")
     }
 }
 
@@ -191,8 +203,15 @@ impl Models {
     fn gap(&mut self, coder: &mut impl Coder, value: u32) -> u32 {
         let (mut rest, mut out, mut shift, mut first) = (value, 0u32, 0u32, true);
         loop {
-            let model = if first { &mut self.gap_first } else { &mut self.gap_more };
-            let byte = model.code(coder, (rest & 0x7F) as u8 | if rest >= 0x80 { 0x80 } else { 0 });
+            let model = if first {
+                &mut self.gap_first
+            } else {
+                &mut self.gap_more
+            };
+            let byte = model.code(
+                coder,
+                (rest & 0x7F) as u8 | if rest >= 0x80 { 0x80 } else { 0 },
+            );
             out |= u32::from(byte & 0x7F).checked_shl(shift).unwrap_or(0);
             rest >>= 7;
             shift += 7;
@@ -204,21 +223,37 @@ impl Models {
     }
 
     fn body(&mut self, coder: &mut impl Coder, glyph: &Glyph) -> Glyph {
-        let input = [glyph.advance, glyph.width, glyph.height, glyph.x_offset as u8, glyph.y_offset as u8];
+        let input = [
+            glyph.advance,
+            glyph.width,
+            glyph.height,
+            glyph.x_offset.cast_unsigned(),
+            glyph.y_offset.cast_unsigned(),
+        ];
         let mut metrics = [0u8; FIELDS];
         for k in 0..FIELDS {
             let changed = coder.bit(&mut self.same[k], input[k] != self.previous[k]);
-            metrics[k] = if changed { self.fields[k].code(coder, input[k]) } else { self.previous[k] };
+            metrics[k] = if changed {
+                self.fields[k].code(coder, input[k])
+            } else {
+                self.previous[k]
+            };
         }
         self.previous = metrics;
         let (w, h) = (usize::from(metrics[1]), usize::from(metrics[2]));
         let mut bits = vec![false; w * h];
         let at = |bits: &[bool], x: isize, y: isize| -> usize {
-            usize::from(x >= 0 && y >= 0 && (x as usize) < w && bits[y as usize * w + x as usize])
+            match (usize::try_from(x), usize::try_from(y)) {
+                (Ok(xu), Ok(yu)) if xu < w => usize::from(bits[yu * w + xu]),
+                _ => 0,
+            }
         };
         for y in 0..h {
             for x in 0..w {
-                let (xi, yi) = (x as isize, y as isize);
+                let (xi, yi) = (
+                    isize::try_from(x).expect("u8 glyph x fits isize"),
+                    isize::try_from(y).expect("u8 glyph y fits isize"),
+                );
                 let context = at(&bits, xi - 1, yi)
                     | at(&bits, xi - 2, yi) << 1
                     | at(&bits, xi - 3, yi) << 2
@@ -234,16 +269,34 @@ impl Models {
                 bits[y * w + x] = coder.bit(&mut self.pixels[context], glyph.pixel(x, y));
             }
         }
-        Glyph::from_pixels(glyph.code, metrics[0], (metrics[1], metrics[2], metrics[3] as i8, metrics[4] as i8), |x, y| bits[y * w + x])
+        Glyph::from_pixels(
+            glyph.code,
+            metrics[0],
+            (
+                metrics[1],
+                metrics[2],
+                metrics[3].cast_signed(),
+                metrics[4].cast_signed(),
+            ),
+            |x, y| bits[y * w + x],
+        )
     }
 }
 
 fn corrupt(detail: &str) -> FontError {
-    FontError::new("fontCorrupt", format!("内置字体数据已损坏（{detail}），请重新安装 Nodu。"))
+    FontError::new(
+        "fontCorrupt",
+        format!("内置字体数据已损坏（{detail}），请重新安装 Nodu。"),
+    )
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
 }
 
 /// Serializes a font into the `.nfnt` container.
@@ -267,28 +320,37 @@ pub fn encode(font: &Font) -> Vec<u8> {
         pixel_size: font.pixel_size,
         ascent: font.ascent,
         descent: font.descent,
-        glyphs: font.glyphs.len() as u32,
+        glyphs: u32::try_from(font.glyphs.len()).expect("Unicode glyph count fits in u32"),
         default_char: font.default_glyph.as_ref().map(|g| g.code),
         license: font.license.clone(),
         notices: font.notices.clone(),
         payload_sha256: hex(&Sha256::digest(&payload)),
     };
     let json = serde_json::to_vec(&header).unwrap_or_default();
+    let json_len = u32::try_from(json.len()).expect("pack header JSON length fits in u32");
     let mut out = Vec::with_capacity(12 + json.len() + payload.len());
     out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    out.extend_from_slice(&json_len.to_le_bytes());
     out.extend_from_slice(&json);
     out.extend_from_slice(&payload);
     out
 }
 
 /// Reads only the JSON header of a `.nfnt` container.
+///
+/// # Errors
+///
+/// Returns [`FontError`] if `data` lacks the `NODUFNT1` magic, is truncated before the
+/// declared header length, contains invalid header JSON, or declares an unsupported
+/// format version.
 pub fn header(data: &[u8]) -> Result<(PackHeader, &[u8]), FontError> {
     if data.len() < 12 || &data[..8] != MAGIC {
         return Err(corrupt("文件标识不符"));
     }
     let len = u32::from_le_bytes([data[8], data[9], data[10], data[11]]) as usize;
-    let json = data.get(12..12 + len).ok_or_else(|| corrupt("文件头不完整"))?;
+    let json = data
+        .get(12..12 + len)
+        .ok_or_else(|| corrupt("文件头不完整"))?;
     let header: PackHeader = serde_json::from_slice(json).map_err(|_| corrupt("文件头无效"))?;
     if header.format != FORMAT {
         return Err(corrupt("格式版本不受支持"));
@@ -297,6 +359,11 @@ pub fn header(data: &[u8]) -> Result<(PackHeader, &[u8]), FontError> {
 }
 
 /// Restores a font from a `.nfnt` container, verifying the payload digest.
+///
+/// # Errors
+///
+/// Returns [`FontError`] if [`header`] fails, the payload SHA-256 digest does not match
+/// the header, or the compressed glyph stream is malformed.
 pub fn decode(data: &[u8]) -> Result<Font, FontError> {
     let (header, payload) = header(data)?;
     if hex(&Sha256::digest(payload)) != header.payload_sha256 {
@@ -304,14 +371,31 @@ pub fn decode(data: &[u8]) -> Result<Font, FontError> {
     }
     let mut decoder = Decoder::new(payload)?;
     let mut models = Models::new();
-    let blank = Glyph { code: 0, advance: 0, width: 0, height: 0, x_offset: 0, y_offset: 0, rows: Vec::new() };
-    let default_glyph = header.default_char.map(|code| Glyph { code, ..models.body(&mut decoder, &blank) });
+    let blank = Glyph {
+        code: 0,
+        advance: 0,
+        width: 0,
+        height: 0,
+        x_offset: 0,
+        y_offset: 0,
+        rows: Vec::new(),
+    };
+    let default_glyph = header.default_char.map(|code| Glyph {
+        code,
+        ..models.body(&mut decoder, &blank)
+    });
     let mut glyphs = Vec::with_capacity(header.glyphs as usize);
     let mut next = 0u64;
     for _ in 0..header.glyphs {
         let code = next + u64::from(models.gap(&mut decoder, 0));
-        let code = u32::try_from(code).ok().filter(|&c| char::from_u32(c).is_some()).ok_or_else(|| corrupt("码点越界"))?;
-        glyphs.push(Glyph { code, ..models.body(&mut decoder, &blank) });
+        let code = u32::try_from(code)
+            .ok()
+            .filter(|&c| char::from_u32(c).is_some())
+            .ok_or_else(|| corrupt("码点越界"))?;
+        glyphs.push(Glyph {
+            code,
+            ..models.body(&mut decoder, &blank)
+        });
         next = u64::from(code) + 1;
     }
     if decoder.pos > payload.len() + 4 {

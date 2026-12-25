@@ -7,6 +7,10 @@ const fn build_table() -> [u32; 256] {
     let mut table = [0u32; 256];
     let mut i = 0;
     while i < 256 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "table index i is bounded to 0..256"
+        )]
         let mut c = i as u32;
         let mut k = 0;
         while k < 8 {
@@ -25,14 +29,40 @@ const fn build_table() -> [u32; 256] {
 
 static TABLE: [u32; 256] = build_table();
 
+/// Incremental IEEE CRC-32 accumulator for streaming validation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Crc32(u32);
+
+impl Crc32 {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(0xFFFF_FFFF)
+    }
+
+    pub fn update(&mut self, data: &[u8]) {
+        for &byte in data {
+            self.0 = TABLE[((self.0 ^ u32::from(byte)) & 0xFF) as usize] ^ (self.0 >> 8);
+        }
+    }
+
+    #[must_use]
+    pub const fn finalize(self) -> u32 {
+        self.0 ^ 0xFFFF_FFFF
+    }
+}
+
+impl Default for Crc32 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// `binascii.crc32(data) & 0xFFFFFFFF`.
 #[must_use]
 pub fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &byte in data {
-        crc = TABLE[((crc ^ u32::from(byte)) & 0xFF) as usize] ^ (crc >> 8);
-    }
-    crc ^ 0xFFFF_FFFF
+    let mut hasher = Crc32::new();
+    hasher.update(data);
+    hasher.finalize()
 }
 
 #[cfg(test)]

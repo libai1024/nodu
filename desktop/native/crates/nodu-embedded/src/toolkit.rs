@@ -14,6 +14,15 @@ use serde_json::{Value, json};
 use crate::proto::{Failure, Outcome};
 use crate::util::{read_json, sha256_file, str_field, write_json};
 
+/// Depth of a toolkit integrity check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckLevel {
+    /// Verifies file presence and byte sizes only.
+    Quick,
+    /// Verifies presence, byte sizes, and SHA-256 digests of every file.
+    Full,
+}
+
 #[derive(Debug, Clone)]
 pub struct Toolkit {
     pub root: PathBuf,
@@ -23,6 +32,12 @@ pub struct Toolkit {
 const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
 
 impl Toolkit {
+    /// Opens the STM32 toolkit at `root` by reading `toolkit.json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `toolkitMissing` if `toolkit.json` does not exist under `root`, or an I/O or JSON
+    /// parse error if `toolkit.json` cannot be read.
     pub fn open(root: &Path) -> Outcome<Self> {
         let manifest_path = root.join("toolkit.json");
         if !manifest_path.is_file() {
@@ -33,7 +48,10 @@ impl Toolkit {
             .with_detail(json!({"root": root.display().to_string()})));
         }
         let manifest = read_json(&manifest_path)?;
-        Ok(Self { root: root.to_path_buf(), manifest })
+        Ok(Self {
+            root: root.to_path_buf(),
+            manifest,
+        })
     }
 
     pub fn version(&self) -> &str {
@@ -41,7 +59,10 @@ impl Toolkit {
     }
 
     pub fn tool(&self, component: &str, name: &str) -> PathBuf {
-        self.root.join(component).join("bin").join(format!("{name}{EXE}"))
+        self.root
+            .join(component)
+            .join("bin")
+            .join(format!("{name}{EXE}"))
     }
     pub fn cmake(&self) -> PathBuf {
         self.tool("cmake", "cmake")
@@ -80,20 +101,32 @@ impl Toolkit {
             if let Ok(root) = std::env::var("SystemRoot") {
                 path.push(PathBuf::from(&root).join("System32"));
                 path.push(PathBuf::from(root));
-                env.insert("SystemRoot".into(), std::env::var("SystemRoot").unwrap_or_default());
+                env.insert(
+                    "SystemRoot".into(),
+                    std::env::var("SystemRoot").unwrap_or_default(),
+                );
             }
         } else {
             path.push("/usr/bin".into());
             path.push("/bin".into());
         }
-        let joined = std::env::join_paths(path).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        let joined = std::env::join_paths(path)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
         env.insert("PATH".into(), joined);
         env.insert("LC_ALL".into(), "C".into());
         env.insert("LANG".into(), "C".into());
         env.insert("SOURCE_DATE_EPOCH".into(), "0".into());
         env.insert("TZ".into(), "UTC".into());
         env.insert("NODU_STM32_TOOLKIT".into(), self.root.display().to_string());
-        for key in ["HOME", "TMPDIR", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA"] {
+        for key in [
+            "HOME",
+            "TMPDIR",
+            "TEMP",
+            "TMP",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+        ] {
             if let Ok(value) = std::env::var(key) {
                 env.insert(key.into(), value);
             }
@@ -137,20 +170,46 @@ impl Toolkit {
         }).collect()
     }
 
+    /// Reads the UTF-8 text of a toolkit component license file at `relative`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `badRequest` if `relative` is not listed in the toolkit license inventory, resolves
+    /// outside `self.root`, is not a regular file, or exceeds 1 MiB, or returns `io` if filesystem
+    /// inspection or reading fails.
     pub fn license_text(&self, relative: &str) -> Outcome<Value> {
-        let allowed = self.inventory().iter().any(|c| c["licenses"].as_array().is_some_and(|a| a.iter().any(|p| p == relative)));
-        if !allowed { return Err(Failure::new("badRequest", "不是工具包中的许可文件。")); }
-        let root = std::fs::canonicalize(&self.root).map_err(|e| Failure::io("检查工具包路径", &e))?;
-        let path = std::fs::canonicalize(self.root.join(relative)).map_err(|e| Failure::io("检查许可路径", &e))?;
-        if !path.starts_with(root) || !path.is_file() { return Err(Failure::new("badRequest", "许可文件不在工具包中。")); }
-        if std::fs::metadata(&path).map_err(|e| Failure::io("检查许可大小", &e))?.len() > 1024 * 1024 { return Err(Failure::new("badRequest", "许可文件超过 1 MiB。")); }
+        let allowed = self.inventory().iter().any(|c| {
+            c["licenses"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|p| p == relative))
+        });
+        if !allowed {
+            return Err(Failure::new("badRequest", "不是工具包中的许可文件。"));
+        }
+        let root =
+            std::fs::canonicalize(&self.root).map_err(|e| Failure::io("检查工具包路径", &e))?;
+        let path = std::fs::canonicalize(self.root.join(relative))
+            .map_err(|e| Failure::io("检查许可路径", &e))?;
+        if !path.starts_with(root) || !path.is_file() {
+            return Err(Failure::new("badRequest", "许可文件不在工具包中。"));
+        }
+        if std::fs::metadata(&path)
+            .map_err(|e| Failure::io("检查许可大小", &e))?
+            .len()
+            > 1024 * 1024
+        {
+            return Err(Failure::new("badRequest", "许可文件超过 1 MiB。"));
+        }
         let bytes = std::fs::read(&path).map_err(|e| Failure::io("读取许可", &e))?;
-        if bytes.len() > 1024 * 1024 { return Err(Failure::new("badRequest", "许可文件超过 1 MiB。")); }
+        if bytes.len() > 1024 * 1024 {
+            return Err(Failure::new("badRequest", "许可文件超过 1 MiB。"));
+        }
         Ok(json!({"text": String::from_utf8_lossy(&bytes)}))
     }
 
-    /// Existence and size of every file. `full` also hashes them.
-    pub fn check(&self, full: bool, cache: Option<&Path>) -> Value {
+    /// Existence and size of every file. [`CheckLevel::Full`] also hashes them.
+    pub fn check(&self, level: CheckLevel, cache: Option<&Path>) -> Value {
+        let full = level == CheckLevel::Full;
         let files = self.files();
         let mut missing = Vec::new();
         let mut damaged = Vec::new();
@@ -183,10 +242,8 @@ impl Toolkit {
             "problemCount": missing.len() + damaged.len(),
             "checkedAt": crate::util::iso_now(),
         });
-        if full {
-            if let Some(cache) = cache {
-                let _ = write_json(cache, &report);
-            }
+        if full && let Some(cache) = cache {
+            let _ = write_json(cache, &report);
         }
         report
     }

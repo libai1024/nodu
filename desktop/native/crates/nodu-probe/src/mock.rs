@@ -6,6 +6,7 @@
 //! accepts the arguments [`crate::Launch::session_args`] produces.
 
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,6 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::rtt::{MAX_RTT_CHANNELS, RTT_DESCRIPTOR, RTT_HEADER};
 use crate::tcl::{self, TERMINATOR};
 
 /// Misbehaviour to inject.
@@ -34,7 +36,7 @@ struct State {
     commands: Vec<String>,
     faults: Vec<Fault>,
     rtt_setup: Option<(u32, u32)>,
-    rtt_found: bool,
+    rtt_block: Option<u32>,
     rtt_servers: Vec<u16>,
     rtt_up: VecDeque<Vec<u8>>,
     rtt_down: Vec<u8>,
@@ -47,6 +49,73 @@ impl State {
             let offset = address.checked_sub(u64::from(*start))?;
             data.get(usize::try_from(offset).ok()?).copied()
         })
+    }
+
+    fn word(&self, address: u64) -> Option<u32> {
+        Some(u32::from_le_bytes([
+            self.byte(address)?,
+            self.byte(address + 1)?,
+            self.byte(address + 2)?,
+            self.byte(address + 3)?,
+        ]))
+    }
+
+    fn c_string(&self, address: u32) -> Option<String> {
+        if address == 0 {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        for offset in 0..32u64 {
+            let b = self.byte(u64::from(address) + offset)?;
+            if b == 0 {
+                break;
+            }
+            if !b.is_ascii_graphic() && b != b' ' {
+                return None;
+            }
+            bytes.push(b);
+        }
+        (!bytes.is_empty()).then(|| String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    fn format_rtt_channels(&self, block: u32) -> String {
+        let base = u64::from(block);
+        let (Some(up), Some(down)) = (self.word(base + 16), self.word(base + 20)) else {
+            return "Channels: up=1, down=1\nUp-channels:\n0: Terminal 1024 0\nDown-channels:\n0: Terminal 16 0\n".into();
+        };
+        if up == 0 && down == 0 {
+            return "Channels: up=1, down=1\nUp-channels:\n0: Terminal 1024 0\nDown-channels:\n0: Terminal 16 0\n".into();
+        }
+        if up > MAX_RTT_CHANNELS || down > MAX_RTT_CHANNELS {
+            return "rtt: Control block not available".into();
+        }
+        let mut out = format!("Channels: up={up}, down={down}\nUp-channels:\n");
+        for index in 0..up {
+            let at = base + u64::from(RTT_HEADER + index * RTT_DESCRIPTOR);
+            let (Some(name_ptr), Some(size), Some(flags)) =
+                (self.word(at), self.word(at + 8), self.word(at + 20))
+            else {
+                return "rtt: Control block not available".into();
+            };
+            let name = self
+                .c_string(name_ptr)
+                .unwrap_or_else(|| "Terminal".to_string());
+            let _ = writeln!(out, "{index}: {name} {size} {flags}");
+        }
+        out.push_str("Down-channels:\n");
+        for index in 0..down {
+            let at = base + u64::from(RTT_HEADER + (up + index) * RTT_DESCRIPTOR);
+            let (Some(name_ptr), Some(size), Some(flags)) =
+                (self.word(at), self.word(at + 8), self.word(at + 20))
+            else {
+                return "rtt: Control block not available".into();
+            };
+            let name = self
+                .c_string(name_ptr)
+                .unwrap_or_else(|| "Terminal".to_string());
+            let _ = writeln!(out, "{index}: {name} {size} {flags}");
+        }
+        out
     }
 
     fn set(&mut self, address: u64, value: u8) -> bool {
@@ -90,22 +159,33 @@ impl std::fmt::Debug for State {
 }
 
 fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
-    state
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    state.lock().expect("mock openocd state lock poisoned")
 }
 
 impl MockOpenOcd {
     /// Serve on a free local port. `regions` are `(start address, initial bytes)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an I/O error if binding a localhost port fails.
     pub fn start(regions: Vec<(u32, Vec<u8>)>) -> std::io::Result<Self> {
         Self::bind(SocketAddr::from(([127, 0, 0, 1], 0)), regions)
     }
 
+    /// Serve on `address` with initial memory `regions`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an I/O error if binding `address` fails.
     pub fn bind(address: SocketAddr, regions: Vec<(u32, Vec<u8>)>) -> std::io::Result<Self> {
         Self::bind_with_faults(address, regions, Vec::new())
     }
 
     /// Like [`MockOpenOcd::bind`], with faults active before the first connection.
+    ///
+    /// # Errors
+    ///
+    /// Returns an I/O error if binding `address` fails.
     pub fn bind_with_faults(
         address: SocketAddr,
         regions: Vec<(u32, Vec<u8>)>,
@@ -132,11 +212,13 @@ impl MockOpenOcd {
         })
     }
 
+    #[must_use]
     pub fn address(&self) -> SocketAddr {
         self.address
     }
 
     /// Every command received, in order.
+    #[must_use]
     pub fn commands(&self) -> Vec<String> {
         lock(&self.state).commands.clone()
     }
@@ -149,6 +231,7 @@ impl MockOpenOcd {
         lock(&self.state).faults.clear();
     }
 
+    #[must_use]
     pub fn peek(&self, address: u32, len: usize) -> Option<Vec<u8>> {
         let state = lock(&self.state);
         (0..len as u64)
@@ -169,19 +252,23 @@ impl MockOpenOcd {
     }
 
     /// Bytes the RTT client sent towards the target.
+    #[must_use]
     pub fn rtt_received(&self) -> Vec<u8> {
         lock(&self.state).rtt_down.clone()
     }
 
+    #[must_use]
     pub fn rtt_servers(&self) -> Vec<u16> {
         lock(&self.state).rtt_servers.clone()
     }
 
+    #[must_use]
     pub fn is_shutdown(&self) -> bool {
         lock(&self.state).shutdown
     }
 
     /// Block until `shutdown` arrives or `timeout` passes.
+    #[must_use]
     pub fn wait_shutdown(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
@@ -329,7 +416,7 @@ fn handle(state: &Arc<Mutex<State>>, stop: &Arc<AtomicBool>, command: &str) -> R
                     let at = (i as u64)
                         .checked_mul(size)
                         .and_then(|o| address.checked_add(o + b));
-                    if !at.is_some_and(|at| s.set(at, (value >> (8 * b)) as u8)) {
+                    if !at.is_some_and(|at| s.set(at, (value >> (8 * b)).to_le_bytes()[0])) {
                         return Reply::Text("write_memory: failed to write memory".into());
                     }
                 }
@@ -337,26 +424,32 @@ fn handle(state: &Arc<Mutex<State>>, stop: &Arc<AtomicBool>, command: &str) -> R
             String::new()
         }
         ["rtt", "setup", address, size, ..] => {
-            s.rtt_setup = tcl::number(address)
-                .zip(tcl::number(size))
-                .map(|(a, n)| (a as u32, n as u32));
+            let address = tcl::number(address).and_then(|a| u32::try_from(a).ok());
+            let size = tcl::number(size).and_then(|n| u32::try_from(n).ok());
+            s.rtt_setup = address.zip(size);
+            s.rtt_block = None;
             String::new()
         }
         ["rtt", "start"] => {
+            s.rtt_block = None;
             if let Some((address, size)) = s.rtt_setup {
                 let id = tcl::RTT_ID.as_bytes();
-                s.rtt_found = (u64::from(address)..u64::from(address) + u64::from(size))
-                    .any(|at| (0..id.len() as u64).all(|i| s.byte(at + i) == Some(id[i as usize])));
+                let end =
+                    (u64::from(address) + u64::from(size)).saturating_sub(id.len() as u64 - 1);
+                s.rtt_block = (u64::from(address)..end)
+                    .find(|at| {
+                        id.iter()
+                            .enumerate()
+                            .all(|(i, &b)| s.byte(at + i as u64) == Some(b))
+                    })
+                    .and_then(|at| u32::try_from(at).ok());
             }
             String::new()
         }
-        ["rtt", "channels"] => {
-            if s.rtt_found {
-                "Channels: up=1, down=1\nUp-channels:\n0: Terminal 1024 0\nDown-channels:\n0: Terminal 16 0\n".into()
-            } else {
-                "rtt: Control block not available".into()
-            }
-        }
+        ["rtt", "channels"] => match s.rtt_block {
+            Some(block) => s.format_rtt_channels(block),
+            None => "rtt: Control block not available".into(),
+        },
         ["rtt", "server", "start", port, _channel] => {
             let Some(port) = tcl::number(port).and_then(|p| u16::try_from(p).ok()) else {
                 return Reply::Text("invalid port".into());
@@ -376,7 +469,7 @@ fn handle(state: &Arc<Mutex<State>>, stop: &Arc<AtomicBool>, command: &str) -> R
             s.rtt_servers.retain(|p| u64::from(*p) != port);
             String::new()
         }
-        ["rtt", "stop" | "polling_interval", ..] => String::new(),
+        ["rtt", "stop" | "polling_interval", ..] | [] => String::new(),
         ["shutdown"] => {
             if s.faults.contains(&Fault::IgnoreShutdown) {
                 return Reply::Text(String::new());
@@ -385,7 +478,6 @@ fn handle(state: &Arc<Mutex<State>>, stop: &Arc<AtomicBool>, command: &str) -> R
             return Reply::Close;
         }
         [name, ..] => format!("invalid command name \"{name}\""),
-        [] => String::new(),
     };
     Reply::Text(text)
 }
@@ -437,18 +529,20 @@ fn rtt_server(
 }
 
 /// Default fake RAM content: byte `i` of RAM is `i * 7 mod 256`.
+#[must_use]
 pub fn fake_ram_byte(offset: usize) -> u8 {
-    (offset.wrapping_mul(7) & 0xff) as u8
+    offset.to_le_bytes()[0].wrapping_mul(7)
 }
 
 /// Run as a stand-in OpenOCD executable until `shutdown`; returns the exit code.
 ///
 /// Reads `-c "tcl_port N"` and requires `-c init`. Memory: RAM `0x2000_0000`
-/// (20 KiB, [`fake_ram_byte`]) and Flash `0x0800_0000` (64 KiB of `0xff`).
+/// (20 `KiB`, [`fake_ram_byte`]) and Flash `0x0800_0000` (64 `KiB` of `0xff`).
 /// Environment: `NODU_FAKE_OPENOCD_FAIL` = `target` | `probe` | `port` exits like a
 /// failed `init`; `NODU_FAKE_OPENOCD_CHILD_PID` = path starts `/bin/sleep 30` in the
 /// same process group and writes its pid there; `NODU_FAKE_OPENOCD_IGNORE_SHUTDOWN=1`;
 /// `NODU_FAKE_OPENOCD_LOG` = path receives the arguments and every Tcl command.
+#[must_use]
 pub fn fake_openocd_main(args: &[String]) -> i32 {
     let commands: Vec<&str> = args
         .windows(2)
@@ -512,7 +606,7 @@ pub fn fake_openocd_main(args: &[String]) -> i32 {
         if let Some(path) = &log {
             let mut text = format!("ARGS {}\n", args.join("\u{1f}"));
             for command in mock.commands() {
-                text.push_str(&format!("CMD {command}\n"));
+                let _ = writeln!(text, "CMD {command}");
             }
             let _ = std::fs::write(path, text);
         }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Known display bytes to known pixels, and a stable PNG digest.
 
+use std::fmt::Write as _;
 use std::io::Read;
 
 use sha2::{Digest, Sha256};
@@ -118,8 +119,10 @@ fn ssd1306_pages_map_to_pixels() {
         frame.sha256,
         Sha256::digest(&png)
             .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
+            .fold(String::with_capacity(64), |mut acc, b| {
+                let _ = write!(acc, "{b:02x}");
+                acc
+            })
     );
     assert_eq!(
         frame.sha256,
@@ -197,16 +200,16 @@ fn ssd1306_col_columns_map_to_pixels() {
 #[test]
 fn ssd1306_layouts_agree_on_the_same_picture() {
     for (width, height, seed) in [
-        (128, 64, 1),
+        (128u32, 64u32, 1),
         (128, 32, 2),
         (96, 16, 3),
         (72, 40, 4),
         (1, 8, 5),
     ] {
-        let pixels = picture(width, height, seed);
-        let (page_major, column_major) = both_layouts(width, height, &pixels);
-        let page = FramebufferSpec::new(width as u32, height as u32, Format::Ssd1306).unwrap();
-        let col = FramebufferSpec::new(width as u32, height as u32, Format::Ssd1306Col).unwrap();
+        let pixels = picture(width as usize, height as usize, seed);
+        let (page_major, column_major) = both_layouts(width as usize, height as usize, &pixels);
+        let page = FramebufferSpec::new(width, height, Format::Ssd1306).unwrap();
+        let col = FramebufferSpec::new(width, height, Format::Ssd1306Col).unwrap();
         let a = Bitmap::decode(&page, &page_major).unwrap();
         let b = Bitmap::decode(&col, &column_major).unwrap();
         assert_eq!(
@@ -275,8 +278,8 @@ fn rgb565_byte_orders() {
         "76f38995feb81e6371d6db1d197c364607e4252ef75f412f7764f778f304b976"
     );
     let (_, _, _, _, rows) = read_png(&bitmap.to_png());
-    for (i, rgb) in rows.chunks(3).enumerate() {
-        assert_eq!(rgb, bitmap.pixel((i % 64) as u32, (i / 64) as u32));
+    for (i, rgb) in (0u32..).zip(rows.chunks(3)) {
+        assert_eq!(rgb, bitmap.pixel(i % 64, i / 64));
     }
 }
 

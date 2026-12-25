@@ -54,6 +54,7 @@ const TIMEOUTS: Partial<Record<EmbeddedMethod, number>> = {
     // Probe selection plus OpenOCD start (15 s connect) and a Flash comparison.
     readMemory: 45_000, readSymbols: 90_000, writeSymbol: 90_000, readFramebuffer: 60_000, observeOpen: 90_000, rttOpen: 60_000,
     observeClose: 20_000, rttClose: 20_000, addComponent: 30_000, generateFonts: 120_000,
+    aiListTools: 30_000, aiCallTool: 30_000, aiDebugSnapshot: 30_000, aiCheckProvider: 30_000,
     // Host tests: configure (180 s) + build (300 s) + run (at most 600 s).
     test: 1_200_000,
 };

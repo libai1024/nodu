@@ -59,7 +59,7 @@ fn check_unused(args: &[String], used: &[&str], bare: &[&str]) -> Result<(), Str
     Ok(())
 }
 
-fn emit(value: serde_json::Value) {
+fn emit(value: &serde_json::Value) {
     println!("{value}");
 }
 
@@ -91,7 +91,7 @@ fn stdin_cancel() -> impl Fn() -> bool {
 }
 
 fn run(args: &[String]) -> Result<serde_json::Value, lib::Error> {
-    let command = args.first().map(String::as_str).unwrap_or("");
+    let command = args.first().map_or("", String::as_str);
     match command {
         "check-version" | "check-resources" => {
             let current_name = if command == "check-version" {
@@ -120,21 +120,25 @@ fn run(args: &[String]) -> Result<serde_json::Value, lib::Error> {
             let dest = PathBuf::from(flag_value(args, "--dest").map_err(lib::Error::msg)?);
             let version_file =
                 PathBuf::from(flag_value(args, "--version-file").map_err(lib::Error::msg)?);
-            let require_sha = args.iter().any(|a| a == "--sha256");
+            let checksum = if args.iter().any(|a| a == "--sha256") {
+                lib::ChecksumPolicy::Required
+            } else {
+                lib::ChecksumPolicy::Optional
+            };
             let cancel = stdin_cancel();
             lib::install(
                 &template,
                 version,
                 &dest,
                 &version_file,
-                require_sha,
+                checksum,
                 &|event| match event {
-                    lib::InstallEvent::Progress { downloaded, total } => emit(serde_json::json!({
+                    lib::InstallEvent::Progress { downloaded, total } => emit(&serde_json::json!({
                         "event": "progress",
                         "downloaded": downloaded,
                         "total": total,
                     })),
-                    lib::InstallEvent::Phase(phase) => emit(serde_json::json!({
+                    lib::InstallEvent::Phase(phase) => emit(&serde_json::json!({
                         "event": "phase",
                         "phase": phase,
                     })),
@@ -172,15 +176,15 @@ fn main() -> ExitCode {
     }
     match run(&args) {
         Ok(result) => {
-            emit(serde_json::json!({ "result": result }));
+            emit(&serde_json::json!({ "result": result }));
             ExitCode::SUCCESS
         }
         Err(lib::Error::Cancelled) => {
-            emit(serde_json::json!({ "error": "cancelled" }));
+            emit(&serde_json::json!({ "error": "cancelled" }));
             ExitCode::FAILURE
         }
         Err(e) => {
-            emit(serde_json::json!({ "error": e.to_string() }));
+            emit(&serde_json::json!({ "error": e.to_string() }));
             ExitCode::FAILURE
         }
     }

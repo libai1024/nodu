@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Type layouts recovered from DWARF: a flat table indexed by [`TypeId`].
 
+use std::fmt::Write as _;
+
 /// Index into a [`TypeTable`].
 pub type TypeId = usize;
 
@@ -62,6 +64,7 @@ pub struct BitField {
 
 impl BitField {
     /// Bytes that hold the field, starting at the member's byte offset.
+    #[must_use]
     pub fn window(&self) -> u32 {
         self.offset.saturating_add(self.size).div_ceil(8)
     }
@@ -139,6 +142,7 @@ impl Default for TypeTable {
 }
 
 impl TypeTable {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -152,19 +156,23 @@ impl TypeTable {
         self.types[id] = ty;
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.types.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.types.len() <= 1
     }
 
+    #[must_use]
     pub fn get(&self, id: TypeId) -> &Type {
         self.types.get(id).unwrap_or(&Type::Void)
     }
 
     /// Strip typedefs and qualifiers.
+    #[must_use]
     pub fn resolve(&self, mut id: TypeId) -> TypeId {
         for _ in 0..MAX_DEPTH {
             match self.get(id) {
@@ -175,11 +183,13 @@ impl TypeTable {
         VOID
     }
 
+    #[must_use]
     pub fn resolved(&self, id: TypeId) -> &Type {
         self.get(self.resolve(id))
     }
 
     /// Size in bytes; `None` for `void`, functions, incomplete types and unbounded arrays.
+    #[must_use]
     pub fn size_of(&self, id: TypeId) -> Option<u64> {
         self.size_inner(id, 0)
     }
@@ -204,6 +214,7 @@ impl TypeTable {
     }
 
     /// C-like spelling, for example `uint8_t[16]`, `struct scale *`, `const char *`.
+    #[must_use]
     pub fn name(&self, id: TypeId) -> String {
         self.name_inner(id, 0)
     }
@@ -224,9 +235,10 @@ impl TypeTable {
                     _ => format!("{} {inner}", qualifier.word()),
                 }
             }
-            Type::Pointer { target, .. } => match self.get(*target) {
-                Type::Function { result } => format!("{} (*)()", self.name_inner(*result, next)),
-                _ => {
+            Type::Pointer { target, .. } => {
+                if let Type::Function { result } = self.get(*target) {
+                    format!("{} (*)()", self.name_inner(*result, next))
+                } else {
                     let inner = self.name_inner(*target, next);
                     if inner.ends_with('*') {
                         format!("{inner}*")
@@ -234,7 +246,7 @@ impl TypeTable {
                         format!("{inner} *")
                     }
                 }
-            },
+            }
             Type::Enum { name, .. } => format!("enum {}", name.as_deref().unwrap_or("{…}")),
             Type::Array { .. } => {
                 let mut dims = String::new();
@@ -242,7 +254,9 @@ impl TypeTable {
                 let mut guard = 0;
                 while let Type::Array { element, count } = self.get(current) {
                     match count {
-                        Some(n) => dims.push_str(&format!("[{n}]")),
+                        Some(n) => {
+                            let _ = write!(dims, "[{n}]");
+                        }
                         None => dims.push_str("[]"),
                     }
                     current = *element;
@@ -266,6 +280,7 @@ impl TypeTable {
 
     /// Find a member by name, looking through anonymous struct and union members.
     /// The returned member's `offset` is relative to the start of `id`.
+    #[must_use]
     pub fn find_member(&self, id: TypeId, name: &str) -> Option<Member> {
         self.find_member_inner(id, name, 0)
     }
@@ -295,6 +310,7 @@ impl TypeTable {
     }
 
     /// Member names reachable with `.name` (anonymous members flattened), for diagnostics.
+    #[must_use]
     pub fn member_names(&self, id: TypeId) -> Vec<String> {
         let mut names = Vec::new();
         self.collect_names(id, &mut names, 0);
@@ -317,6 +333,7 @@ impl TypeTable {
 
     /// True for `char`, `signed char` and `unsigned char` written directly (not via a
     /// typedef such as `uint8_t`): such arrays also get a `text` rendering.
+    #[must_use]
     pub fn is_text_char(&self, mut id: TypeId) -> bool {
         for _ in 0..MAX_DEPTH {
             match self.get(id) {

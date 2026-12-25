@@ -1,0 +1,1305 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="zh-CN" class="m-enter">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nodu · 见微 — 从第一行代码，到第一次点亮</title>
+  <meta name="description" content="Nodu · 见微是基于 Rust 原生内核构建的开源嵌入式 IDE。内置 STM32、ESP32 与 K210 离线工具链，新建工程、写代码、一键点亮。">
+  <meta name="theme-color" content="#0B0D11">
+  <link rel="canonical" href="https://nodu.top/">
+
+  <!-- 社交分享卡片 -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Nodu · 见微">
+  <meta property="og:title" content="Nodu · 见微 — 从第一行代码，到第一次点亮">
+  <meta property="og:description" content="内置 ARM GCC、CMake、OpenOCD、clangd 与 Cube HAL 离线工具链。Rust 2.0 单守护协调内核，极简/专业双模式与 MCP 原生协同。">
+  <meta property="og:url" content="https://nodu.top/">
+  <meta property="og:image" content="https://nodu.top/share.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <!-- 站点图标与本地自托管字体预加载（零外部 CDN，国内直连秒开） -->
+  <link rel="icon" type="image/svg+xml" href="./assets/brand/mark.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="./assets/brand/app-icon-32.png">
+  <link rel="apple-touch-icon" sizes="256x256" href="./assets/brand/app-icon-256.png">
+  <link rel="preload" href="./assets/fonts/plex-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./assets/fonts/plex-mono.woff2" as="font" type="font/woff2" crossorigin>
+
+  <link rel="stylesheet" href="./styles/tokens.css?v=20261208a">
+  <link rel="stylesheet" href="./styles/base.css?v=20261208a">
+  <link rel="stylesheet" href="./styles/components.css?v=20261208a">
+  <link rel="stylesheet" href="./styles/motion.css?v=20261208a">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳至主要内容</a>
+
+  <!-- ==================== 1. 旗舰 IDE 半透明顶栏 Dock ==================== -->
+  <header class="nav">
+    <div class="wrap nav__inner">
+      <div class="nav__brand-group">
+        <a class="nav__brand" href="#" aria-label="Nodu · 见微 首页">
+          <img src="./assets/brand/logo-on-dark.svg" width="98" height="26" alt="nodu">
+        </a>
+        <span class="nav__ver" data-version-pill>v2.0</span>
+      </div>
+
+      <nav class="nav__links" aria-label="主导航">
+        <a class="nav__link" href="#stage-anchor">全流程演示</a>
+        <a class="nav__link" href="#bento">极简交互</a>
+        <a class="nav__link" href="#architecture">Rust 2.0 内核</a>
+        <a class="nav__link" href="#pro-cli">教学与 MCP</a>
+        <a class="nav__link" href="#download">离线下载</a>
+      </nav>
+
+      <div class="nav__actions">
+        <a class="nav__gh" data-link="repo" href="https://github.com/libai1024/nodu" target="_blank" rel="noopener noreferrer">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.04c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.21.08 1.85 1.24 1.85 1.24 1.07 1.84 2.81 1.31 3.5 1 .11-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.25 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.82 1.1.82 2.22v3.29c0 .32.22.7.83.58A12 12 0 0 0 12 .5Z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn--primary btn--sm" href="#download">下载 Nodu 2.0</a>
+        <button class="nav__toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-drawer" aria-label="打开导航菜单">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="nav-drawer" id="nav-drawer" hidden>
+    <a class="nav-drawer__link" href="#stage-anchor">全流程演示</a>
+    <a class="nav-drawer__link" href="#bento">极简交互</a>
+    <a class="nav-drawer__link" href="#architecture">Rust 2.0 内核</a>
+    <a class="nav-drawer__link" href="#pro-cli">教学与 MCP</a>
+    <a class="nav-drawer__link" href="#download">离线下载</a>
+    <div class="nav-drawer__cta">
+      <a class="btn btn--primary" href="#download">下载 Nodu 2.0 离线完整包</a>
+      <a class="btn btn--ghost" data-link="repo" href="https://github.com/libai1024/nodu" target="_blank" rel="noopener noreferrer">查看 GitHub 源码</a>
+    </div>
+  </div>
+
+  <main id="main-content">
+    <!-- ==================== 2. 首屏 Hero + 1240px 全宽 1:1 真实工作台舞台 ==================== -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div class="hero__head">
+          <div class="hero__pill" data-enter-item="1">
+            <span class="hero__pill-led" aria-hidden="true"></span>
+            <span>Nodu · 见微 2.0 · 开源嵌入式 IDE</span>
+          </div>
+
+          <h1 id="hero-title" data-enter-item="2">从第一行代码，到第一次点亮。</h1>
+
+          <p class="hero__sub" data-enter-item="3">
+            内置 STM32、ESP32 与 K210 离线工具链。免配环境，打开就能新建工程、极简写代码、一键编译烧录。
+          </p>
+
+          <div class="hero__ctas" data-enter-item="4">
+            <a class="btn btn--primary btn--lg" id="hero-os-dl" href="#download">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12m-4-4 4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+              </svg>
+              <span id="hero-os-dl-text">下载 Nodu 2.0 离线完整包</span>
+            </a>
+            <button class="btn btn--ghost btn--lg" id="hero-autoplay-cta" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M8.15 4.7 19.1 11.45Q20 12 19.1 12.55L8.15 19.3Q7 20 7 18.65V5.35Q7 4 8.15 4.7Z"/>
+              </svg>
+              <span>自动演示三步点亮</span>
+            </button>
+          </div>
+
+          <div class="hero__meta" data-enter-item="4">
+            <span>MIT 开源协议</span>
+            <span aria-hidden="true">·</span>
+            <span>macOS Apple Silicon &amp; Windows 10/11 (x64)</span>
+            <span aria-hidden="true">·</span>
+            <span>STM32 / GD32 · ESP32-S3/C3 · K210</span>
+          </div>
+        </div>
+
+        <!-- 1240px 全宽 1:1 真实桌面 IDE 交互主舞台 -->
+        <div class="stage-shell" id="stage-anchor" data-enter-item="4">
+          <div class="stage-bar">
+            <div class="stage-steps" role="tablist" aria-label="STM32 创建到编译烧录三步全流程">
+              <button class="stage-step" id="st-tab-1" role="tab" type="button" aria-selected="true" aria-controls="st-pane-1" data-step="1">
+                <span class="stage-step__num">01</span>
+                <span>新建 STM32 工程</span>
+              </button>
+              <span class="stage-arrow" aria-hidden="true">→</span>
+              <button class="stage-step" id="st-tab-2" role="tab" type="button" aria-selected="false" aria-controls="st-pane-2" data-step="2">
+                <span class="stage-step__num">02</span>
+                <span>极简模式写代码</span>
+              </button>
+              <span class="stage-arrow" aria-hidden="true">→</span>
+              <button class="stage-step" id="st-tab-3" role="tab" type="button" aria-selected="false" aria-controls="st-pane-3" data-step="3">
+                <span class="stage-step__num">03</span>
+                <span>一键编译烧录点亮</span>
+              </button>
+            </div>
+
+            <div class="stage-controls">
+              <button class="stage-ctrl-btn" id="stage-autoplay-btn" type="button" aria-pressed="false">
+                <span id="stage-autoplay-icon" aria-hidden="true">▶</span>
+                <span id="stage-autoplay-label">自动演示</span>
+              </button>
+              <div class="stage-theme-seg" role="group" aria-label="切换 IDE 窗口主题">
+                <button type="button" data-stage-theme="dark" aria-pressed="true">芯片墨</button>
+                <button type="button" data-stage-theme="light" aria-pressed="false">丝印白</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== 步骤 01：1:1 启动工作台 + 新建 STM32 工程 ==================== -->
+          <div class="stage-pane" id="st-pane-1" role="tabpanel" aria-labelledby="st-tab-1">
+            <div class="nodu-app" data-ide-window data-ide-theme="dark">
+              <div class="ln-frame">
+                <!-- 左侧 216px 启动导航栏（1:1 复刻 nodu-launcher-view.tsx） -->
+                <aside class="ln-sidebar" aria-label="启动器侧栏">
+                  <div class="win-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+
+                  <div class="ln-brand">
+                    <img class="ln-brand__logo ln-brand__logo--dark" src="./assets/brand/logo-on-dark.svg" width="95" height="25" alt="nodu">
+                    <img class="ln-brand__logo ln-brand__logo--light" src="./assets/brand/logo-on-light.svg" width="95" height="25" alt="nodu">
+                    <span class="ln-brand__ver" data-version-num>2.0.0</span>
+                  </div>
+
+                  <div class="ln-nav-group">
+                    <div class="ln-nav-btn">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+                      </svg>
+                      <span>最近项目</span>
+                    </div>
+                    <div class="ln-nav-btn is-current">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14"/>
+                      </svg>
+                      <span>新建项目</span>
+                    </div>
+                    <div class="ln-nav-btn">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>
+                      </svg>
+                      <span>打开项目</span>
+                    </div>
+                    <div class="ln-nav-btn">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <path d="M4 6h16M4 12h16M4 18h10"/>
+                      </svg>
+                      <span>示例项目</span>
+                    </div>
+                  </div>
+
+                  <div class="ln-foot">
+                    <span>设置</span>
+                    <button class="ln-theme-icon" type="button" data-toggle-ide-theme title="切换芯片墨 / 丝印白主题" aria-label="切换窗口深浅主题">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/>
+                      </svg>
+                    </button>
+                  </div>
+                </aside>
+
+                <!-- 右侧新建项目表单（1:1 复刻 nodu-new-project.tsx） -->
+                <div class="ln-body">
+                  <div class="ln-head">
+                    <h3>新建项目</h3>
+                    <span class="ln-back">离线 CubeF1 / F4 固件包与 ARM GCC 14.2 已就绪</span>
+                  </div>
+
+                  <div class="np-card">
+                    <div class="np-tree" role="listbox" aria-label="选择芯片系列">
+                      <div class="np-tree__title">芯片系列</div>
+                      <button class="np-tree__item" type="button" data-chip-preset="K210" data-mcu="KD233 (RISC-V 64)">
+                        <span>▸</span><span>K210</span>
+                      </button>
+                      <div class="np-tree__item" style="cursor: default; font-weight: 600;">
+                        <span>▾</span><span>STM32</span>
+                      </div>
+                      <button class="np-tree__item is-child is-selected" type="button" data-chip-preset="STM32F103" data-mcu="STM32F103C8T6">
+                        <span>STM32F103</span>
+                      </button>
+                      <button class="np-tree__item is-child" type="button" data-chip-preset="STM32F407" data-mcu="STM32F407VET6">
+                        <span>STM32F407</span>
+                      </button>
+                      <div class="np-tree__item" style="cursor: default; font-weight: 600;">
+                        <span>▾</span><span>ESP32</span>
+                      </div>
+                      <button class="np-tree__item is-child" type="button" data-chip-preset="ESP32-S3" data-mcu="ESP32-S3-WROOM-1">
+                        <span>ESP32-S3</span>
+                      </button>
+                      <button class="np-tree__item is-child" type="button" data-chip-preset="ESP32-C3" data-mcu="ESP32-C3-MINI-1">
+                        <span>ESP32-C3</span>
+                      </button>
+                    </div>
+
+                    <div class="np-form">
+                      <div class="np-control">
+                        <label class="np-label" for="np-name-input">名称</label>
+                        <input class="np-input" id="np-name-input" type="text" value="hello-stm32f103" spellcheck="false" autocomplete="off">
+                      </div>
+
+                      <div class="np-control">
+                        <label class="np-label" for="np-loc-input">位置</label>
+                        <div class="np-loc">
+                          <input class="np-input" id="np-loc-input" type="text" value="~/Projects/hello-stm32f103" readonly>
+                          <span class="np-loc__icon" aria-hidden="true">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>
+                            </svg>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div class="np-two-col">
+                        <div class="np-control">
+                          <label class="np-label" for="np-mcu-input">具体型号</label>
+                          <input class="np-input" id="np-mcu-input" type="text" value="STM32F103C8T6" spellcheck="false">
+                        </div>
+                        <div class="np-control">
+                          <label class="np-label" for="np-tpl-select">工程模板</label>
+                          <select class="np-select" id="np-tpl-select">
+                            <option value="dacir">DACIR HAL 72 MHz（需 8 MHz 晶振）</option>
+                            <option value="blink" selected>Hello World（PC13 板载点灯）</option>
+                            <option value="default">默认空白 HAL 项目</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div class="np-hint" id="np-gen-summary">
+                        自动生成：<code>nodu.json</code> 单一硬件契约、<code>Core/Src/main.c</code>、Flash 链接脚本、<code>compile_commands.json</code>（供 <code>clangd</code> 零配置补全），并可按需同步生成 Keil <code>.uvprojx</code>。
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="ln-actions">
+                    <span style="font-size: 12px; color: var(--ide-muted);">提示：可修改上方项目名称或切换芯片型号，点击「创建项目」直接进入极简模式。</span>
+                    <div class="ln-actions__right">
+                      <button class="theia-btn" type="button" id="np-reset-btn">重置默认</button>
+                      <button class="theia-btn theia-btn--main" type="button" id="np-submit-btn">创建项目 →</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== 步骤 02：1:1 极简模式写代码 ==================== -->
+          <div class="stage-pane" id="st-pane-2" role="tabpanel" aria-labelledby="st-tab-2" hidden>
+            <div class="nodu-app" data-ide-window data-ide-theme="dark">
+              <!-- 36px 极简顶栏（居中固定工程名搜索框 + 右上角齿轮） -->
+              <div class="nm-titlebar">
+                <div class="win-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+
+                <button class="nm-search" id="nm2-search-btn" type="button" aria-expanded="false" aria-controls="nm2-quick-pop" title="快速跳转工程文件 (⌘P)">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+                  </svg>
+                  <span class="nm-search__name" data-sync-proj>hello-stm32f103</span>
+                  <kbd>⌘P</kbd>
+                </button>
+
+                <button class="nm-gear" id="nm2-gear-btn" type="button" aria-expanded="false" aria-controls="nm2-prefs-pop" aria-label="极简偏好设置">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"/>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+                  </svg>
+                </button>
+              </div>
+
+              <!-- 浮层 1：⌘P 快速打开文件 -->
+              <div class="nm-popover nm-popover--quick" id="nm2-quick-pop" hidden>
+                <input class="nm-quick-input" type="text" value="Core/Src/" aria-label="过滤工程文件" readonly>
+                <button class="nm-quick-item" type="button" data-quick-open="main">
+                  <span>Core/Src/main.c</span>
+                  <span style="color: var(--ide-muted);">主程序入口</span>
+                </button>
+                <button class="nm-quick-item" type="button" data-quick-open="json">
+                  <span>nodu.json</span>
+                  <span style="color: var(--ide-muted);">硬件目标配置</span>
+                </button>
+              </div>
+
+              <!-- 浮层 2：右上角极简设置面板（1:1 minimal-preferences.css） -->
+              <div class="nm-popover nm-popover--prefs" id="nm2-prefs-pop" hidden>
+                <div class="nm-pop-row">
+                  <span>主题</span>
+                  <div class="nm-pop-seg">
+                    <button type="button" data-stage-theme="dark" aria-pressed="true">深色</button>
+                    <button type="button" data-stage-theme="light" aria-pressed="false">浅色</button>
+                  </div>
+                </div>
+                <div class="nm-pop-row">
+                  <span>模式</span>
+                  <div class="nm-pop-seg">
+                    <button type="button" aria-pressed="true">极简</button>
+                    <button type="button" id="nm2-jump-pro" aria-pressed="false">专业</button>
+                  </div>
+                </div>
+                <div class="nm-pop-row">
+                  <span>编辑器字号</span>
+                  <span style="font-family: var(--font-mono); color: var(--ide-muted);">13 px</span>
+                </div>
+                <div class="nm-pop-row">
+                  <span>失焦自动保存</span>
+                  <span style="color: var(--ide-ok);">已开启</span>
+                </div>
+              </div>
+
+              <!-- 浮层 3：304px 紧凑设备弹层（默认收起，不遮挡代码，点击左侧设备图标呼出） -->
+              <div class="nm-popover nm-popover--device" id="nm2-dev-pop" hidden>
+                <div class="nm-pop-row">
+                  <span>目标芯片</span>
+                  <strong style="font-family: var(--font-mono);" data-sync-mcu>STM32F103C8T6</strong>
+                </div>
+                <div class="nm-pop-row">
+                  <span>烧录通道</span>
+                  <div class="nm-pop-seg" id="nm2-probe-seg">
+                    <button type="button" data-probe="ST-LINK V2" aria-pressed="true">ST-LINK</button>
+                    <button type="button" data-probe="串口 ISP" aria-pressed="false">串口 ISP</button>
+                  </div>
+                </div>
+                <div class="nm-pop-row">
+                  <span>探针状态</span>
+                  <span style="color: var(--ide-ok);" id="nm2-probe-status">SWD 4.0 MHz 在线</span>
+                </div>
+                <div class="nm-pop-row">
+                  <span>尾部保留区</span>
+                  <span style="font-family: var(--font-mono); color: var(--ide-muted);">末尾 4 KB 防误擦</span>
+                </div>
+              </div>
+
+              <!-- 极简工作区主体：52px 窄栏 + 可收起文件树 + 纯净编辑区（零 AI 侧栏干扰） -->
+              <div class="nm-shell">
+                <aside class="nm-rail" aria-label="极简模式窄工具栏">
+                  <div class="nm-logo">
+                    <img src="./assets/brand/mark-small.svg" width="28" height="28" alt="">
+                  </div>
+
+                  <div class="nm-tools">
+                    <button class="nm-tool" id="nm2-files-btn" type="button" aria-pressed="true" title="文件资源管理器">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>
+                      </svg>
+                    </button>
+                    <button class="nm-tool" id="nm2-find-btn" type="button" aria-pressed="false" title="快速打开文件 (⌘P)">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+                      </svg>
+                    </button>
+                    <button class="nm-tool" id="nm2-dev-btn" type="button" aria-pressed="false" title="紧凑设备与探针设置">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                        <rect x="7" y="7" width="10" height="10" rx="2"/>
+                        <path d="M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/>
+                      </svg>
+                    </button>
+                    <button class="nm-tool" id="nm2-out-btn" type="button" aria-pressed="false" title="打开构建与串口面板">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <path d="m7 9 3 3-3 3M13 15h4"/>
+                      </svg>
+                    </button>
+                  </div>
+
+                  <!-- 1:1 左下角 44px 圆形主动作按钮 + 76px 右上四分之一圆弧 -->
+                  <div class="nm-primary">
+                    <button class="nm-action" id="nm2-action-btn" type="button" data-action="run" title="短按执行编译并烧录；长按或右键展开三圆弧切换模式" aria-label="执行当前动作（长按或右键切换编译、烧录、运行）">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" id="nm2-action-svg">
+                        <path d="M8.15 4.7 19.1 11.45Q20 12 19.1 12.55L8.15 19.3Q7 20 7 18.65V5.35Q7 4 8.15 4.7Z"/>
+                      </svg>
+                    </button>
+
+                    <div class="nm-fan" id="nm2-fan" role="radiogroup" aria-label="切换左下角主按钮动作" hidden>
+                      <button class="nm-fan-circle" type="button" role="radio" data-slot="0" data-action="build" aria-checked="false" title="仅编译 (Build)">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M11 2.58a2 2 0 0 1 2 0l7 4.04a2 2 0 0 1 1 1.73v7.3a2 2 0 0 1-1 1.73l-7 4.04a2 2 0 0 1-2 0l-7-4.04A2 2 0 0 1 3 15.65v-7.3a2 2 0 0 1 1-1.73z"/>
+                          <path d="m3.4 7.1 8.6 5 8.6-5M12 12v9.7"/>
+                        </svg>
+                      </button>
+                      <button class="nm-fan-circle" type="button" role="radio" data-slot="1" data-action="flash" aria-checked="false" title="仅烧录 (Flash)">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M12 3v12m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+                        </svg>
+                      </button>
+                      <button class="nm-fan-circle" type="button" role="radio" data-slot="2" data-action="run" aria-checked="true" title="编译并烧录 (Run)">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M8.15 4.7 19.1 11.45Q20 12 19.1 12.55L8.15 19.3Q7 20 7 18.65V5.35Q7 4 8.15 4.7Z"/>
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                </aside>
+
+                <!-- 文件资源管理器 -->
+                <div class="nm-explorer" id="nm2-explorer">
+                  <div class="nm-explorer__head" data-sync-proj>hello-stm32f103</div>
+                  <div class="nm-file is-dir">▾ Core/Src</div>
+                  <button class="nm-file is-indent is-active" type="button" data-open-file="main">main.c</button>
+                  <div class="nm-file is-indent" style="opacity: 0.72; cursor: default;">stm32f1xx_it.c</div>
+                  <div class="nm-file is-indent" style="opacity: 0.72; cursor: default;">system_stm32f1xx.c</div>
+                  <button class="nm-file" type="button" data-open-file="json">nodu.json</button>
+                  <div class="nm-file" style="opacity: 0.72; cursor: default;">STM32F103C8Tx_FLASH.ld</div>
+                </div>
+
+                <!-- 纯净代码编辑区 -->
+                <div class="nm-center">
+                  <div class="nm-tabbar">
+                    <div class="nm-tabs" role="tablist">
+                      <button class="nm-tab" type="button" role="tab" data-tab-file="main" aria-selected="true">Core/Src/main.c</button>
+                      <button class="nm-tab" type="button" role="tab" data-tab-file="json" aria-selected="false">nodu.json</button>
+                    </div>
+                    <div class="nm-editor-hint">
+                      <button class="nm-mini-pill" id="nm2-fan-trigger" type="button">试一试：三圆弧手势</button>
+                      <button class="nm-mini-pill" id="nm2-run-trigger" type="button">短按圆钮：编译烧录 →</button>
+                    </div>
+                  </div>
+
+                  <!-- main.c 视图（含可点击的 clangd 补全） -->
+                  <div class="nm-code" id="nm2-code-main">
+                    <div class="nm-line"><span class="nm-ln">1</span><span><span class="tok-k">#include</span> <span class="tok-s">"stm32f1xx_hal.h"</span></span></div>
+                    <div class="nm-line"><span class="nm-ln">2</span><span></span></div>
+                    <div class="nm-line"><span class="nm-ln">3</span><span><span class="tok-k">int</span> <span class="tok-f">main</span>(<span class="tok-k">void</span>) {</span></div>
+                    <div class="nm-line"><span class="nm-ln">4</span><span>  <span class="tok-f">HAL_Init</span>();</span></div>
+                    <div class="nm-line"><span class="nm-ln">5</span><span>  <span class="tok-f">SystemClock_Config</span>(); <span class="tok-c">// 72 MHz HSE PLL</span></span></div>
+                    <div class="nm-line"><span class="nm-ln">6</span><span>  <span class="tok-f">MX_GPIO_Init</span>();       <span class="tok-c">// PC13 推挽输出初始化</span></span></div>
+                    <div class="nm-line"><span class="nm-ln">7</span><span></span></div>
+                    <div class="nm-line"><span class="nm-ln">8</span><span>  <span class="tok-k">while</span> (<span class="tok-n">1</span>) {</span></div>
+                    <div class="nm-line is-active"><span class="nm-ln">9</span><span id="nm2-active-code">    <span class="tok-f">HAL_GPIO_Tog</span><span style="border-left: 2px solid var(--nd-blue); margin-left: 1px;">&nbsp;</span></span></div>
+
+                    <!-- clangd 零配置候选框（点击第一项即可真实补全第 9 行！） -->
+                    <div class="nm-clangd" id="nm2-clangd" role="listbox" aria-label="clangd 智能代码补全">
+                      <button class="nm-clangd__item is-sel" id="nm2-complete-btn" type="button">
+                        <span><strong>HAL_GPIO_TogglePin</strong>(GPIOC, GPIO_PIN_13)</span>
+                        <span class="nm-clangd__sig">点击补全 ↵</span>
+                      </button>
+                      <button class="nm-clangd__item" type="button" data-complete-alt="write">
+                        <span>HAL_GPIO_WritePin(GPIOx, GPIO_Pin, PinState)</span>
+                        <span class="nm-clangd__sig">void · stm32f1xx_hal_gpio.h</span>
+                      </button>
+                    </div>
+
+                    <div class="nm-line"><span class="nm-ln">10</span><span>    <span class="tok-f">HAL_Delay</span>(<span class="tok-n">500</span>);</span></div>
+                    <div class="nm-line"><span class="nm-ln">11</span><span>  }</span></div>
+                    <div class="nm-line"><span class="nm-ln">12</span><span>}</span></div>
+                  </div>
+
+                  <!-- nodu.json 视图 -->
+                  <div class="nm-code" id="nm2-code-json" hidden>
+                    <div class="nm-line"><span class="nm-ln">1</span><span>{</span></div>
+                    <div class="nm-line"><span class="nm-ln">2</span><span>  <span class="tok-k">"name"</span>: <span class="tok-s">"<span data-sync-proj>hello-stm32f103</span>"</span>,</span></div>
+                    <div class="nm-line"><span class="nm-ln">3</span><span>  <span class="tok-k">"chip"</span>: <span class="tok-s">"<span data-sync-mcu>STM32F103C8T6</span>"</span>,</span></div>
+                    <div class="nm-line"><span class="nm-ln">4</span><span>  <span class="tok-k">"clock_hz"</span>: <span class="tok-n">72000000</span>,</span></div>
+                    <div class="nm-line"><span class="nm-ln">5</span><span>  <span class="tok-k">"flash"</span>: {</span></div>
+                    <div class="nm-line"><span class="nm-ln">6</span><span>    <span class="tok-k">"method"</span>: <span class="tok-s">"stlink"</span>,</span></div>
+                    <div class="nm-line"><span class="nm-ln">7</span><span>    <span class="tok-k">"preserve_tail_kb"</span>: <span class="tok-n">4</span></span></div>
+                    <div class="nm-line"><span class="nm-ln">8</span><span>  },</span></div>
+                    <div class="nm-line"><span class="nm-ln">9</span><span>  <span class="tok-k">"keil_sync"</span>: <span class="tok-k">true</span></span></div>
+                    <div class="nm-line"><span class="nm-ln">10</span><span>}</span></div>
+                  </div>
+
+                  <div class="nm-status">
+                    <div class="nm-status__grp">
+                      <span style="display: inline-flex; align-items: center; gap: 6px;">
+                        <span class="nm-dot"></span>
+                        <span id="nm2-status-probe">ST-LINK V2 已就绪</span>
+                      </span>
+                      <span data-sync-mcu>STM32F103C8T6</span>
+                      <span>clangd 23.1.0</span>
+                    </div>
+                    <div class="nm-status__grp">
+                      <span>C11 · ARM GCC 14.2.1</span>
+                      <span>UTF-8</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== 步骤 03：1:1 一键编译烧录 + 目标板 PC13 点亮实况 ==================== -->
+          <div class="stage-pane" id="st-pane-3" role="tabpanel" aria-labelledby="st-tab-3" hidden>
+            <div class="nodu-app" data-ide-window data-ide-theme="dark">
+              <div class="nm-titlebar">
+                <div class="win-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+
+                <div class="nm-search" role="status">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+                  </svg>
+                  <span class="nm-search__name" data-sync-proj>hello-stm32f103</span>
+                  <kbd>⌘P</kbd>
+                </div>
+
+                <button class="nm-gear" type="button" data-toggle-ide-theme title="切换芯片墨 / 丝印白主题" aria-label="切换窗口深浅主题">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/>
+                  </svg>
+                </button>
+              </div>
+
+              <div class="nm-shell">
+                <aside class="nm-rail" aria-label="极简模式窄工具栏">
+                  <div class="nm-logo">
+                    <img src="./assets/brand/mark-small.svg" width="28" height="28" alt="">
+                  </div>
+
+                  <div class="nm-tools">
+                    <button class="nm-tool" type="button" data-goto-step="2" title="返回代码编辑">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>
+                      </svg>
+                    </button>
+                    <button class="nm-tool" type="button" data-goto-step="2" title="搜索文件">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+                      </svg>
+                    </button>
+                    <button class="nm-tool" type="button" aria-pressed="false" title="ST-LINK SWD 已独占连接">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                        <rect x="7" y="7" width="10" height="10" rx="2"/>
+                        <path d="M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4"/>
+                      </svg>
+                    </button>
+                    <button class="nm-tool" type="button" aria-pressed="true" title="构建与下载输出面板">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="16" rx="2"/>
+                        <path d="m7 9 3 3-3 3M13 15h4"/>
+                      </svg>
+                    </button>
+                  </div>
+
+                  <div class="nm-primary">
+                    <button class="nm-action" id="nm3-action-btn" type="button" data-action="run" title="点击重新执行一键编译与烧录" aria-label="重新执行编译与烧录">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" id="nm3-action-svg">
+                        <path d="M8.15 4.7 19.1 11.45Q20 12 19.1 12.55L8.15 19.3Q7 20 7 18.65V5.35Q7 4 8.15 4.7Z"/>
+                      </svg>
+                    </button>
+                  </div>
+                </aside>
+
+                <div class="nm-explorer">
+                  <div class="nm-explorer__head" data-sync-proj>hello-stm32f103</div>
+                  <div class="nm-file is-dir">▾ build/size-debug</div>
+                  <div class="nm-file is-indent is-active">firmware.elf</div>
+                  <div class="nm-file is-indent">firmware.bin</div>
+                  <div class="nm-file is-indent">firmware.hex</div>
+                  <div class="nm-file is-dir">▾ Core/Src</div>
+                  <button class="nm-file is-indent" type="button" data-goto-step="2">main.c</button>
+                  <div class="nm-file">nodu.json</div>
+                </div>
+
+                <div class="nm-center">
+                  <div class="nm-tabbar">
+                    <div class="nm-tabs">
+                      <span class="nm-tab" aria-selected="true">Core/Src/main.c</span>
+                    </div>
+                    <div class="nm-editor-hint">
+                      <span id="nm3-phase-pill" style="color: var(--ide-ok); font-weight: 500;">✓ 编译与烧录完成 (1.42 s)</span>
+                      <button class="nm-mini-pill" id="nm3-replay-btn" type="button">↻ 重新编译烧录</button>
+                    </div>
+                  </div>
+
+                  <div class="nm-code" style="padding-block: 12px;">
+                    <div class="nm-line"><span class="nm-ln">8</span><span>  <span class="tok-k">while</span> (<span class="tok-n">1</span>) {</span></div>
+                    <div class="nm-line is-active"><span class="nm-ln">9</span><span>    <span class="tok-f">HAL_GPIO_TogglePin</span>(GPIOC, GPIO_PIN_13);</span></div>
+                    <div class="nm-line"><span class="nm-ln">10</span><span>    <span class="tok-f">HAL_Delay</span>(<span class="tok-n">500</span>);</span></div>
+                    <div class="nm-line"><span class="nm-ln">11</span><span>  }</span></div>
+                  </div>
+
+                  <!-- 1:1 极简底部面板（30px 标签栏 + 构建流式日志 + Flash/保留区进度条） -->
+                  <div class="nm-bottom">
+                    <div class="nm-bottom__bar">
+                      <div class="nm-bottom__tabs" role="tablist" aria-label="底部输出与观测标签">
+                        <button class="nm-bottom__tab" type="button" role="tab" data-b-tab="build" aria-selected="true">构建与下载</button>
+                        <button class="nm-bottom__tab" type="button" role="tab" data-b-tab="rtt" aria-selected="false">串口与 SWD RTT</button>
+                        <button class="nm-bottom__tab" type="button" role="tab" data-b-tab="size" aria-selected="false">体积明细</button>
+                      </div>
+                      <span class="nm-bottom__meta">nodu-coordinator · probe lock: ok</span>
+                    </div>
+
+                    <!-- 标签 1：构建与下载 -->
+                    <div class="nm-bottom__pane" id="nm3-bpane-build">
+                      <div id="nm3-log-lines">
+                        <div>[1/3] Ninja + arm-none-eabi-gcc 14.2.1 (-Os -g3) → build/size-debug/firmware.elf</div>
+                        <div>[2/3] 校验保留区契约：避开尾部 4 KB (0x0800F000–0x0800FFFF)，已同步生成 Keil .uvprojx</div>
+                        <div>[3/3] OpenOCD 0.12 · ST-LINK SWD 4000 kHz → 擦除扇区 0..6、写入 6,548 B、CRC 校验一致</div>
+                        <div class="nm-log-ok">✓ 硬件复位已启动：目标板 PC13 正以 500 ms 周期翻转点亮</div>
+                      </div>
+
+                      <div class="nm-cap-bar">
+                        <div class="nm-meter">
+                          <span>Flash <strong>6.4 KB</strong> / 64 KB (10.0%)</span>
+                          <span class="nm-meter__track" title="蓝色为固件占用，右侧斜纹为尾部 4 KB 防误擦保留区">
+                            <span class="nm-meter__fill" style="width: 14%;"></span>
+                            <span class="nm-meter__res"></span>
+                          </span>
+                        </div>
+                        <div class="nm-meter">
+                          <span>RAM <strong>1.2 KB</strong> / 20 KB (6.0%)</span>
+                          <span class="nm-meter__track">
+                            <span class="nm-meter__fill" style="width: 9%;"></span>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 标签 2：串口与 RTT -->
+                    <div class="nm-bottom__pane" id="nm3-bpane-rtt" hidden>
+                      <div style="color: var(--ide-muted);">[SWD RTT] 已自动从 ELF 定位 _SEGGER_RTT @ 0x20000028（零额外串口线，不停机读取）</div>
+                      <div>[00:00.004] boot: SYSCLK=72MHz, HCLK=72MHz, APB1=36MHz</div>
+                      <div>[00:00.500] gpio: GPIOC-&gt;ODR ^= GPIO_PIN_13 (LED ON)</div>
+                      <div class="nm-log-ok">[00:01.000] gpio: GPIOC-&gt;ODR ^= GPIO_PIN_13 (LED OFF) · 心跳稳定</div>
+                    </div>
+
+                    <!-- 标签 3：体积明细 -->
+                    <div class="nm-bottom__pane" id="nm3-bpane-size" hidden>
+                      <div>.text + .rodata :  6,280 B   |  HAL_RCC_ClockConfig   684 B</div>
+                      <div>.isr_vector     :    268 B   |  SystemClock_Config    412 B</div>
+                      <div>.data + .bss    :  1,224 B   |  HAL_GPIO_Init         316 B</div>
+                      <div style="color: var(--ide-muted);">末尾保留扇区    :  4,096 B   |  main (PC13 toggle)    156 B</div>
+                    </div>
+                  </div>
+
+                  <div class="nm-status">
+                    <div class="nm-status__grp">
+                      <span style="display: inline-flex; align-items: center; gap: 6px;">
+                        <span class="nm-dot" id="nm3-status-dot"></span>
+                        <span id="nm3-status-text">目标板运行中 · SWD 4.0 MHz</span>
+                      </span>
+                      <span data-sync-mcu>STM32F103C8T6</span>
+                    </div>
+                    <div class="nm-status__grp">
+                      <span>Flash 10.0% · 保留区受保护</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 右侧并排的 STM32 最小系统板实时硬件舱（#FFC23D 点亮黄仅用于深色芯片墨表面） -->
+                <aside class="hw-pod" aria-label="目标开发板点亮状态">
+                  <div class="hw-pod__head">
+                    <span>目标开发板实况</span>
+                    <span class="hw-pod__badge" data-sync-mcu>STM32F103C8T6</span>
+                  </div>
+
+                  <div class="hw-pcb-wrap is-blinking" id="hw-pcb-box">
+                    <svg class="hw-pcb-svg" viewBox="0 0 260 196" fill="none" role="img" aria-label="STM32F103C8T6 核心板示意图，PC13 点亮黄指示灯正在按 500 毫秒周期闪烁">
+                      <!-- PCB 深墨绿蓝基板与定位孔 -->
+                      <rect x="8" y="10" width="244" height="176" rx="10" fill="#131822" stroke="#2D3648" stroke-width="1.5"/>
+                      <circle cx="22" cy="24" r="4.5" fill="#0B0D11" stroke="#3E495F" stroke-width="1.5"/>
+                      <circle cx="238" cy="24" r="4.5" fill="#0B0D11" stroke="#3E495F" stroke-width="1.5"/>
+                      <circle cx="22" cy="172" r="4.5" fill="#0B0D11" stroke="#3E495F" stroke-width="1.5"/>
+                      <circle cx="238" cy="172" r="4.5" fill="#0B0D11" stroke="#3E495F" stroke-width="1.5"/>
+
+                      <!-- 上下排针焊盘 -->
+                      <g fill="#8E98AA">
+                        <circle cx="46" cy="22" r="2.3"/><circle cx="62" cy="22" r="2.3"/><circle cx="78" cy="22" r="2.3"/><circle cx="94" cy="22" r="2.3"/><circle cx="110" cy="22" r="2.3"/><circle cx="126" cy="22" r="2.3"/><circle cx="142" cy="22" r="2.3"/><circle cx="158" cy="22" r="2.3"/><circle cx="174" cy="22" r="2.3"/><circle cx="190" cy="22" r="2.3"/><circle cx="206" cy="22" r="2.3"/>
+                        <circle cx="46" cy="174" r="2.3"/><circle cx="62" cy="174" r="2.3"/><circle cx="78" cy="174" r="2.3"/><circle cx="94" cy="174" r="2.3"/><circle cx="110" cy="174" r="2.3"/><circle cx="126" cy="174" r="2.3"/><circle cx="142" cy="174" r="2.3"/><circle cx="158" cy="174" r="2.3"/><circle cx="174" cy="174" r="2.3"/><circle cx="190" cy="174" r="2.3"/><circle cx="206" cy="174" r="2.3"/>
+                      </g>
+
+                      <!-- 右侧 SWD 四针调试排针 -->
+                      <rect x="218" y="64" width="20" height="68" rx="3" fill="#1B2230" stroke="#3A455B"/>
+                      <circle cx="228" cy="76" r="3" fill="#D5B263"/>
+                      <circle cx="228" cy="91" r="3" fill="#D5B263"/>
+                      <circle cx="228" cy="106" r="3" fill="#D5B263"/>
+                      <circle cx="228" cy="121" r="3" fill="#D5B263"/>
+                      <text x="212" y="60" fill="#8E97A6" font-family="monospace" font-size="8" text-anchor="end">SWD</text>
+
+                      <!-- PCB 走线修饰 -->
+                      <path d="M178 91H225M178 106H225M58 80H98M140 58V42H54V48" stroke="#263349" stroke-width="1.4"/>
+
+                      <!-- 8MHz 金属晶振 -->
+                      <rect x="30" y="122" width="34" height="16" rx="8" fill="#2A313D" stroke="#6E788B" stroke-width="1.2"/>
+                      <text x="47" y="133" fill="#C6CDD8" font-family="monospace" font-size="7.5" text-anchor="middle">8.000M</text>
+
+                      <!-- 中央 LQFP48 STM32 主控芯片（右移留出左侧 PC13 光晕净空） -->
+                      <g stroke="#7F8A9E" stroke-width="1.4">
+                        <path d="M112 58v-6M120 58v-6M128 58v-6M136 58v-6M144 58v-6M152 58v-6M160 58v-6M168 58v-6"/>
+                        <path d="M112 138v6M120 138v6M128 138v6M136 138v6M144 138v6M152 138v6M160 138v6M168 138v6"/>
+                        <path d="M104 68h-6M104 76h-6M104 84h-6M104 92h-6M104 100h-6M104 108h-6M104 116h-6M104 124h-6"/>
+                        <path d="M178 68h6M178 76h6M178 84h6M178 92h6M178 100h6M178 108h6M178 116h6M178 124h6"/>
+                      </g>
+                      <rect x="104" y="58" width="74" height="80" rx="5" fill="#14171C" stroke="#3D4657" stroke-width="1.5"/>
+                      <circle cx="113" cy="67" r="2.5" fill="#FFC23D"/>
+                      <text x="141" y="93" fill="#E7EAEF" font-family="monospace" font-size="9.5" font-weight="600" text-anchor="middle">STM32</text>
+                      <text x="141" y="106" fill="#949CAA" font-family="monospace" font-size="8" text-anchor="middle">F103C8T6</text>
+                      <text x="141" y="120" fill="#5F82FF" font-family="monospace" font-size="7.5" text-anchor="middle">72 MHz</text>
+
+                      <!-- PWR 电源常亮绿灯 -->
+                      <rect x="39" y="44" width="14" height="9" rx="2" fill="#1E2836" stroke="#3B475C"/>
+                      <circle cx="46" cy="48.5" r="3.2" fill="#45C486"/>
+                      <text x="46" y="39" fill="#8E97A6" font-family="monospace" font-size="7.5" text-anchor="middle">PWR</text>
+
+                      <!-- PC13 用户指示灯（#FFC23D 点亮黄脉冲闪烁！） -->
+                      <circle id="pcb-pc13-glow" cx="46" cy="82" r="19" fill="#FFC23D"/>
+                      <rect x="37" y="77" width="18" height="10" rx="2.5" fill="#1E2530" stroke="#4D576B"/>
+                      <rect id="pcb-pc13-core" x="41" y="79" width="10" height="6" rx="1.5" fill="#FFC23D"/>
+                      <text x="46" y="71" fill="#F2F4F8" font-family="monospace" font-size="8.5" font-weight="600" text-anchor="middle">PC13</text>
+                      <text x="46" y="101" fill="#8E97A6" font-family="monospace" font-size="7.5" text-anchor="middle">LED · 500ms</text>
+                    </svg>
+                  </div>
+
+                  <div class="hw-pod__tele">
+                    <div class="hw-pod__row">
+                      <span>SWD 探针</span>
+                      <span style="color: var(--ide-fg);">ST-LINK V2 · 4 MHz</span>
+                    </div>
+                    <div class="hw-pod__row">
+                      <span>尾部保留扇区</span>
+                      <span style="color: var(--ide-ok);">0x0800F000 已保护</span>
+                    </div>
+                    <div class="hw-pod__row">
+                      <span>PC13 输出状态</span>
+                      <span id="hw-pc13-state" style="color: var(--nd-signal); font-weight: 600;">500 ms 周期闪烁</span>
+                    </div>
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. Asymmetric Bento Grid — 极简交互与硬件工程护栏 ==================== -->
+    <section class="ide-section" id="bento" aria-labelledby="bento-title">
+      <div class="wrap">
+        <div class="sec-header">
+          <div class="sec-tag"><span class="sec-tag__dot" aria-hidden="true"></span><span>MINIMAL WORKBENCH · 1:1 交互细节</span></div>
+          <h2 id="bento-title">把复杂留给内核，把专注还给每一行寄存器与外设代码</h2>
+          <p class="sec-lead">借鉴现代旗舰编辑器对克制界面的追求，同时针对单片机调试的高频痛点，重新设计了极简动作手势、擦写保护与单线不停机观测。</p>
+        </div>
+
+        <div class="bento-grid">
+          <!-- Bento 1 (7 列)：44px 圆钮 + 76px 三圆弧交互沙盒 -->
+          <article class="bento-card bento-7">
+            <div class="bento-card__copy">
+              <span class="bento-kicker">RADIAL ACTION · 44px 圆钮与 76px 三圆弧</span>
+              <h3>一颗左下角圆钮，统管编译、烧录与运行</h3>
+              <p>告别满屏零散工具条。短按直接执行当前动作；长按 500 ms 或右键展开半径 <code>76px</code> 的右上四分之一圆弧，三颗独立圆钮各司固定语义色，选中只切换模式而不误触执行，执行中再次点击即可随时中断。</p>
+            </div>
+
+            <div class="bento-stage">
+              <div class="arc-sandbox" aria-label="三圆弧交互体验沙盒">
+                <button class="nm-action is-open" id="sb-main-btn" type="button" data-action="run" aria-label="沙盒当前主动作">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" id="sb-main-svg">
+                    <path d="M8.15 4.7 19.1 11.45Q20 12 19.1 12.55L8.15 19.3Q7 20 7 18.65V5.35Q7 4 8.15 4.7Z"/>
+                  </svg>
+                </button>
+                <div class="nm-fan" role="radiogroup" aria-label="点击圆弧按钮切换动作语义">
+                  <button class="nm-fan-circle" type="button" role="radio" data-slot="0" data-sb-action="build" data-action="build" aria-checked="false" title="切换为编译">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M11 2.58a2 2 0 0 1 2 0l7 4.04a2 2 0 0 1 1 1.73v7.3a2 2 0 0 1-1 1.73l-7 4.04a2 2 0 0 1-2 0l-7-4.04A2 2 0 0 1 3 15.65v-7.3a2 2 0 0 1 1-1.73z"/>
+                      <path d="m3.4 7.1 8.6 5 8.6-5M12 12v9.7"/>
+                    </svg>
+                  </button>
+                  <button class="nm-fan-circle" type="button" role="radio" data-slot="1" data-sb-action="flash" data-action="flash" aria-checked="false" title="切换为烧录">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 3v12m-4-4 4 4 4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+                    </svg>
+                  </button>
+                  <button class="nm-fan-circle" type="button" role="radio" data-slot="2" data-sb-action="run" data-action="run" aria-checked="true" title="切换为编译并烧录">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M8.15 4.7 19.1 11.45Q20 12 19.1 12.55L8.15 19.3Q7 20 7 18.65V5.35Q7 4 8.15 4.7Z"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="arc-readout">
+                <span class="arc-readout__badge" id="sb-badge">当前模式：编译并烧录 (Run · #6CCFA0)</span>
+                <p id="sb-desc" style="color: var(--fg-secondary); font-size: 13.5px;">点击左侧圆弧上的任一圆钮体验：<strong>立方体</strong>仅增量编译，<strong>下载箭头</strong>仅刷入现有固件，<strong>圆角三角</strong>一键编译并烧录复位。</p>
+              </div>
+            </div>
+          </article>
+
+          <!-- Bento 2 (5 列)：芯片墨 / 丝印白双主题 + 居中工程搜索 -->
+          <article class="bento-card bento-5">
+            <div class="bento-card__copy">
+              <span class="bento-kicker">DUAL THEME &amp; ⌘P · 芯片墨与丝印白</span>
+              <h3>深浅双主题同源校色，工程名恒定居中</h3>
+              <p>实验室暗光下用 <code>#14171C</code> 芯片墨护眼，课堂投影下切至 <code>#FFFFFF</code> 纯白丝印白。顶部搜索栏始终锚定工程名，切换任意源文件绝不跳动。</p>
+            </div>
+
+            <div class="bento-stage" style="padding: 14px;">
+              <div class="dual-theme-preview" aria-label="芯片墨与丝印白双主题代码对比">
+                <div class="dt-half dt-half--dark">
+                  <div class="dt-head"><span>芯片墨</span><span>#14171C</span></div>
+                  <div><span style="color: #84B7DB;">void</span> <span style="color: #99DBC9;">LED_Tick</span>(<span style="color: #84B7DB;">void</span>) {</div>
+                  <div>&nbsp;&nbsp;GPIOC-&gt;ODR ^= <span style="color: #D4A47C;">1U</span> &lt;&lt; <span style="color: #D4A47C;">13</span>;</div>
+                  <div>}</div>
+                </div>
+                <div class="dt-half dt-half--light">
+                  <div class="dt-head"><span>丝印白</span><span>#FFFFFF</span></div>
+                  <div><span style="color: #244BB0;">void</span> <span style="color: #1F7A63;">LED_Tick</span>(<span style="color: #244BB0;">void</span>) {</div>
+                  <div>&nbsp;&nbsp;GPIOC-&gt;ODR ^= <span style="color: #946419;">1U</span> &lt;&lt; <span style="color: #946419;">13</span>;</div>
+                  <div>}</div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Bento 3 (5 列)：304px 紧凑设备弹层 + 保留区三道防线 -->
+          <article class="bento-card bento-5">
+            <div class="bento-card__copy">
+              <span class="bento-kicker">FLASH GUARD · 保留区三道防误擦</span>
+              <h3>烧录前锁死校准扇区，告别误擦标定参数</h3>
+              <p>支持在链接脚本扣减 Flash 长度、按芯片 96 位 UID 自动备份恢复指定扇区、对串口 ISP 全片擦除执行二次拦截确认，守住板载零点与密钥数据。</p>
+            </div>
+
+            <div class="bento-stage">
+              <div class="guard-widget">
+                <div class="guard-row">
+                  <span style="color: var(--fg-secondary);">Flash 布局 (64 KB)</span>
+                  <code style="font-size: 11.5px; color: var(--st-warn);">0x0800F000 尾部 4 KB 锁定</code>
+                </div>
+                <div class="nm-meter__track" style="width: 100%; height: 10px;">
+                  <span class="nm-meter__fill" style="width: 34%;"></span>
+                  <span class="nm-meter__res" style="width: 22%;"></span>
+                </div>
+                <div class="guard-row" style="font-size: 12px; color: var(--fg-muted);">
+                  <span>固件区按扇区精确擦写</span>
+                  <span style="color: var(--st-ok);">✓ UID 快照自动校验</span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Bento 4 (7 列)：单根 ST-LINK 不停机观测 + OLED 显存镜像 + Keil 同步 -->
+          <article class="bento-card bento-7">
+            <div class="bento-card__copy">
+              <span class="bento-kicker">LIVE WATCH &amp; KEIL SYNC · 单线不停机观测</span>
+              <h3>一根 ST-LINK 同时看变量、RTT 与 128×64 OLED 显存镜像</h3>
+              <p>无需额外飞线接 USB 转串口，也不必打断点停下电机或称重主循环：通过 SWD 以 200 ms 周期非侵入采样全局变量，并直接把 MCU RAM 中的 SSD1306 显存还原到桌面屏幕；已有 Keil <code>.uvprojx</code> 亦可双向导入或同步生成。</p>
+            </div>
+
+            <div class="bento-stage">
+              <div class="oled-bento">
+                <div class="oled-vars">
+                  <div class="oled-vars__row">
+                    <span style="color: var(--fg-muted);">g_scale.raw_adc</span>
+                    <span class="tabular" style="color: var(--fg-primary);">842,190</span>
+                  </div>
+                  <div class="oled-vars__row">
+                    <span style="color: var(--fg-muted);">g_scale.weight_g</span>
+                    <span class="tabular" style="color: var(--st-ok);">124.6f</span>
+                  </div>
+                  <div class="oled-vars__row" style="border-bottom: 0; padding-bottom: 0;">
+                    <span style="color: var(--fg-muted);">SWD 采样周期</span>
+                    <span class="tabular" style="color: var(--nd-accent);">200 ms · 不停机</span>
+                  </div>
+                </div>
+
+                <div class="oled-screen-box" aria-label="128 乘 64 OLED 显存实时镜像示例">
+                  <div style="display: flex; justify-content: space-between; font-size: 10px; opacity: 0.72;">
+                    <span>SSD1306 FB</span>
+                    <span>128×64</span>
+                  </div>
+                  <div class="oled-screen-box__val tabular">124.6 g</div>
+                  <div style="font-size: 10.5px; color: #7CC4FA;">TARE: OK · ZERO LOCKED</div>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. Built in Rust 2.0 架构与多芯片矩阵 ==================== -->
+    <section class="ide-section ide-section--band ide-section--grid-bg" id="architecture" aria-labelledby="arch-title">
+      <div class="wrap">
+        <div class="sec-header">
+          <div class="sec-tag"><span class="sec-tag__dot" aria-hidden="true"></span><span>BUILT IN RUST · 2.0 单守护侧车架构</span></div>
+          <h2 id="arch-title">桌面窗口、命令行与外部 AI Agent，共用同一颗 Rust 硬件内核</h2>
+          <p class="sec-lead">Nodu 2.0 将工具链发现、探针独占锁与安全策略全部下沉至本地 Rust 守护进程 <code>nodu-coordinator</code>。无论你在界面点圆钮、在终端跑脚本还是让外部 Agent 调工具，都不会争抢同一根 ST-LINK。</p>
+        </div>
+
+        <div class="arch-layout">
+          <div class="crate-list">
+            <div class="crate-row">
+              <div class="crate-row__top">
+                <span class="crate-row__name">nodu-coordinator</span>
+                <span class="crate-row__tag">本地 IPC 单守护协调进程</span>
+              </div>
+              <p>基于 Unix Socket / Windows Named Pipe（<code>0600</code> 权限与随机握手令牌）统一编排桌面 UI、CLI 与 MCP 会话。</p>
+            </div>
+            <div class="crate-row">
+              <div class="crate-row__top">
+                <span class="crate-row__name">nodu-target</span>
+                <span class="crate-row__tag">单一硬件事实契约</span>
+              </div>
+              <p>解析 <code>nodu.json</code> 与 Keil 工程，驱动 CMake/Ninja 增量构建、Flash/RAM 体积审计与离线工具链自检。</p>
+            </div>
+            <div class="crate-row">
+              <div class="crate-row__top">
+                <span class="crate-row__name">nodu-probe</span>
+                <span class="crate-row__tag">探针独占锁与硬件会话</span>
+              </div>
+              <p>托管 OpenOCD、SWD RTT、200 ms 非侵入内存采样与串口监视器：烧录瞬间自动让出探针，复位后平滑重连。</p>
+            </div>
+            <div class="crate-row">
+              <div class="crate-row__top">
+                <span class="crate-row__name">nodu-ai-bus</span>
+                <span class="crate-row__tag">MCP 网关与硬件安全策略</span>
+              </div>
+              <p>内置 <code>HardwareSafetyPolicy</code> 与设备输出脱敏，把串口与 RTT 原始文本显式标记为不可信数据边界。</p>
+            </div>
+          </div>
+
+          <div class="arch-diagram-card" id="arch-diagram-card">
+            <div class="arch-diagram-card__bar">
+              <span style="font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted);">IPC Session Multiplexer · Probe Mutex</span>
+              <button class="stage-ctrl-btn" id="arch-toggle" type="button" aria-pressed="false" style="min-height: 28px; padding: 0 10px; font-size: 12px;">暂停脉冲</button>
+            </div>
+
+            <svg viewBox="0 0 680 320" width="100%" role="img" aria-label="Nodu 2.0 Rust 侧车架构流向图：左侧极简与专业桌面、nodu CLI、AI Agent MCP 汇聚至中央 nodu-coordinator，再分发至右侧 nodu-target、nodu-probe、nodu-ai-bus">
+              <!-- 静态底层轨道 -->
+              <g stroke="#2B313E" stroke-width="1.6" fill="none">
+                <path d="M188 64 C224 64, 224 160, 256 160"/>
+                <path d="M188 160 L256 160"/>
+                <path d="M188 256 C224 256, 224 160, 256 160"/>
+                <path d="M434 160 C466 160, 466 64, 496 64"/>
+                <path d="M434 160 L496 160"/>
+                <path d="M434 160 C466 160, 466 256, 496 256"/>
+              </g>
+
+              <!-- 动态光束脉冲 -->
+              <path class="arch-pulse arch-pulse--in-1" d="M188 64 C224 64, 224 160, 256 160"/>
+              <path class="arch-pulse arch-pulse--in-2" d="M188 160 L256 160"/>
+              <path class="arch-pulse arch-pulse--in-3" d="M188 256 C224 256, 224 160, 256 160"/>
+              <path class="arch-pulse arch-pulse--out-1" d="M434 160 C466 160, 466 64, 496 64"/>
+              <path class="arch-pulse arch-pulse--out-2" d="M434 160 L496 160"/>
+              <path class="arch-pulse arch-pulse--out-3" d="M434 160 C466 160, 466 256, 496 256"/>
+
+              <!-- 左侧三入口 -->
+              <g font-family="'Scope Plex', -apple-system, sans-serif">
+                <rect x="16" y="38" width="172" height="52" rx="8" fill="#181C23" stroke="#343B4A"/>
+                <text x="102" y="61" fill="#F2F4F8" font-size="13" font-weight="600" text-anchor="middle">极简 / 专业桌面工作台</text>
+                <text x="102" y="78" fill="#8E97A6" font-size="11" text-anchor="middle">Electron · 1:1 原生视图</text>
+
+                <rect x="16" y="134" width="172" height="52" rx="8" fill="#181C23" stroke="#343B4A"/>
+                <text x="102" y="157" fill="#F2F4F8" font-size="13" font-weight="600" text-anchor="middle">nodu 命令行 CLI</text>
+                <text x="102" y="174" fill="#8E97A6" font-size="11" text-anchor="middle">build · flash · monitor · CI</text>
+
+                <rect x="16" y="230" width="172" height="52" rx="8" fill="#181C23" stroke="#343B4A"/>
+                <text x="102" y="253" fill="#F2F4F8" font-size="13" font-weight="600" text-anchor="middle">外部 AI Agent (MCP)</text>
+                <text x="102" y="270" fill="#8E97A6" font-size="11" text-anchor="middle">Claude Code · Cursor · Codex</text>
+              </g>
+
+              <!-- 中央协调守护节点（深色芯片墨 + #FFC23D 点亮黄信号点） -->
+              <g font-family="'Scope Plex Mono', monospace">
+                <rect x="256" y="106" width="178" height="108" rx="11" fill="#14171C" stroke="#2F5BFF" stroke-width="1.8"/>
+                <circle cx="276" cy="128" r="4.5" fill="#FFC23D"/>
+                <text x="288" y="132" fill="#8FA8FF" font-size="10.5">RUST DAEMON</text>
+                <text x="345" y="162" fill="#FFFFFF" font-size="14" font-weight="600" text-anchor="middle">nodu-coordinator</text>
+                <text x="345" y="183" fill="#B9C0CB" font-family="'Scope Plex', sans-serif" font-size="11.5" text-anchor="middle">探针独占锁 · 会话多路复用</text>
+                <text x="345" y="200" fill="#8E97A6" font-size="10.5" text-anchor="middle">0600 Auth Pipe</text>
+              </g>
+
+              <!-- 右侧三大硬件执行引擎 -->
+              <g font-family="'Scope Plex Mono', monospace">
+                <rect x="496" y="38" width="168" height="52" rx="8" fill="#181C23" stroke="#343B4A"/>
+                <text x="580" y="61" fill="#F2F4F8" font-size="13" font-weight="600" text-anchor="middle">nodu-target</text>
+                <text x="580" y="78" fill="#8E97A6" font-family="'Scope Plex', sans-serif" font-size="11" text-anchor="middle">CMake · GCC · 体积审计</text>
+
+                <rect x="496" y="134" width="168" height="52" rx="8" fill="#181C23" stroke="#343B4A"/>
+                <text x="580" y="157" fill="#F2F4F8" font-size="13" font-weight="600" text-anchor="middle">nodu-probe</text>
+                <text x="580" y="174" fill="#8E97A6" font-family="'Scope Plex', sans-serif" font-size="11" text-anchor="middle">ST-LINK · RTT · 保留区保护</text>
+
+                <rect x="496" y="230" width="168" height="52" rx="8" fill="#181C23" stroke="#343B4A"/>
+                <text x="580" y="253" fill="#F2F4F8" font-size="13" font-weight="600" text-anchor="middle">nodu-ai-bus</text>
+                <text x="580" y="270" fill="#8E97A6" font-family="'Scope Plex', sans-serif" font-size="11" text-anchor="middle">13 项只读工具 · 擦写门禁</text>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <!-- 三大芯片家族诚实支持矩阵 -->
+        <div class="chip-matrix" aria-label="内置离线工具链支持的芯片家族">
+          <article class="chip-tile">
+            <div class="chip-tile__head">
+              <div class="chip-tile__brand">
+                <span class="chip-tile__logo"><img src="./assets/icons/stmicroelectronics.svg" width="22" height="22" alt="ST"></span>
+                <h3>STM32 / GD32</h3>
+              </div>
+              <span class="chip-tile__ok">主力全功能</span>
+            </div>
+            <p>内置 STM32CubeF1 / CubeF4 离线固件包，支持 Keil <code>.uvprojx</code> 导入与同步生成、ST-LINK 与串口 ISP 烧录、SWD RTT 及保留区防误擦。</p>
+            <div class="chip-tile__meta">STM32F103 · STM32F407 · GD32F10x / F30x</div>
+          </article>
+
+          <article class="chip-tile">
+            <div class="chip-tile__head">
+              <div class="chip-tile__brand">
+                <span class="chip-tile__logo"><img src="./assets/icons/espressif.svg" width="22" height="22" alt="Espressif"></span>
+                <h3>ESP32-S3 / C3</h3>
+              </div>
+              <span class="chip-tile__ok">Arduino Core 就绪</span>
+            </div>
+            <p>随包内置 ESP32 Arduino Core 3.3.8 与 11 个教学常用外设库（OLED、温湿度、舵机、WS2812、编码器等），免翻墙离线编译与串口烧录。</p>
+            <div class="chip-tile__meta">Xtensa ESP32-S3 · RISC-V ESP32-C3</div>
+          </article>
+
+          <article class="chip-tile">
+            <div class="chip-tile__head">
+              <div class="chip-tile__brand">
+                <span class="chip-tile__logo"><img src="./assets/icons/kendryte.svg" width="22" height="22" alt="Kendryte"></span>
+                <h3>Kendryte K210</h3>
+              </div>
+              <span class="chip-tile__ok">RISC-V 64 支持</span>
+            </div>
+            <p>延续 K210 Studio 工程基因，支持双核 64 位 RISC-V 视觉与传感器实验工程创建、交叉编译、ISP 串口下载与实时串口终端调试。</p>
+            <div class="chip-tile__meta">KD233 · Maix Bit / Dock (K210)</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 5. 专业模式 AI 教学 & nodu CLI / MCP 双核 ==================== -->
+    <section class="ide-section" id="pro-cli" aria-labelledby="pro-title">
+      <div class="wrap">
+        <div class="sec-header">
+          <div class="sec-tag"><span class="sec-tag__dot" aria-hidden="true"></span><span>PRO MODE &amp; MCP · 教学不代写，Agent 有边界</span></div>
+          <h2 id="pro-title">切入专业模式获取行下参考教学，或把硬件上下文安全交给 CLI 与 MCP</h2>
+          <p class="sec-lead">极简模式默认保持零 AI 干扰；当你需要引导或自动化时，可一键切到专业模式使用「固定位置参考代码」教学，或用 <code>nodu mcp</code> 接入你顺手的外部编码 Agent。</p>
+        </div>
+
+        <div class="pro-split">
+          <!-- 左栏：专业模式固定位置灰色参考代码教学 -->
+          <article class="pro-panel">
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+              <span class="bento-kicker">PRO MODE TUTOR · 固定位置灰色参考代码</span>
+              <h3>把参考实现安静地垫在行下，绝不覆盖你的源文件</h3>
+              <p style="font-size: 14.5px; color: var(--fg-secondary);">在专业模式开启 AI 教学引导后，提示只以只读灰色参考带固定在目标行下方，供你对照亲手敲完每一行寄存器或 HAL 调用；同时严格区分「语法检查通过」与「目标板真实验证」。</p>
+            </div>
+
+            <div class="tutor-mock" aria-label="专业模式固定位置灰色参考代码示意">
+              <div class="tutor-mock__code">
+                <div><span class="tok-c">// 步骤 2/3：配置 GPIOC_PIN_13 推挽输出并拉高初始电平</span></div>
+                <div>GPIO_InitStruct.Pin = GPIO_PIN_13;</div>
+                <div>GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;</div>
+              </div>
+              <div class="tutor-mock__ref">
+                <div class="tutor-mock__ref-top">
+                  <span>教学参考带（只读 · 不写入 main.c）</span>
+                  <span>对照手动输入</span>
+                </div>
+                <div>GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;</div>
+                <div>HAL_GPIO_Init(GPIOC, &amp;GPIO_InitStruct);</div>
+              </div>
+              <div class="tutor-mock__foot">
+                <span>✓ 源文件零自动改写</span>
+                <span style="color: var(--fg-muted);">教学通过 ≠ 真板验证</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- 右栏：nodu CLI 与 MCP 终端（可切换复制） -->
+          <article class="pro-panel">
+            <div style="display: flex; flex-direction: column; gap: 8px;">
+              <span class="bento-kicker">HEADLESS CLI &amp; MCP · 13 项只读工具直通</span>
+              <h3>一条命令跑通 CI 构建，一份配置接入 Claude Code / Cursor</h3>
+              <p style="font-size: 14.5px; color: var(--fg-secondary);"><code>nodu mcp</code> 原生暴露 13 项只读诊断、符号体积与串口/RTT 快照工具；涉及真实芯片擦写或复位时由安全策略统一门控，并将硬件回传标记为 <code>untrusted: true</code> 防提示注入。</p>
+            </div>
+
+            <div class="term-box">
+              <div class="term-box__bar">
+                <div class="term-tabs" role="tablist" aria-label="nodu CLI 与 MCP 命令示例">
+                  <button class="term-tab" type="button" role="tab" data-term-tab="build" aria-selected="true">nodu build</button>
+                  <button class="term-tab" type="button" role="tab" data-term-tab="rtt" aria-selected="false">nodu monitor</button>
+                  <button class="term-tab" type="button" role="tab" data-term-tab="mcp" aria-selected="false">.mcp.json</button>
+                </div>
+                <button class="term-copy" id="term-copy-btn" type="button">复制代码</button>
+              </div>
+
+              <pre class="term-pre" id="term-pane-build"><code>$ nodu doctor &amp;&amp; nodu build --profile size-debug --size
+[ok] arm-none-eabi-gcc 14.2.1 · cmake 4.4.3 · ninja 1.13.2
+[ok] openocd 0.12.0 · clangd 23.1.0 · cubef1 1.8.7 / f4 1.28.3
+[build] firmware.elf (1.18 s)
+  Flash :  6,548 B / 65,536 B (10.0%)  [tail 4 KB reserved]
+  RAM   :  1,224 B / 20,480 B ( 6.0%)</code></pre>
+
+              <pre class="term-pre" id="term-pane-rtt" hidden><code>$ nodu flash --verify &amp;&amp; nodu monitor --rtt
+[probe] acquired exclusive lock via nodu-coordinator
+[flash] 6,548 B written &amp; verified in 0.64 s (0x0800F000 preserved)
+[rtt]   connected _SEGGER_RTT @ 0x20000028 (SWD 4000 kHz)
+00:00.500  PC13 = 0 (LED ON)   weight = 124.6 g
+00:01.000  PC13 = 1 (LED OFF)  weight = 124.6 g</code></pre>
+
+              <pre class="term-pre" id="term-pane-mcp" hidden><code>{
+  "mcpServers": {
+    "nodu": {
+      "command": "nodu",
+      "args": ["mcp"]
+    }
+  }
+}</code></pre>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 6. 离线完整包下载矩阵、随包工具链清单与开放 FAQ ==================== -->
+    <section class="ide-section ide-section--band" id="download" aria-labelledby="dl-title">
+      <div class="wrap">
+        <div class="sec-header sec-header--split">
+          <div style="max-width: 680px; display: flex; flex-direction: column; gap: 10px;">
+            <div class="sec-tag"><span class="sec-tag__dot" aria-hidden="true"></span><span>OFFLINE INSTALLER · 零联网依赖离线包</span></div>
+            <h2 id="dl-title">下载 Nodu · 见微 <span data-version-num>2.0.0</span></h2>
+            <p class="sec-lead">安装包已完整打包交叉编译器、构建器、烧录器、语言服务器与芯片固件库。教室机房或无外网环境安装后即可离线完成创建、编译与烧录。</p>
+          </div>
+          <a class="inline-link" data-link="licenses" href="https://github.com/libai1024/nodu/blob/main/desktop/THIRD-PARTY-NOTICES.md" target="_blank" rel="noopener noreferrer">查看随包开源许可证清单 (THIRD-PARTY-NOTICES) →</a>
+        </div>
+
+        <div class="dl-grid">
+          <!-- macOS Apple Silicon -->
+          <article class="dl-box" id="dl-card-macos">
+            <div>
+              <div class="dl-box__top">
+                <div class="dl-box__os">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.78-.96 2.84 1.04.08 2.08-.52 2.72-1.3Z"/>
+                  </svg>
+                  <h3>macOS 离线完整版</h3>
+                </div>
+                <span class="dl-box__arch" id="dl-badge-macos">Apple Silicon · arm64</span>
+              </div>
+              <p>适用于 M1 / M2 / M3 / M4 系列 Mac，提供站内高速直连 <code>.dmg</code> 磁盘映像，内含 <code>Nodu.app</code>、<code>nodu</code> CLI 与 <code>Ed25519</code> 签名 KB 级增量自动更新引擎。</p>
+            </div>
+
+            <div class="dl-box__actions">
+              <a class="btn btn--primary" data-download="macos" href="/dl/nodu/installers/Nodu-2.0.0-stm32-mac-arm64.dmg">直接下载 macOS 离线包 (.dmg)</a>
+              <a class="inline-link" data-download-sha256="macos" href="/dl/nodu/installers/Nodu-2.0.0-stm32-mac-arm64.sha256" target="_blank" rel="noopener noreferrer" style="font-family: var(--font-mono); font-size: 12px;">.dmg · SHA-256</a>
+            </div>
+          </article>
+
+          <!-- Windows x64 -->
+          <article class="dl-box" id="dl-card-windows">
+            <div>
+              <div class="dl-box__top">
+                <div class="dl-box__os">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M3 5.3 10.4 4.3v7.1H3V5.3Zm8.3-1.1L21 2.8v8.6h-9.7V4.2ZM3 12.4h7.4v7.2L3 18.6v-6.2Zm8.3 0H21v8.8l-9.7-1.4v-7.4Z"/>
+                  </svg>
+                  <h3>Windows 离线完整版</h3>
+                </div>
+                <span class="dl-box__arch" id="dl-badge-windows">Windows 10 / 11 · x64</span>
+              </div>
+              <p>适用于 64 位 Windows 10 / 11，内置全套离线编译与烧录工具链及驱动指引，支持与本机已有 Keil MDK <code>.uvprojx</code> 工程并存协同。</p>
+            </div>
+
+            <div class="dl-box__actions">
+              <a class="btn btn--ghost" id="dl-btn-windows" data-download="windows" href="https://github.com/libai1024/nodu/releases" target="_blank" rel="noopener noreferrer">前往 Releases 下载 Windows 版</a>
+              <span style="font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted);">Setup .exe / .zip</span>
+            </div>
+          </article>
+        </div>
+
+        <!-- 随包离线工具链精确版本条 -->
+        <div class="toolkit-bar" aria-label="随安装包内置的离线工具链版本">
+          <span>随包内置无需另装：</span>
+          <span class="toolkit-chip">ARM GCC 14.2.1</span>
+          <span class="toolkit-chip">CMake 4.4.3</span>
+          <span class="toolkit-chip">Ninja 1.13.2</span>
+          <span class="toolkit-chip">OpenOCD 0.12.0</span>
+          <span class="toolkit-chip">clangd 23.1.0</span>
+          <span class="toolkit-chip">STM32CubeF1 1.8.7 / F4 1.28.3</span>
+          <span class="toolkit-chip">ESP32 Arduino 3.3.8 + 11 库</span>
+          <span class="toolkit-chip">Ed25519 KB 级增量热更新</span>
+        </div>
+
+        <!-- 开放式 2×2 FAQ（透明披露首次运行签名与硬件边界） -->
+        <div class="faq-grid">
+          <div class="faq-item">
+            <h3>安装后还需要自己配 PATH、装 Python 或翻墙拉库吗？</h3>
+            <p>完全不需要。交叉编译器、CMake、Ninja、OpenOCD、<code>clangd</code> 以及 STM32 / ESP32 常用固件包均已随包内置，首次打开点击「新建项目 → 编译烧录」即可离线跑通。</p>
+          </div>
+          <div class="faq-item">
+            <h3>首次打开遇到 macOS Gatekeeper 或 Windows SmartScreen 提示怎么办？</h3>
+            <p>当前开源社区构建版尚未附加商业代码签名证书。macOS 拖入应用程序后若提示无法验证，可在「系统设置 → 隐私与安全性」点击「仍要打开」；Windows 点击「更多信息 → 仍要运行」即可。</p>
+          </div>
+          <div class="faq-item">
+            <h3>实验室老项目用的是 Keil MDK，迁过来会破坏原工程吗？</h3>
+            <p>不会。Nodu 支持直接解析导入 Keil <code>.uvprojx</code> 的源文件、宏定义与头文件目录，也可在每次增删源文件时自动反向同步 <code>.uvprojx</code>，方便与习惯 Keil 的队友无缝协作。</p>
+          </div>
+          <div class="faq-item">
+            <h3>极简模式里为什么看不到 AI 聊天侧边栏？</h3>
+            <p>这是刻意的产品边界。极简模式专为无干扰写代码与课堂实验设计，不塞任何 AI 浮窗；需要 AI 固定位置参考教学时可在设置切至「专业模式」，需要 Agent 协同则通过 <code>nodu mcp</code> 安全接入。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 7. 页脚 ==================== -->
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-cta">
+        <div class="footer-cta__left">
+          <img src="./assets/brand/mark.svg" width="48" height="48" alt="">
+          <div>
+            <h2 style="font-size: clamp(22px, 1.4vw + 14px, 30px);">准备好点亮下一块开发板了吗？</h2>
+            <p style="font-size: 14.5px; color: var(--fg-secondary); margin-top: 4px;">免费、MIT 开源、内置完整离线工具链的嵌入式开发工作台。</p>
+          </div>
+        </div>
+        <div class="btn-group">
+          <a class="btn btn--primary" href="#download">立即下载 Nodu 2.0</a>
+          <a class="btn btn--ghost" data-link="repo" href="https://github.com/libai1024/nodu" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+        </div>
+      </div>
+
+      <div class="footer-dir">
+        <div class="footer-brand">
+          <img src="./assets/brand/logo-on-dark.svg" width="108" height="29" alt="nodu">
+          <p>Nodu · 见微 — 基于 Rust 2.0 单守护侧车架构构建的现代开源嵌入式 IDE。</p>
+        </div>
+
+        <div class="footer-col">
+          <h3>产品导览</h3>
+          <ul>
+            <li><a href="#stage-anchor">STM32 三步点亮演示</a></li>
+            <li><a href="#bento">极简工作台与三圆弧</a></li>
+            <li><a href="#architecture">Rust 2.0 侧车内核</a></li>
+            <li><a href="#download">macOS / Windows 下载</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h3>开发者文档</h3>
+          <ul>
+            <li><a data-link="docsHome" href="https://github.com/libai1024/nodu/blob/main/docs/README.md" target="_blank" rel="noopener noreferrer">文档总览</a></li>
+            <li><a data-link="docsCli" href="https://github.com/libai1024/nodu/blob/main/docs/cli.md" target="_blank" rel="noopener noreferrer">nodu CLI 与 MCP 手册</a></li>
+            <li><a data-link="docsNoduJson" href="https://github.com/libai1024/nodu/blob/main/docs/nodu-json.md" target="_blank" rel="noopener noreferrer">nodu.json 配置规范</a></li>
+            <li><a data-link="docsKeil" href="https://github.com/libai1024/nodu/blob/main/docs/keil-projects.md" target="_blank" rel="noopener noreferrer">Keil 工程导入与同步</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h3>开源与合规</h3>
+          <ul>
+            <li><a data-link="repo" href="https://github.com/libai1024/nodu" target="_blank" rel="noopener noreferrer">GitHub 源码 (MIT)</a></li>
+            <li><a data-link="releases" href="https://github.com/libai1024/nodu/releases" target="_blank" rel="noopener noreferrer">Release 发行说明</a></li>
+            <li><a data-link="issues" href="https://github.com/libai1024/nodu/issues" target="_blank" rel="noopener noreferrer">问题反馈 (Issues)</a></li>
+            <li><a data-link="licenses" href="https://github.com/libai1024/nodu/blob/main/desktop/THIRD-PARTY-NOTICES.md" target="_blank" rel="noopener noreferrer">第三方开源组件声明</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-legal">
+        <span>© 2026 Nodu · 见微开源项目 · 主程序采用 MIT 许可证发布，随包工具链遵循各自上游开源许可证。</span>
+        <div class="footer-legal__meta" id="legal-meta"></div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- 移动端底部常驻跳转条 -->
+  <div class="actionbar" id="mobile-actionbar">
+    <a class="btn btn--primary" href="#download">下载 Nodu 2.0 桌面版</a>
+  </div>
+
+  <script type="module" src="./scripts/main.js?v=20261208a"></script>
+</body>
+</html>

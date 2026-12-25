@@ -89,14 +89,17 @@ fn serve(routes: Vec<(&'static str, Route)>) -> Http {
                             .unwrap_or("/")
                             .to_string();
                         let Some((_, route)) = routes.iter().find(|(p, _)| *p == path) else {
-                            let _ = stream
-                                .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                            let _ = stream.write_all(
+                                b"HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+                            );
+                            let _ = stream.flush();
+                            let _ = stream.shutdown(std::net::Shutdown::Write);
                             return;
                         };
                         if route.chunked {
                             let _ = stream.write_all(
                                 format!(
-                                    "HTTP/1.1 {}\r\nTransfer-Encoding: chunked\r\n\r\n",
+                                    "HTTP/1.1 {}\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n",
                                     route.status
                                 )
                                 .as_bytes(),
@@ -122,16 +125,20 @@ fn serve(routes: Vec<(&'static str, Route)>) -> Http {
                                 return;
                             }
                             let _ = stream.write_all(b"0\r\n\r\n");
+                            let _ = stream.flush();
+                            let _ = stream.shutdown(std::net::Shutdown::Write);
                         } else {
                             let _ = stream.write_all(
                                 format!(
-                                    "HTTP/1.1 {}\r\nContent-Length: {}\r\n\r\n",
+                                    "HTTP/1.1 {}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
                                     route.status,
                                     route.body.len()
                                 )
                                 .as_bytes(),
                             );
                             let _ = stream.write_all(&route.body);
+                            let _ = stream.flush();
+                            let _ = stream.shutdown(std::net::Shutdown::Write);
                         }
                     });
                 }
@@ -588,10 +595,10 @@ fn zip_slip_entries_are_rejected() {
         assert!(!Path::new("/etc/nodu-evil").exists());
     }
     // Symlink entry: unix mode 0120xxx.
-    let out = install_zip(&dir, make_zip_mode("link.txt", b"target", 0o120777));
+    let out = install_zip(&dir, make_zip_mode("link.txt", b"target", 0o120_777));
     assert!(!out.status.success(), "symlink must fail");
     // FIFO / socket entries (mode 0010xxx / 0140xxx) rejected as non-regular.
-    let out = install_zip(&dir, make_zip_mode("fifo", b"", 0o010644));
+    let out = install_zip(&dir, make_zip_mode("fifo", b"", 0o010_644));
     assert!(!out.status.success(), "fifo must fail");
 }
 

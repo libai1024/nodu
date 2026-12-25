@@ -5,6 +5,7 @@
 //! Pure/host-side only: opening ports and driving serial belongs to the
 //! caller (the worker), exactly as in the Python module.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::io::{Read, Write};
 #[cfg(unix)]
@@ -35,14 +36,38 @@ fn fw(message: impl Into<String>) -> FlashError {
 }
 
 fn hex_digest(digest: &[u8]) -> String {
-    digest.iter().map(|b| format!("{b:02x}")).collect()
+    let mut out = String::with_capacity(digest.len() * 2);
+    for &b in digest {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
 }
 
-/// `private_directory(value, fresh=False)` — absolute path, no symlinks,
-/// fresh dirs must not pre-exist. On Unix every missing ancestor is created
-/// `0o700` and the final directory is forced to `0o700`; on Windows the
-/// directory ACLs are inherited — no POSIX mode equivalence is claimed.
-pub fn private_directory(value: &str, fresh: bool) -> Result<PathBuf> {
+/// How [`private_directory`] handles a target directory that already exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectoryMode {
+    ReuseExisting,
+    RequireFresh,
+}
+
+/// How [`private_file`] opens the destination file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileOpenMode {
+    CreateNew,
+    TruncateExisting,
+}
+
+/// `private_directory(value, mode)` — absolute path, no symlinks, fresh dirs
+/// must not pre-exist. On Unix every missing ancestor is created `0o700` and
+/// the final directory is forced to `0o700`; on Windows the directory ACLs are
+/// inherited — no POSIX mode equivalence is claimed.
+///
+/// # Errors
+///
+/// Returns an error if `value` is not an absolute path, is a symbolic link,
+/// already exists when `mode` is [`DirectoryMode::RequireFresh`], or directory
+/// creation or permission updates fail.
+pub fn private_directory(value: &str, mode: DirectoryMode) -> Result<PathBuf> {
     let path = Path::new(value);
     if !path.is_absolute() {
         return Err(fw(
@@ -52,7 +77,7 @@ pub fn private_directory(value: &str, fresh: bool) -> Result<PathBuf> {
     if path.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
         return Err(fw("Backup/cache directory must not be a symbolic link."));
     }
-    if fresh && path.exists() {
+    if mode == DirectoryMode::RequireFresh && path.exists() {
         return Err(fw("Backup directory already exists; use a new directory."));
     }
     let mut missing = Vec::new();
@@ -70,43 +95,49 @@ pub fn private_directory(value: &str, fresh: bool) -> Result<PathBuf> {
         let mut builder = builder;
         #[cfg(unix)]
         builder.mode(0o700);
-        builder
-            .create(directory)
-            .map_err(|e| FlashError::device(e.to_string()))?;
+        builder.create(directory).map_err(FlashError::from)?;
     }
     #[cfg(unix)]
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-        .map_err(|e| FlashError::device(e.to_string()))?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(FlashError::from)?;
     Ok(path.to_path_buf())
 }
 
-/// `private_file(path, mode)`: `O_WRONLY|O_CREAT`, `O_EXCL` for the default
-/// `'xb'` or `O_TRUNC` for `'wb'`; mode `0o600` on Unix, inherited ACLs on
-/// Windows (no POSIX mode equivalence is claimed there).
-pub fn private_file(path: &Path, exclusive: bool) -> Result<fs::File> {
+/// `private_file(path, mode)`: `O_WRONLY|O_CREAT`, `O_EXCL` for
+/// [`FileOpenMode::CreateNew`] (`'xb'`) or `O_TRUNC` for
+/// [`FileOpenMode::TruncateExisting`] (`'wb'`); mode `0o600` on Unix, inherited
+/// ACLs on Windows (no POSIX mode equivalence is claimed there).
+///
+/// # Errors
+///
+/// Returns an error if opening or creating `path` fails (including when `path`
+/// already exists under [`FileOpenMode::CreateNew`]).
+pub fn private_file(path: &Path, mode: FileOpenMode) -> Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.write(true);
     #[cfg(unix)]
     options.mode(0o600);
-    if exclusive {
-        options.create_new(true);
-    } else {
-        options.create(true).truncate(true);
+    match mode {
+        FileOpenMode::CreateNew => {
+            options.create_new(true);
+        }
+        FileOpenMode::TruncateExisting => {
+            options.create(true).truncate(true);
+        }
     }
-    options
-        .open(path)
-        .map_err(|e| FlashError::device(e.to_string()))
+    options.open(path).map_err(FlashError::from)
 }
 
 /// `file_sha256` — stream 1 MiB at a time.
+///
+/// # Errors
+///
+/// Returns an error if `path` cannot be opened or read.
 pub fn file_sha256(path: &Path) -> Result<String> {
-    let mut stream = fs::File::open(path).map_err(|e| FlashError::device(e.to_string()))?;
+    let mut stream = fs::File::open(path).map_err(FlashError::from)?;
     let mut digest = Sha256::new();
     let mut buf = vec![0u8; 1024 * 1024];
     loop {
-        let n = stream
-            .read(&mut buf)
-            .map_err(|e| FlashError::device(e.to_string()))?;
+        let n = stream.read(&mut buf).map_err(FlashError::from)?;
         if n == 0 {
             break;
         }
@@ -117,13 +148,17 @@ pub fn file_sha256(path: &Path) -> Result<String> {
 
 /// `write_json`: private_file('wb') + `json.dumps(value, indent=2) + '\n'`
 /// + fsync.
+///
+/// # Errors
+///
+/// Returns an error if creating, writing, or syncing `path` fails.
 pub fn write_json(path: &Path, value: &Value) -> Result<()> {
-    let mut stream = private_file(path, false)?;
+    let mut stream = private_file(path, FileOpenMode::TruncateExisting)?;
     let body = format!("{}\n", pyjson::dumps_indent2(value));
     stream
         .write_all(body.as_bytes())
         .and_then(|()| stream.sync_all())
-        .map_err(|e| FlashError::device(e.to_string()))
+        .map_err(FlashError::from)
 }
 
 /// `plan()` — the fixed firmware plan dict (key order preserved).
@@ -141,11 +176,16 @@ pub fn plan() -> Value {
 }
 
 /// `validate_image`: not a symlink, a file, exactly `SIZE` bytes, pinned SHA256.
+///
+/// # Errors
+///
+/// Returns an error if `path` is missing, is a symbolic link, does not match
+/// `SIZE` bytes, cannot be read, or fails SHA-256 verification against `SHA256`.
 pub fn validate_image(path: &Path) -> Result<PathBuf> {
     let meta = if path.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
         None
     } else {
-        path.metadata().ok().filter(|m| m.is_file())
+        path.metadata().ok().filter(fs::Metadata::is_file)
     };
     if meta.is_none_or(|m| m.len() != SIZE) {
         return Err(fw(
@@ -167,6 +207,12 @@ pub fn validate_image(path: &Path) -> Result<PathBuf> {
 /// a `curl` subprocess; tests supply memory readers). Streaming, mid-transfer
 /// size bound, digest accumulation and fsync are performed here, exactly like
 /// the Python loop.
+///
+/// # Errors
+///
+/// Returns an error if the cache directory or existing cache file is invalid,
+/// `check` cancels the operation, `source_file` or `download` fails size or
+/// SHA-256 verification, or file I/O fails.
 pub fn prepare(
     cache_dir: Option<&str>,
     source_file: Option<&str>,
@@ -174,7 +220,7 @@ pub fn prepare(
     mut log: impl FnMut(&str),
     mut download: impl FnMut() -> Result<Box<dyn Read>>,
 ) -> Result<PathBuf> {
-    let root = private_directory(cache_dir.unwrap_or(""), false)?;
+    let root = private_directory(cache_dir.unwrap_or(""), DirectoryMode::ReuseExisting)?;
     let destination = root.join(format!("{VERSION}.bin"));
     if destination.exists() {
         if validate_image(&destination).is_err() {
@@ -185,7 +231,7 @@ pub fn prepare(
         }
         #[cfg(unix)]
         fs::set_permissions(&destination, fs::Permissions::from_mode(0o600))
-            .map_err(|e| FlashError::device(e.to_string()))?;
+            .map_err(FlashError::from)?;
         log("Official firmware cache verified (SHA256).");
         return Ok(destination);
     }
@@ -193,7 +239,7 @@ pub fn prepare(
     // O_EXCL creation with a random-ish unique name at mode 0o600.
     let temporary = loop {
         let candidate = root.join(format!(".firmware-{:016x}.part", unique_suffix()));
-        match private_file(&candidate, true) {
+        match private_file(&candidate, FileOpenMode::CreateNew) {
             Ok(file) => break (candidate, file),
             Err(e) if e.kind() == crate::error::ErrorKind::Device => {
                 if candidate.exists() {
@@ -222,9 +268,7 @@ pub fn prepare(
         let mut buf = vec![0u8; 64 * 1024];
         loop {
             check()?;
-            let n = incoming
-                .read(&mut buf)
-                .map_err(|e| FlashError::device(e.to_string()))?;
+            let n = incoming.read(&mut buf).map_err(FlashError::from)?;
             if n == 0 {
                 break;
             }
@@ -232,14 +276,10 @@ pub fn prepare(
             if received > SIZE {
                 return Err(fw("Official firmware download exceeds the pinned size."));
             }
-            output
-                .write_all(&buf[..n])
-                .map_err(|e| FlashError::device(e.to_string()))?;
+            output.write_all(&buf[..n]).map_err(FlashError::from)?;
             digest.update(&buf[..n]);
         }
-        output
-            .sync_all()
-            .map_err(|e| FlashError::device(e.to_string()))?;
+        output.sync_all().map_err(FlashError::from)?;
         if received != SIZE || hex_digest(&digest.finalize()) != SHA256 {
             return Err(fw(
                 "Official firmware download failed size/SHA256 verification.",
@@ -252,7 +292,7 @@ pub fn prepare(
                 "Firmware cache path appeared during preparation; retry.",
             ));
         }
-        fs::rename(temporary, &destination).map_err(|e| FlashError::device(e.to_string()))?;
+        fs::rename(temporary, &destination).map_err(FlashError::from)?;
         log("Official firmware ready: 2116288 bytes, SHA256 verified.");
         Ok(destination)
     })(&temporary, &mut output);
@@ -265,6 +305,12 @@ pub fn prepare(
 }
 
 /// `boot_region(data)` → `(metadata dict, region bytes)`.
+///
+/// # Errors
+///
+/// Returns an error if `data` is shorter than a K210 boot header, declares an
+/// out-of-range firmware length or unsupported boot flag, or fails header
+/// SHA-256 verification.
 pub fn boot_region(data: &[u8]) -> Result<(Map<String, Value>, Vec<u8>)> {
     if data.len() < 37 {
         return Err(fw("Flash image is too short for a K210 boot header."));
@@ -309,6 +355,12 @@ pub fn boot_region(data: &[u8]) -> Result<(Map<String, Value>, Vec<u8>)> {
 /// Writes `original-boot-region.raw.bin`, `boot-restore.kfpkg` and
 /// `full-flash-restore.kfpkg`, then binds them with
 /// `validate_restore_packages`.
+///
+/// # Errors
+///
+/// Returns an error if `full_path` is not the verified 16 MiB raw flash image
+/// inside `directory`, `boot_data` differs from its boot region, writing or
+/// validating the `.kfpkg` archives fails, or `check` cancels.
 pub fn make_restore_packages(
     directory: &Path,
     full_path: &Path,
@@ -328,7 +380,7 @@ pub fn make_restore_packages(
             "Restore packages require the current complete raw flash image.",
         ));
     }
-    let image = fs::read(full_path).map_err(|e| FlashError::device(e.to_string()))?;
+    let image = fs::read(full_path).map_err(FlashError::from)?;
     let (metadata, original_boot) = boot_region(&image)?;
     if boot_data != original_boot {
         return Err(fw(
@@ -337,22 +389,21 @@ pub fn make_restore_packages(
     }
     let boot_path = directory.join("original-boot-region.raw.bin");
     {
-        let mut stream = private_file(&boot_path, true)?;
+        let mut stream = private_file(&boot_path, FileOpenMode::CreateNew)?;
         stream
             .write_all(boot_data)
             .and_then(|()| stream.sync_all())
-            .map_err(|e| FlashError::device(e.to_string()))?;
+            .map_err(FlashError::from)?;
     }
     for (target, source) in [
         ("boot-restore.kfpkg", boot_path.as_path()),
         ("full-flash-restore.kfpkg", full_path),
     ] {
         let path = directory.join(target);
-        let mut file = private_file(&path, true)?;
+        let mut file = private_file(&path, FileOpenMode::CreateNew)?;
         kfpkg::write_restore_package(&mut file, source)
-            .map_err(|e| FlashError::device(e.to_string()))?;
-        file.sync_all()
-            .map_err(|e| FlashError::device(e.to_string()))?;
+            .map_err(|e| FlashError::device(e.to_string()).with_source(e))?;
+        file.sync_all().map_err(FlashError::from)?;
     }
     let mut manifest = metadata;
     manifest.insert("flashBytes".to_string(), json!(FLASH_BYTES));
@@ -363,6 +414,11 @@ pub fn make_restore_packages(
 
 /// `validate_restore_packages(directory, manifest, check)` — bind both
 /// recoverable KFPKG payloads to the current raw files/manifest.
+///
+/// # Errors
+///
+/// Returns an error if `directory` is invalid, a raw recovery image disagrees
+/// with `manifest`, `.kfpkg` archive verification fails, or `check` cancels.
 pub fn validate_restore_packages(
     directory: &Path,
     manifest: &Value,
@@ -389,11 +445,13 @@ pub fn validate_restore_packages(
         ),
     ] {
         let size = manifest.get(size_key).and_then(Value::as_i64);
+        let size_u64 = size.and_then(|s| u64::try_from(s).ok());
         let digest = manifest.get(hash_key).and_then(Value::as_str);
         let source = directory.join(raw_name);
+        let flash_bytes_i64 = i64::try_from(FLASH_BYTES).expect("16 MiB flash bound fits i64");
         let size_ok = size.is_some_and(|s| {
-            (37..=FLASH_BYTES as i64).contains(&s)
-                && (size_key != "flashBytes" || s == FLASH_BYTES as i64)
+            (37..=flash_bytes_i64).contains(&s)
+                && (size_key != "flashBytes" || s == flash_bytes_i64)
         });
         let digest_ok = digest.is_some_and(|d| {
             d.len() == 64
@@ -402,7 +460,7 @@ pub fn validate_restore_packages(
         });
         let source_ok = !source.symlink_metadata().is_ok_and(|m| m.is_symlink())
             && source.is_file()
-            && fs::metadata(&source).map_or(0, |m| m.len()) == size.unwrap_or(-1) as u64
+            && Some(fs::metadata(&source).map_or(0, |m| m.len())) == size_u64
             && file_sha256(&source)? == digest.unwrap_or("");
         if !(size_ok && digest_ok && source_ok) {
             return Err(fw(
@@ -412,7 +470,7 @@ pub fn validate_restore_packages(
         kfpkg::validate_restore_package(
             &directory.join(package),
             raw_name,
-            size.unwrap_or(0) as u64,
+            size_u64.unwrap_or(0),
             digest.unwrap_or(""),
             &mut check,
         )?;
@@ -427,6 +485,12 @@ pub fn eligible_file() -> (bool, Option<String>) {
 
 /// `ensure_space(directory, user_bytes)` — 3×16 MiB recovery payloads plus
 /// user bytes plus 16 MiB headroom must fit in free space.
+///
+/// # Errors
+///
+/// Returns an error if `user_bytes` exceeds `MAX_USER_TOTAL`, querying free
+/// disk space on `directory` fails, or available space is below the required
+/// recovery threshold.
 pub fn ensure_space(directory: &Path, user_bytes: u64) -> Result<()> {
     if user_bytes > MAX_USER_TOTAL {
         return Err(fw(
@@ -434,7 +498,7 @@ pub fn ensure_space(directory: &Path, user_bytes: u64) -> Result<()> {
         ));
     }
     let required = FLASH_BYTES * 3 + user_bytes + 16 * 1024 * 1024;
-    if fs2::available_space(directory).map_err(|e| FlashError::device(e.to_string()))? < required {
+    if fs2::available_space(directory).map_err(FlashError::from)? < required {
         return Err(fw(
             "Insufficient local disk space for a complete verified backup; flashing is blocked.",
         ));
@@ -444,6 +508,12 @@ pub fn ensure_space(directory: &Path, user_bytes: u64) -> Result<()> {
 
 /// `validate_backup(directory, manifest, progress)` — revalidate every local
 /// recovery byte before permitting ISP entry. Returns `(full_path, metadata)`.
+///
+/// # Errors
+///
+/// Returns an error if `directory` is missing or a symbolic link, or if the
+/// raw flash image, boot region, standalone recovery files, or `.kfpkg` restore
+/// packages fail size, path, or SHA-256 verification against `manifest`.
 pub fn validate_backup(
     directory: &Path,
     manifest: &Value,
@@ -470,7 +540,7 @@ pub fn validate_backup(
             "Complete local flash recovery image is missing, changed, or unverified.",
         ));
     }
-    let image = fs::read(&full_path).map_err(|e| FlashError::device(e.to_string()))?;
+    let image = fs::read(&full_path).map_err(FlashError::from)?;
     let (metadata, _) = boot_region(&image)?;
     if metadata.get("bootSha256").and_then(Value::as_str)
         != manifest.get("bootSha256").and_then(Value::as_str)
@@ -568,7 +638,7 @@ pub fn py_repr_str(text: &str) -> String {
             '\r' => s.push_str("\\r"),
             '\t' => s.push_str("\\t"),
             c if (c as u32) < 0x20 || (c as u32) == 0x7f => {
-                s.push_str(&format!("\\x{:02x}", c as u32));
+                let _ = write!(s, "\\x{:02x}", c as u32);
             }
             c => s.push(c),
         }
@@ -579,6 +649,11 @@ pub fn py_repr_str(text: &str) -> String {
 
 /// `dump_script(size, remote_path=None, offset=0)` — the on-device bounded
 /// range reader; transfer offsets stay relative to this range.
+///
+/// # Errors
+///
+/// Returns an error if `remote_path` is empty or contains a NUL byte, or if
+/// `offset` and `size` exceed the flash or user-file size limit.
 pub fn dump_script(size: u64, remote_path: Option<&str>, offset: u64) -> Result<String> {
     let is_file = remote_path.is_some();
     if is_file && remote_path.is_none_or(|p| p.is_empty() || p.contains('\0')) {
@@ -655,6 +730,11 @@ pub struct BackupReceiver {
 }
 
 impl BackupReceiver {
+    /// Create a bounded backup receiver writing exclusively to `destination`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `destination` already exists or cannot be created.
     pub fn new(destination: &Path, size: u64) -> Result<Self> {
         Ok(Self {
             destination: destination.to_path_buf(),
@@ -662,7 +742,7 @@ impl BackupReceiver {
             received: 0,
             digest: Sha256::new(),
             remote_digest: None,
-            stream: Some(private_file(destination, true)?),
+            stream: Some(private_file(destination, FileOpenMode::CreateNew)?),
         })
     }
 
@@ -673,6 +753,12 @@ impl BackupReceiver {
     }
 
     /// `line()` — one stripped (no CR) bounded protocol line.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `line` exceeds the bounded frame length, is
+    /// malformed, arrives out of order or with mismatched offset/chunk size, or
+    /// writing chunk bytes to disk fails.
     pub fn line(&mut self, line: &[u8], progress: &mut dyn FnMut(u64, u64)) -> Result<()> {
         if line.len() > 4200 {
             return Err(fw("Backup line exceeds its bounded chunk size."));
@@ -709,7 +795,7 @@ impl BackupReceiver {
                     .iter()
                     .chain(parts[1].iter())
                     .all(|b| b"0123456789abcdef".contains(b))
-                || !parts[2].iter().all(|b| b.is_ascii_digit())
+                || !parts[2].iter().all(u8::is_ascii_digit)
             {
                 None
             } else {
@@ -728,7 +814,9 @@ impl BackupReceiver {
                 };
                 match fields() {
                     Ok((offset, value, count)) => {
-                        let expected = CHUNK_BYTES.min((self.size - self.received) as usize);
+                        let expected = usize::try_from(self.size - self.received)
+                            .unwrap_or(usize::MAX)
+                            .min(CHUNK_BYTES);
                         if count != expected || count == 0 {
                             None
                         } else {
@@ -739,7 +827,12 @@ impl BackupReceiver {
                 }
             };
             match parsed {
-                Some((offset, data)) => self.chunk(offset as i64, &data, progress)?,
+                Some((offset, data)) => {
+                    let signed_offset = i64::try_from(offset).map_err(|_| {
+                        fw("Malformed bounded fill chunk.").with_cause("ValueError")
+                    })?;
+                    self.chunk(signed_offset, &data, progress)?;
+                }
                 None => {
                     return Err(fw("Malformed bounded fill chunk.").with_cause("ValueError"));
                 }
@@ -775,16 +868,19 @@ impl BackupReceiver {
         if self.remote_digest.is_some() {
             return Err(fw("Backup data arrived after the final hash."));
         }
-        let expected = CHUNK_BYTES.min((self.size - self.received) as usize);
-        if offset != self.received as i64 || data.len() != expected || expected == 0 {
+        let expected = usize::try_from(self.size - self.received)
+            .unwrap_or(usize::MAX)
+            .min(CHUNK_BYTES);
+        if u64::try_from(offset).ok() != Some(self.received)
+            || data.len() != expected
+            || expected == 0
+        {
             return Err(fw(
                 "Backup offset/chunk size mismatch; flashing is blocked.",
             ));
         }
         if let Some(stream) = self.stream.as_mut() {
-            stream
-                .write_all(data)
-                .map_err(|e| FlashError::device(e.to_string()))?;
+            stream.write_all(data).map_err(FlashError::from)?;
         }
         self.digest.update(data);
         self.received += data.len() as u64;
@@ -793,13 +889,19 @@ impl BackupReceiver {
     }
 
     /// `finish()` — fsync, size/remote-hash check, local read-back check.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if flushing or syncing the output file fails, the
+    /// received byte count or digest disagrees with the device SHA-256, or
+    /// local read-back verification fails.
     pub fn finish(mut self, progress: &mut dyn FnMut(u64, u64)) -> Result<String> {
         let _ = progress;
         if let Some(mut stream) = self.stream.take() {
             stream
                 .flush()
                 .and_then(|()| stream.sync_all())
-                .map_err(|e| FlashError::device(e.to_string()))?;
+                .map_err(FlashError::from)?;
         }
         let digest = hex_digest(&self.digest.clone().finalize());
         if self.received != self.size || Some(&digest) != self.remote_digest.as_ref() {
@@ -869,6 +971,11 @@ pub fn py_int_base(data: &[u8], base: u32) -> Option<i64> {
 /// 115200 serial transport (the worker passes the real opener; tests pass
 /// `MemoryTransport`). The Python `KFlash.print_callback` printer and the
 /// deduplicating `progress` wrapper are folded in here.
+///
+/// # Errors
+///
+/// Returns an error if `path` fails pinned firmware image verification, opening
+/// `port` fails, `deadline` expires, or ISP flashing fails.
 pub fn flash_image(
     path: &Path,
     port: &str,
@@ -906,7 +1013,7 @@ pub fn flash_image(
         &mut progress,
         &mut log_adapter,
         &kill,
-        Some(deadline),
+        deadline,
     )
 }
 
@@ -917,7 +1024,10 @@ pub fn unique_suffix() -> u64 {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0);
+        .map_or(0, |d| {
+            d.as_secs()
+                .wrapping_mul(1_000_000_000)
+                .wrapping_add(u64::from(d.subsec_nanos()))
+        });
     nanos ^ (u64::from(std::process::id()) << 16) ^ COUNTER.fetch_add(1, Ordering::SeqCst)
 }

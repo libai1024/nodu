@@ -4,6 +4,7 @@
 //! Chinese diagnostics, the artifact store, ST-LINK and serial ISP downloads
 //! with first-write backups and read-back, and the serial monitor.
 
+pub mod ai;
 pub mod build;
 pub mod catalog;
 pub mod components;

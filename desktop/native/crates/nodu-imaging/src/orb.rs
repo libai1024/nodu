@@ -9,6 +9,8 @@
 //! requires equal kinds. Unlike the original, truncation/trailing bytes are
 //! rejected rather than partially accepted.
 
+use crate::ImagingError;
+
 const LIMIT: usize = 2 * 1024 * 1024;
 const RECORD: usize = 42;
 const DESCRIPTOR: usize = 32;
@@ -29,20 +31,34 @@ pub struct Orb {
     pub points: Vec<Keypoint>,
 }
 
-pub fn decode(data: &[u8]) -> Result<Orb, String> {
+/// Decodes an OpenMV `.orb` keypoint container.
+///
+/// # Errors
+///
+/// Returns [`ImagingError`] if `data` is smaller than 8 bytes, exceeds the 2 MiB limit,
+/// overflows the declared record size, or its byte length does not match `8 + count * 42`.
+pub fn decode(data: &[u8]) -> Result<Orb, ImagingError> {
     if data.len() < 8 || data.len() > LIMIT {
-        return Err(format!("orb size {} outside 8..={LIMIT}", data.len()));
+        return Err(ImagingError::OrbSizeOutOfBounds {
+            len: data.len(),
+            max: LIMIT,
+        });
     }
     let kind = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
     let count = u32::from_le_bytes([data[4], data[5], data[6], data[7]]) as usize;
     let expected = 8usize
-        .checked_add(count.checked_mul(RECORD).ok_or("orb count overflows")?)
-        .ok_or("orb size overflows")?;
+        .checked_add(
+            count
+                .checked_mul(RECORD)
+                .ok_or(ImagingError::OrbCountOverflow)?,
+        )
+        .ok_or(ImagingError::OrbSizeOverflow)?;
     if data.len() != expected {
-        return Err(format!(
-            "orb declares {count} points ({expected} bytes) but has {}",
-            data.len()
-        ));
+        return Err(ImagingError::OrbLengthMismatch {
+            count,
+            expected,
+            actual: data.len(),
+        });
     }
     let mut points = Vec::with_capacity(count);
     for record in data[8..].as_chunks::<RECORD>().0 {
@@ -61,18 +77,25 @@ pub fn decode(data: &[u8]) -> Result<Orb, String> {
     Ok(Orb { kind, points })
 }
 
-pub fn encode(orb: &Orb) -> Result<Vec<u8>, String> {
-    let count = u32::try_from(orb.points.len()).map_err(|_| "too many points")?;
+/// Encodes an [`Orb`] keypoint set into the binary `.orb` format.
+///
+/// # Errors
+///
+/// Returns [`ImagingError::OrbTooManyPoints`], [`ImagingError::OrbSizeOverflow`], or
+/// [`ImagingError::OrbOutputTooLarge`] if `orb.points` exceeds the format or 2 MiB size
+/// limits.
+pub fn encode(orb: &Orb) -> Result<Vec<u8>, ImagingError> {
+    let count = u32::try_from(orb.points.len()).map_err(|_| ImagingError::OrbTooManyPoints)?;
     let size = 8usize
         .checked_add(
             orb.points
                 .len()
                 .checked_mul(RECORD)
-                .ok_or("orb size overflows")?,
+                .ok_or(ImagingError::OrbSizeOverflow)?,
         )
-        .ok_or("orb size overflows")?;
+        .ok_or(ImagingError::OrbSizeOverflow)?;
     if size > LIMIT {
-        return Err(format!("orb output {size} exceeds {LIMIT}"));
+        return Err(ImagingError::OrbOutputTooLarge { size, max: LIMIT });
     }
     let mut out = Vec::with_capacity(size);
     out.extend_from_slice(&orb.kind.to_le_bytes());
@@ -88,28 +111,35 @@ pub fn encode(orb: &Orb) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Filters keypoints in `data` to `keep` and optionally appends keypoints from `merge`.
+///
 /// `keep` must be strictly increasing in-bounds indices into the decoded
 /// points; `merge` may be empty or another `.orb` file with the same kind.
-pub fn edit(data: &[u8], keep: &[u32], merge: &[u8]) -> Result<Vec<u8>, String> {
+///
+/// # Errors
+///
+/// Returns [`ImagingError`] if `data` or non-empty `merge` fails [`decode`], `keep` is
+/// longer than the decoded point list, not strictly increasing, or out of bounds, `merge`
+/// has a different `kind`, or the combined output fails [`encode`].
+pub fn edit(data: &[u8], keep: &[u32], merge: &[u8]) -> Result<Vec<u8>, ImagingError> {
     let mut orb = decode(data)?;
     if keep.len() > orb.points.len() {
-        return Err(format!(
-            "keep has {} indices for {} points",
-            keep.len(),
-            orb.points.len()
-        ));
+        return Err(ImagingError::OrbKeepTooMany {
+            keep_len: keep.len(),
+            point_count: orb.points.len(),
+        });
     }
     let kept = {
         let mut previous: Option<u32> = None;
         let mut kept = Vec::with_capacity(keep.len());
         for &index in keep {
             if previous.is_some_and(|p| index <= p) {
-                return Err("keep indices must be strictly increasing".into());
+                return Err(ImagingError::OrbKeepNotIncreasing);
             }
             let point = orb
                 .points
                 .get(index as usize)
-                .ok_or_else(|| format!("keep index {index} out of bounds"))?;
+                .ok_or(ImagingError::OrbKeepOutOfBounds { index })?;
             kept.push(point.clone());
             previous = Some(index);
         }
@@ -119,7 +149,10 @@ pub fn edit(data: &[u8], keep: &[u32], merge: &[u8]) -> Result<Vec<u8>, String> 
     if !merge.is_empty() {
         let other = decode(merge)?;
         if other.kind != orb.kind {
-            return Err(format!("orb kind mismatch: {} vs {}", orb.kind, other.kind));
+            return Err(ImagingError::OrbKindMismatch {
+                expected: orb.kind,
+                actual: other.kind,
+            });
         }
         orb.points.extend(other.points);
     }
@@ -192,7 +225,13 @@ mod tests {
         assert_eq!(decode(&merged).unwrap().points.len(), 4);
         let mut other = fixture();
         other[0] = 8; // different kind
-        assert!(edit(&data, &[0, 1], &other).is_err());
+        assert_eq!(
+            edit(&data, &[0, 1], &other).unwrap_err(),
+            ImagingError::OrbKindMismatch {
+                expected: 7,
+                actual: 8,
+            }
+        );
         assert!(edit(&data, &[0, 1], &[1, 2, 3]).is_err()); // undecodable merge
     }
 
@@ -221,9 +260,21 @@ mod tests {
         huge.extend_from_slice(&7u32.to_le_bytes());
         huge.extend_from_slice(&u32::MAX.to_le_bytes());
         assert!(decode(&huge).is_err());
-        assert!(edit(&data, &[1, 1], &[]).is_err());
-        assert!(edit(&data, &[1, 0], &[]).is_err());
-        assert!(edit(&data, &[2], &[]).is_err());
-        assert!(edit(&data, &[u32::MAX], &[]).is_err());
+        assert_eq!(
+            edit(&data, &[1, 1], &[]).unwrap_err(),
+            ImagingError::OrbKeepNotIncreasing
+        );
+        assert_eq!(
+            edit(&data, &[1, 0], &[]).unwrap_err(),
+            ImagingError::OrbKeepNotIncreasing
+        );
+        assert_eq!(
+            edit(&data, &[2], &[]).unwrap_err(),
+            ImagingError::OrbKeepOutOfBounds { index: 2 }
+        );
+        assert_eq!(
+            edit(&data, &[u32::MAX], &[]).unwrap_err(),
+            ImagingError::OrbKeepOutOfBounds { index: u32::MAX }
+        );
     }
 }

@@ -18,7 +18,11 @@ pub struct Failure {
 
 impl Failure {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self { code, message: message.into(), detail: None }
+        Self {
+            code,
+            message: message.into(),
+            detail: None,
+        }
     }
     #[must_use]
     pub fn with_detail(mut self, detail: Value) -> Self {
@@ -39,6 +43,13 @@ impl fmt::Display for Failure {
     }
 }
 
+impl std::error::Error for Failure {}
+
+const _: () = {
+    const fn assert_error<T: std::error::Error + Send + Sync + 'static>() {}
+    assert_error::<Failure>();
+};
+
 pub type Outcome<T> = Result<T, Failure>;
 
 /// Serialized writer for stdout; every line is one complete JSON value.
@@ -54,7 +65,9 @@ impl fmt::Debug for Output {
 
 impl Output {
     pub fn new(sink: Box<dyn Write + Send>) -> Self {
-        Self { sink: Mutex::new(sink) }
+        Self {
+            sink: Mutex::new(sink),
+        }
     }
     fn write(&self, value: &Value) {
         let mut line = value.to_string();
@@ -82,6 +95,11 @@ impl Output {
 }
 
 /// Typed argument helpers: missing or wrong-typed fields are request errors.
+///
+/// # Errors
+///
+/// Returns `badRequest` if `key` is missing from `args`, is not a string, is empty, exceeds 4096
+/// bytes, or contains a NUL character.
 pub fn arg_str<'a>(args: &'a Value, key: &str) -> Outcome<&'a str> {
     args.get(key)
         .and_then(Value::as_str)
@@ -90,7 +108,9 @@ pub fn arg_str<'a>(args: &'a Value, key: &str) -> Outcome<&'a str> {
 }
 
 pub fn arg_opt_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
-    args.get(key).and_then(Value::as_str).filter(|s| !s.is_empty() && !s.contains('\0'))
+    args.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && !s.contains('\0'))
 }
 
 pub fn arg_bool(args: &Value, key: &str) -> bool {

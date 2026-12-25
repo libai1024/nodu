@@ -512,4 +512,49 @@ fn regions_join_and_refuse_gaps() {
     assert!(map.can_read(0x4001_0800, 4));
     assert!(!map.in_ram(0x4001_0800, 4));
     assert!(!map.can_read(0x4001_3804, 4));
+
+    let empty = MemoryMap::default();
+    assert!(!empty.can_read(0, 0));
+    assert!(!empty.can_read(0, 1));
+
+    let cross = MemoryMap {
+        ram: vec![
+            Region::new(0x2000_0000, 0x1000),
+            Region::new(0x2000_0000, 0),
+        ],
+        flash: vec![
+            Region::new(0x0800_1000, 0x1000),
+            Region::new(0x0800_0000, 0x1000),
+        ],
+        readable: vec![
+            Region::new(0x2000_1000, 0x400),
+            Region::new(0x2000_1401, 0x100),
+        ],
+    };
+    assert!(
+        cross.can_read(0x2000_0ff0, 0x20),
+        "adjacent ram + readable join"
+    );
+    assert!(
+        !cross.in_ram(0x2000_0ff0, 0x20),
+        "in_ram stays restricted to ram"
+    );
+    assert!(
+        cross.can_read(0x0800_0ff0, 0x20),
+        "unsorted adjacent flash regions join"
+    );
+    assert!(
+        !cross.can_read(0x2000_13f8, 0x10),
+        "1-byte gap between readable regions rejected"
+    );
+    assert!(cross.can_read(0x2000_0000, 0));
+    assert!(
+        cross.can_read(0x2000_1400, 0),
+        "zero-len at region end allowed"
+    );
+    assert!(!cross.can_read(0x2000_1400, 1), "gap byte itself rejected");
+    assert!(
+        !cross.can_read(0xffff_fffc, 8),
+        "u64/32-bit boundary overflow rejected"
+    );
 }

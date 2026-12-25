@@ -5,13 +5,14 @@ use std::time::{Duration, Instant};
 
 use super::support::{FLASH, RAM, assert_whitelisted, attach, memory, sample_regions};
 use crate::error::code;
+use crate::memory::Region;
 use crate::mock::{Fault, MockOpenOcd};
 use crate::openocd::{Launch, check_config, classify_exit};
 use crate::tcl::{TclClient, Width, check_command, parse_rtt_channels, parse_values};
 
 #[test]
 fn whitelist_allows_only_observation_commands() {
-    let ram = memory().ram;
+    let mem = memory();
     for ok in [
         "read_memory 0x20000000 32 4",
         "read_memory 0x08000000 8 1",
@@ -26,7 +27,7 @@ fn whitelist_allows_only_observation_commands() {
         "rtt server stop 50123",
         "shutdown",
     ] {
-        assert!(check_command(ok, &ram).is_ok(), "{ok}");
+        assert!(check_command(ok, &mem).is_ok(), "{ok}");
     }
     for rejected in [
         "halt",
@@ -53,7 +54,7 @@ fn whitelist_allows_only_observation_commands() {
         "write_memory 0x20000000 32 {[halt]}",
         "read_memory 0x20000000 32 1\nhalt",
     ] {
-        let error = check_command(rejected, &ram).unwrap_err();
+        let error = check_command(rejected, &mem).unwrap_err();
         assert_eq!(error.code, code::COMMAND_REJECTED, "{rejected}");
     }
     for wrapping in [
@@ -63,13 +64,29 @@ fn whitelist_allows_only_observation_commands() {
         "read_memory 0x100000000 8 1",
     ] {
         assert_eq!(
-            check_command(wrapping, &ram).unwrap_err().code,
+            check_command(wrapping, &mem).unwrap_err().code,
             code::COMMAND_REJECTED,
             "{wrapping}"
         );
     }
-    assert!(check_command("read_memory 0xfffffffc 32 1", &ram).is_ok());
+    assert_eq!(
+        check_command("read_memory 0xfffffffc 32 1", &mem)
+            .unwrap_err()
+            .code,
+        code::NOT_IN_RAM
+    );
+    assert!(
+        check_command(
+            "read_memory 0xfffffffc 32 1",
+            &memory().with_readable(Region::new(0xffff_fffc, 4))
+        )
+        .is_ok()
+    );
     for outside in [
+        "read_memory 0x40013804 32 1",
+        "read_memory 0x40021000 32 1",
+        "read_memory 0x20004ffe 32 1",
+        "read_memory 0x0800fffe 32 1",
         "write_memory 0x08000000 32 {0x1}",
         "write_memory 0x40021018 32 {0x4}",
         "write_memory 0x20004ffe 32 {0x1}",
@@ -80,7 +97,7 @@ fn whitelist_allows_only_observation_commands() {
         "rtt setup 0xffffffffffffffff 16 \"SEGGER RTT\"",
     ] {
         assert_eq!(
-            check_command(outside, &ram).map_err(|e| e.code),
+            check_command(outside, &mem).map_err(|e| e.code),
             Err(code::NOT_IN_RAM),
             "{outside}"
         );
@@ -297,8 +314,9 @@ fn parses_replies() {
 #[test]
 fn client_reads_with_aligned_widths_and_rejects_before_sending() {
     let mock = MockOpenOcd::start(sample_regions()).unwrap();
-    let mut client =
-        TclClient::connect(mock.address(), memory().ram, Duration::from_secs(2)).unwrap();
+    let mut client = TclClient::connect(mock.address(), memory(), Duration::from_secs(2)).unwrap();
+    assert_eq!(client.memory(), &memory());
+    assert_eq!(client.ram(), memory().ram.as_slice());
     assert_eq!(
         client.read_bytes(RAM + 0x41, 7).unwrap(),
         [0x00, 0xef, 0xbe, 0x40, 0xe2, 0x01, 0x00]
@@ -318,13 +336,23 @@ fn client_reads_with_aligned_widths_and_rejects_before_sending() {
     );
     let error = client.command("halt").unwrap_err();
     assert_eq!(error.code, code::COMMAND_REJECTED);
+    let error = client.command("read_memory 0x40013804 32 1").unwrap_err();
+    assert_eq!(error.code, code::NOT_IN_RAM);
+    let error = client.read_memory(0x4001_3804, Width::W32, 1).unwrap_err();
+    assert_eq!(error.code, code::NOT_IN_RAM);
+    let error = client.read_bytes(0x4002_1000, 4).unwrap_err();
+    assert_eq!(error.code, code::NOT_IN_RAM);
     let error = client.write_bytes(FLASH, &[1, 2, 3, 4]).unwrap_err();
     assert_eq!(error.code, code::NOT_IN_RAM);
     assert!(
-        !mock
-            .commands()
-            .iter()
-            .any(|c| c.starts_with("halt") || c.starts_with("write_memory 0x08"))
+        !mock.commands().iter().any(|c| {
+            c.starts_with("halt")
+                || c.starts_with("write_memory 0x08")
+                || c.contains("0x40013804")
+                || c.contains("0x40021000")
+        }),
+        "rejected commands never leave TclClient: {:?}",
+        mock.commands()
     );
     client.write_bytes(RAM + 0x12, &[0xaa, 0xbb]).unwrap();
     assert_eq!(

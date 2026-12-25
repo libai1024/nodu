@@ -172,7 +172,7 @@ fn parse_die(
             dw::DW_AT_const_value => {
                 die.const_value = match value {
                     AttributeValue::Sdata(v) => Some(v),
-                    other => other.udata_value().map(|v| v as i64),
+                    other => other.udata_value().map(u64::cast_signed),
                 };
             }
             dw::DW_AT_encoding => {
@@ -341,7 +341,7 @@ impl Builder {
             .filter_map(|child| self.dies.get(child))
             .filter(|c| c.tag.0 == dw::DW_TAG_subrange_type)
             .map(|c| match (c.count, c.upper_bound) {
-                (Some(Bound::Value(n)), _) => Some(n.max(0) as u64),
+                (Some(Bound::Value(n)), _) => Some(u64::try_from(n).unwrap_or(0)),
                 (None, Some(Bound::Value(upper))) => {
                     let lower = c.lower_bound.unwrap_or(0);
                     if upper < lower {

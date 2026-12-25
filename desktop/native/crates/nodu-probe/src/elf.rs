@@ -2,6 +2,7 @@
 //! `firmware.elf`: sections, load image, symbol table and DWARF program model.
 
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::path::Path;
 
 use object::read::elf::{ElfFile32, FileHeader, ProgramHeader};
@@ -57,6 +58,7 @@ pub struct SymbolInfo {
 
 impl SymbolInfo {
     /// `{name, expression, address, size, type, file, section}` (contracts §3.2 `listSymbols`).
+    #[must_use]
     pub fn to_json(&self) -> Value {
         json!({
             "name": self.name,
@@ -90,12 +92,23 @@ fn word(value: u64, what: &str) -> Result<u32> {
 }
 
 impl Firmware {
+    /// Read and parse a 32-bit little-endian ARM ELF image from `path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::IO`] if `path` cannot be read, or [`code::BAD_ELF`] if parsing fails.
     pub fn load(path: &Path) -> Result<Self> {
         let bytes = std::fs::read(path)
             .map_err(|e| ProbeError::io(&format!("读取 {}", path.display()), &e))?;
         Self::parse(&bytes)
     }
 
+    /// Parse raw ELF bytes into a [`Firmware`] model.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::BAD_ELF`] if `bytes` is not a valid 32-bit little-endian ARM ELF or has
+    /// compressed/corrupt debug sections.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let elf = ElfFile32::<Endianness>::parse(bytes)
             .map_err(|e| bad_elf(format!("不是 32 位 ELF 固件：{e}")))?;
@@ -179,8 +192,10 @@ impl Firmware {
         };
         let sha256 = Sha256::digest(bytes)
             .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+            .fold(String::with_capacity(64), |mut acc, b| {
+                let _ = write!(acc, "{b:02x}");
+                acc
+            });
         Ok(Self {
             program,
             sections,
@@ -191,37 +206,45 @@ impl Firmware {
         })
     }
 
+    #[must_use]
     pub fn program(&self) -> &Program {
         &self.program
     }
 
+    #[must_use]
     pub fn types(&self) -> &TypeTable {
         &self.program.types
     }
 
     /// True when the image carries `.debug_info` (built with `-g`).
+    #[must_use]
     pub fn has_debug_info(&self) -> bool {
         self.debug_info
     }
 
     /// SHA-256 of the ELF file, lowercase hex.
+    #[must_use]
     pub fn sha256(&self) -> &str {
         &self.sha256
     }
 
+    #[must_use]
     pub fn sections(&self) -> &[Section] {
         &self.sections
     }
 
+    #[must_use]
     pub fn segments(&self) -> &[Segment] {
         &self.segments
     }
 
+    #[must_use]
     pub fn elf_symbols(&self) -> &[ElfSymbol] {
         &self.symbols
     }
 
     /// Address and size of a symbol-table entry, for example `_SEGGER_RTT`.
+    #[must_use]
     pub fn symbol(&self, name: &str) -> Option<(u32, u32)> {
         self.symbols
             .iter()
@@ -231,11 +254,13 @@ impl Firmware {
 
     /// The `SEGGER RTT` control block when the firmware defines `_SEGGER_RTT`;
     /// use it to narrow `rtt setup` instead of scanning all of RAM.
+    #[must_use]
     pub fn rtt_control_block(&self) -> Option<Region> {
         self.symbol("_SEGGER_RTT")
             .map(|(address, size)| Region::new(address, size.max(24)))
     }
 
+    #[must_use]
     pub fn section_at(&self, address: u32) -> Option<&Section> {
         self.sections.iter().find(|s| {
             address >= s.address && u64::from(address) < u64::from(s.address) + u64::from(s.size)
@@ -244,6 +269,7 @@ impl Firmware {
 
     /// Bytes the image places at a run-time address before `main` (`.data` initial
     /// values, `.rodata`, zero for `.bss`); `None` outside allocated sections.
+    #[must_use]
     pub fn initial_bytes(&self, address: u32, len: u32) -> Option<Vec<u8>> {
         let section = self.section_at(address)?;
         let start = (address - section.address) as usize;
@@ -258,6 +284,7 @@ impl Firmware {
     }
 
     /// Load segments that lie in `flash`: what a correct target holds there.
+    #[must_use]
     pub fn flash_image(&self, flash: &[Region]) -> Vec<(u32, &[u8])> {
         self.segments
             .iter()
@@ -267,6 +294,7 @@ impl Firmware {
     }
 
     /// Data symbols: DWARF variables first, then symbol-table objects without debug information.
+    #[must_use]
     pub fn symbols(&self) -> Vec<SymbolInfo> {
         let types = &self.program.types;
         let mut rows = Vec::new();
@@ -309,6 +337,7 @@ impl Firmware {
     }
 
     /// `symbols()` filtered by a case-insensitive substring of the name or expression.
+    #[must_use]
     pub fn search_symbols(&self, query: Option<&str>, limit: usize) -> Vec<SymbolInfo> {
         let needle = query
             .map(str::to_lowercase)

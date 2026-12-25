@@ -23,6 +23,7 @@ pub struct RttOptions {
 }
 
 impl RttOptions {
+    #[must_use]
     pub fn new(search: Region) -> Self {
         Self {
             search,
@@ -33,6 +34,12 @@ impl RttOptions {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DownAccess {
+    Active,
+    Inactive,
+}
+
 /// One RTT channel. Bytes pass through unchanged: decoding (UTF-8, GBK) is the caller's job,
 /// and a multi-byte character split across reads arrives intact once both reads are joined.
 #[derive(Debug)]
@@ -41,6 +48,7 @@ pub struct RttChannel {
     port: u16,
     channel: u32,
     channels: RttChannels,
+    down_access: DownAccess,
 }
 
 impl RttChannel {
@@ -48,6 +56,7 @@ impl RttChannel {
         port: u16,
         channel: u32,
         channels: RttChannels,
+        down_access: DownAccess,
         timeout: Duration,
     ) -> Result<Self> {
         let address = SocketAddr::from(([127, 0, 0, 1], port));
@@ -61,6 +70,7 @@ impl RttChannel {
                         port,
                         channel,
                         channels,
+                        down_access,
                     });
                 }
                 Err(e) if Instant::now() >= deadline => {
@@ -74,20 +84,33 @@ impl RttChannel {
         }
     }
 
+    #[must_use]
     pub fn port(&self) -> u16 {
         self.port
     }
 
+    #[must_use]
     pub fn channel(&self) -> u32 {
         self.channel
     }
 
     /// Channels listed by `rtt channels` when the stream was opened.
+    #[must_use]
     pub fn channels(&self) -> &RttChannels {
         &self.channels
     }
 
+    /// True when the target configured a non-zero down (host-to-target) buffer for this channel.
+    #[must_use]
+    pub fn can_write(&self) -> bool {
+        self.down_access == DownAccess::Active
+    }
+
     /// Read target output. `Ok(0)` means nothing arrived within `timeout`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::DISCONNECTED`] when the RTT TCP bridge closes or fails.
     pub fn read(&mut self, buffer: &mut [u8], timeout: Duration) -> Result<usize> {
         let _ = self
             .stream
@@ -113,7 +136,21 @@ impl RttChannel {
     }
 
     /// Send bytes to the target's down buffer. OpenOCD drops what does not fit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::WRITE_FAILED`] when the channel has no active down buffer (`size == 0`),
+    /// or [`code::DISCONNECTED`] on TCP write failure.
     pub fn write_all(&mut self, data: &[u8]) -> Result<()> {
+        if !self.can_write() {
+            return Err(ProbeError::new(
+                code::WRITE_FAILED,
+                format!(
+                    "RTT 下行通道 {} 未启用（缓冲区未配置或大小为 0），无法向目标发送数据。",
+                    self.channel
+                ),
+            ));
+        }
         let _ = self.stream.set_write_timeout(Some(Duration::from_secs(2)));
         self.stream
             .write_all(data)
@@ -121,6 +158,10 @@ impl RttChannel {
     }
 
     /// A second handle on the same stream, for a reader thread.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::IO`] if cloning the underlying TCP socket fails.
     pub fn try_clone(&self) -> Result<Self> {
         let stream = self
             .stream
@@ -131,6 +172,7 @@ impl RttChannel {
             port: self.port,
             channel: self.channel,
             channels: self.channels.clone(),
+            down_access: self.down_access,
         })
     }
 
@@ -160,6 +202,7 @@ pub struct RttBuffer {
 
 impl RttBuffer {
     /// OpenOCD treats a channel with a zero-size buffer as inactive.
+    #[must_use]
     pub fn active(&self) -> bool {
         self.size > 0
     }
@@ -175,6 +218,20 @@ pub struct RttControlBlock {
     pub down: Vec<RttBuffer>,
 }
 
+impl RttControlBlock {
+    /// True when up-channel `channel` (target-to-host) exists and has `size > 0`.
+    #[must_use]
+    pub fn has_active_up(&self, channel: u32) -> bool {
+        self.up.iter().any(|b| b.index == channel && b.active())
+    }
+
+    /// True when down-channel `channel` (host-to-target) exists and has `size > 0`.
+    #[must_use]
+    pub fn has_active_down(&self, channel: u32) -> bool {
+        self.down.iter().any(|b| b.index == channel && b.active())
+    }
+}
+
 fn word(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
 }
@@ -187,6 +244,11 @@ fn not_found(address: u32, why: &str) -> ProbeError {
 }
 
 /// Check the 24-byte header (ID and channel counts); returns `(up, down)`.
+///
+/// # Errors
+///
+/// Returns [`code::RTT_NOT_FOUND`] when the `"SEGGER RTT"` signature is missing or channel
+/// counts are zero or exceed [`MAX_RTT_CHANNELS`].
 pub fn control_block_channels(address: u32, header: &[u8]) -> Result<(u32, u32)> {
     if header.len() < RTT_HEADER as usize || &header[..RTT_ID.len()] != RTT_ID.as_bytes() {
         return Err(not_found(
@@ -206,6 +268,11 @@ pub fn control_block_channels(address: u32, header: &[u8]) -> Result<(u32, u32)>
 
 /// Parse a whole control block and require every active buffer, with its read and
 /// write offsets, to lie in `memory.ram` outside the control block itself.
+///
+/// # Errors
+///
+/// Returns [`code::RTT_NOT_FOUND`] when the header, offsets or overlap checks fail,
+/// or [`code::NOT_IN_RAM`] when the block or any active buffer lies outside `memory.ram`.
 pub fn check_control_block(
     address: u32,
     bytes: &[u8],

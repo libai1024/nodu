@@ -15,6 +15,11 @@ pub fn failure(error: nodu_font::FontError) -> Failure {
 }
 
 /// `fonts` replaced through `setProjectOptions` or found in the manifest: the generator's own rules.
+///
+/// # Errors
+///
+/// Returns `badManifest` if `value` cannot be parsed as font configurations, exceeds 16 entries,
+/// or fails `nodu-font` validation rules.
 pub fn validate(value: Option<&Value>) -> Outcome<()> {
     let configs = nodu_font::parse_value(value.unwrap_or(&Value::Null)).map_err(failure)?;
     if configs.len() > 16 {
@@ -24,17 +29,33 @@ pub fn validate(value: Option<&Value>) -> Outcome<()> {
 }
 
 pub fn configured(project: &Project) -> bool {
-    project.manifest.get("fonts").and_then(Value::as_array).is_some_and(|fonts| !fonts.is_empty())
+    project
+        .manifest
+        .get("fonts")
+        .and_then(Value::as_array)
+        .is_some_and(|fonts| !fonts.is_empty())
 }
 
 /// Generate every configured font table; `[]` when the manifest has none.
+///
+/// # Errors
+///
+/// Returns an error if parsing the `fonts` manifest block fails, if `nodu-font` table
+/// generation fails, or if serializing generation outcomes fails.
 pub fn generate(project: &Project, fonts_dir: &Path) -> Outcome<Vec<Value>> {
     if !configured(project) {
         return Ok(Vec::new());
     }
     let configs = nodu_font::parse_manifest(&project.manifest).map_err(failure)?;
-    let outcomes = nodu_font::generate_fonts(&project.root, fonts_dir, &configs).map_err(failure)?;
-    outcomes.iter().map(|o| serde_json::to_value(o).map_err(|e| Failure::new("internal", format!("字模结果无法序列化：{e}")))).collect()
+    let outcomes =
+        nodu_font::generate_fonts(&project.root, fonts_dir, &configs).map_err(failure)?;
+    outcomes
+        .iter()
+        .map(|o| {
+            serde_json::to_value(o)
+                .map_err(|e| Failure::new("internal", format!("字模结果无法序列化：{e}")))
+        })
+        .collect()
 }
 
 /// One warning diagnostic per font warning.

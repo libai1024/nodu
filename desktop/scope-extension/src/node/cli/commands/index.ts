@@ -7,10 +7,11 @@ import { monitorCommand } from './monitor';
 import { observeCommands } from './observe';
 import { projectCommands } from './project';
 import { projectToolCommands, sizeCommand } from './project-tools';
+import { updateCommand } from './update';
 
 /** Command table; help order follows this list. */
 export const COMMANDS: CommandSpec[] = [
-    ...projectCommands, ...buildCommands, sizeCommand, ...deviceCommands, monitorCommand, ...observeCommands, ...projectToolCommands, mcpCommand,
+    ...projectCommands, ...buildCommands, sizeCommand, ...deviceCommands, monitorCommand, ...observeCommands, ...projectToolCommands, updateCommand, mcpCommand,
 ];
 
 export function findCommand(name: string): CommandSpec | undefined {

@@ -52,7 +52,7 @@ struct Board {
     open_file: Option<(String, Vec<u8>, usize, bool)>, // path, data, pos, writable
     tick: u64,
     /// IDE-protocol inbound command accumulator.
-    ide_in: Vec<u8>,
+    ide_in: VecDeque<u8>,
     /// IDE TX buffer: script stdout the host polls via TX_LEN/TX_BUF.
     tx_buf: VecDeque<u8>,
     /// A script is running under the IDE protocol.
@@ -89,7 +89,7 @@ impl Board {
             vfs,
             open_file: None,
             tick: 0,
-            ide_in: Vec::new(),
+            ide_in: VecDeque::new(),
             tx_buf: VecDeque::new(),
             ide_running: false,
             fb_enabled: false,
@@ -120,7 +120,7 @@ impl Board {
     fn stat(&self, path: &str) -> Option<(u32, u64)> {
         match self.vfs.get(path)? {
             Entry::Dir => Some((0o40755, 0)),
-            Entry::File(d) => Some((0o100644, d.len() as u64)),
+            Entry::File(d) => Some((0o100_644, d.len() as u64)),
         }
     }
 
@@ -174,7 +174,7 @@ impl Board {
                     names.sort();
                     for name in names {
                         let p = format!("{prefix}{name}");
-                        let (mode, size) = self.stat(&p).unwrap_or((0o100644, 0));
+                        let (mode, size) = self.stat(&p).unwrap_or((0o100_644, 0));
                         parts.push(format!("({name:?}, {})", stat_tuple(mode, size)));
                     }
                     stdout.extend_from_slice(format!("[{}]\n", parts.join(", ")).as_bytes());
@@ -225,7 +225,9 @@ impl Board {
                             // Simulate a device file shrinking mid-transfer.
                             Vec::new()
                         } else {
-                            d[off.min(d.len())..(off + 512).min(d.len())].to_vec()
+                            let start = off.min(d.len());
+                            let end = off.saturating_add(512).min(d.len());
+                            d[start..end].to_vec()
                         };
                         stdout.extend_from_slice(bytes_repr(&bytes).as_bytes());
                         stdout.push(b'\n');
@@ -268,8 +270,9 @@ impl Board {
             && let Some((_, data, pos, _)) = &self.open_file
         {
             let n: usize = inner.trim_end_matches(')').trim().parse().unwrap_or(0);
-            let end = (*pos + n).min(data.len());
-            stdout.extend_from_slice(bytes_repr(&data[*pos..end]).as_bytes());
+            let start = (*pos).min(data.len());
+            let end = pos.saturating_add(n).min(data.len());
+            stdout.extend_from_slice(bytes_repr(&data[start..end]).as_bytes());
             stdout.push(b'\n');
             if let Some((_, _, pos, _)) = &mut self.open_file {
                 *pos = end;
@@ -287,7 +290,7 @@ impl Board {
                     if self.corrupt_writes && first && !chunk.is_empty() {
                         data[0] ^= 0xFF;
                     }
-                    *pos += count;
+                    *pos = pos.saturating_add(count);
                 }
                 stdout.extend_from_slice(format!("{count}\n").as_bytes());
                 return (stdout, stderr, false);
@@ -493,16 +496,30 @@ impl MockBoard {
 
     /// Test hook: corrupt exactly one stored byte per file write while the
     /// acknowledged write count and stored size stay correct.
-    pub fn set_corrupt_writes(&self, on: bool) {
+    pub fn enable_corrupt_writes(&self) {
         if let Ok(mut b) = self.inner.lock() {
-            b.corrupt_writes = on;
+            b.corrupt_writes = true;
+        }
+    }
+
+    /// Test hook: stop corrupting file writes.
+    pub fn disable_corrupt_writes(&self) {
+        if let Ok(mut b) = self.inner.lock() {
+            b.corrupt_writes = false;
         }
     }
 
     /// Test hook: an IDE read chunk at offset >0 returns empty once enabled.
-    pub fn set_truncate_reads(&self, on: bool) {
+    pub fn enable_truncate_reads(&self) {
         if let Ok(mut b) = self.inner.lock() {
-            b.truncate_reads = on;
+            b.truncate_reads = true;
+        }
+    }
+
+    /// Test hook: restore normal non-truncated IDE reads.
+    pub fn disable_truncate_reads(&self) {
+        if let Ok(mut b) = self.inner.lock() {
+            b.truncate_reads = false;
         }
     }
 
@@ -599,7 +616,7 @@ impl Transport for MockBoard {
                     }
                 }
                 Mode::Ide => {
-                    b.ide_in.push(c);
+                    b.ide_in.push_back(c);
                     b.dispatch_ide();
                 }
             }
@@ -656,8 +673,8 @@ impl Board {
     fn dispatch_ide(&mut self) {
         loop {
             // Resync to the command marker.
-            while !self.ide_in.is_empty() && self.ide_in[0] != 0x30 {
-                self.ide_in.remove(0);
+            while self.ide_in.front().is_some_and(|&b| b != 0x30) {
+                self.ide_in.pop_front();
             }
             if self.ide_in.len() < 6 {
                 return;
@@ -711,7 +728,8 @@ impl Board {
                             self.frame_pending = true;
                         }
                     }
-                    let v = self.tx_buf.len() as u32;
+                    let v = u32::try_from(self.tx_buf.len())
+                        .expect("mock TX buffer length fits in u32");
                     self.out(&v.to_le_bytes());
                 }
                 // USBDBG_TX_BUF
@@ -725,7 +743,9 @@ impl Board {
                 0x81 => {
                     let mut r = Vec::with_capacity(12);
                     if self.frame_pending {
-                        for v in [320u32, 240, jpeg_fixture().len() as u32] {
+                        let jpeg_len = u32::try_from(jpeg_fixture().len())
+                            .expect("fixture JPEG length fits in u32");
+                        for v in [320u32, 240, jpeg_len] {
                             r.extend_from_slice(&v.to_le_bytes());
                         }
                     } else {

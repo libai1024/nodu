@@ -3,6 +3,7 @@
 import { promises as fs } from 'fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import type { ProjectStatus } from '../common/nodu-embedded-protocol';
+import { requireKeilChipSpec } from '../common/nodu-keil';
 
 const fail = (message: string): never => { throw Object.assign(new Error(message), { code: 'keilLayout' }); };
 const hex = (n: number) => '0x' + n.toString(16).toUpperCase().padStart(8, '0');
@@ -108,7 +109,7 @@ async function verifyReserveDefines(root: string, compileFile: string, chipId: s
     } catch {
         return fail('编译数据库无效，无法核对 Flash 保留区宏。');
     }
-    const series = chipId === 'STM32F407ZGTx' ? 'STM32F4xx' : 'STM32F1xx';
+    const { series } = requireKeilChipSpec(chipId);
     const localDrivers = await fs.lstat(join(root, 'Drivers', `${series}_HAL_Driver`)).then(() => join(root, 'Drivers'), () => undefined);
     const expectedStart = layout.flashBase + layout.flashSize - reserve;
     let checkedUnits = 0;
@@ -144,6 +145,7 @@ async function verifyReserveDefines(root: string, compileFile: string, chipId: s
 }
 
 export async function readLinkerLayout(project: ProjectStatus, compileFile: string): Promise<KeilLayout> {
+    const spec = requireKeilChipSpec(project.chip?.id);
     const root = await fs.realpath(project.path);
     const rawBuildDir = dirname(resolve(project.path, compileFile));
     const buildDir = await fs.realpath(rawBuildDir).catch(() => resolve(root, relative(resolve(project.path), rawBuildDir)));
@@ -184,9 +186,9 @@ export async function readLinkerLayout(project: ProjectStatus, compileFile: stri
     if (rel.startsWith('..') || /^(?:[A-Za-z]:|\/)/.test(rel)) fail('链接脚本必须随项目携带，不能引用本机目录外的文件。');
     const actual = await fs.realpath(file);
     if ((await fs.lstat(file)).isSymbolicLink() || relative(root, actual).startsWith('..')) fail('链接脚本不能通过符号链接引用外部文件。');
-    const layout = parseLinkerLayout(await fs.readFile(file, 'utf8'), { flashSize: project.chip.flash.size, ramSize: project.chip.ram.size, ccmSize: project.chip.id === 'STM32F407ZGTx' ? 65536 : 0 });
+    const layout = parseLinkerLayout(await fs.readFile(file, 'utf8'), { flashSize: project.chip.flash.size, ramSize: project.chip.ram.size, ccmSize: spec.ccmSize });
     if (reserve >= layout.flashSize) fail('Flash 保留区不小于链接脚本的应用 Flash，未生成工程。');
-    await verifyReserveDefines(root, compileFile, project.chip.id, layout, reserve);
+    await verifyReserveDefines(root, compileFile, spec.id, layout, reserve);
     return { ...layout, source: rel.replace(/\\/g, '/'), ...(reserve ? { reserve } : {}) };
 }
 

@@ -27,10 +27,10 @@ fn mask(bits: u32) -> u128 {
 
 fn sign_extend(raw: u128, bits: u32) -> i128 {
     if bits == 0 || bits >= 128 {
-        return raw as i128;
+        return raw.cast_signed();
     }
     let shift = 128 - bits;
-    ((raw << shift) as i128) >> shift
+    (raw << shift).cast_signed() >> shift
 }
 
 fn unsigned_json(value: u128) -> Value {
@@ -41,10 +41,9 @@ fn unsigned_json(value: u128) -> Value {
 }
 
 fn signed_json(value: i128) -> Value {
-    if value.unsigned_abs() <= u128::from(MAX_SAFE) {
-        json!(value as i64)
-    } else {
-        Value::String(value.to_string())
+    match i64::try_from(value) {
+        Ok(v) if v.unsigned_abs() <= MAX_SAFE => json!(v),
+        _ => Value::String(value.to_string()),
     }
 }
 
@@ -62,7 +61,7 @@ fn enum_json(values: &[(String, i64)], raw: u128, bits: u32, signed: bool) -> Va
     let m = mask(bits);
     let name = values
         .iter()
-        .find(|(_, v)| (i128::from(*v) as u128) & m == raw & m)
+        .find(|(_, v)| i128::from(*v).cast_unsigned() & m == raw & m)
         .map(|(n, _)| n.clone());
     let number = if signed {
         signed_json(sign_extend(raw, bits))
@@ -90,6 +89,7 @@ fn integer_json(types: &TypeTable, ty: TypeId, raw: u128, bits: u32) -> Value {
 }
 
 /// Decode a bit-field from the bytes of its window.
+#[must_use]
 pub fn decode_bits(types: &TypeTable, ty: TypeId, bytes: &[u8], bits: BitField) -> Value {
     if bits.size == 0 || bits.size > 64 || bits.offset > 7 || bytes.len() < bits.window() as usize {
         return Value::Null;
@@ -99,11 +99,13 @@ pub fn decode_bits(types: &TypeTable, ty: TypeId, bytes: &[u8], bits: BitField) 
 }
 
 /// Decode `bytes` (at least the type's size) as `ty`.
+#[must_use]
 pub fn decode(types: &TypeTable, ty: TypeId, bytes: &[u8]) -> Value {
     decode_inner(types, ty, bytes, 0)
 }
 
 /// Decode a resolved [`Target`] from exactly the bytes read for it.
+#[must_use]
 pub fn decode_target(types: &TypeTable, target: &Target, bytes: &[u8]) -> Value {
     match target.bits {
         Some(bits) => decode_bits(types, target.ty, bytes, bits),
@@ -112,6 +114,7 @@ pub fn decode_target(types: &TypeTable, target: &Target, bytes: &[u8]) -> Value 
 }
 
 /// The `text` rendering of a `char` array: bytes up to the first NUL, UTF-8 with replacement.
+#[must_use]
 pub fn char_text(types: &TypeTable, ty: TypeId, bytes: &[u8]) -> Option<String> {
     let Type::Array { element, .. } = types.resolved(ty) else {
         return None;
@@ -128,11 +131,14 @@ fn decode_inner(types: &TypeTable, ty: TypeId, bytes: &[u8], depth: usize) -> Va
         return Value::Null;
     }
     let id = types.resolve(ty);
-    let Some(size) = types.size_of(id).map(|s| s as usize) else {
+    let Some(raw_size) = types.size_of(id) else {
         return match types.get(id) {
             Type::Array { .. } => Value::Array(Vec::new()),
             _ => Value::Null,
         };
+    };
+    let Ok(size) = usize::try_from(raw_size) else {
+        return Value::Null;
     };
     if bytes.len() < size {
         return Value::Null;
@@ -162,8 +168,9 @@ fn decode_inner(types: &TypeTable, ty: TypeId, bytes: &[u8], depth: usize) -> Va
             integer_json(types, id, le(bytes), size * 8)
         }
         Type::Array { element, count } => {
-            let stride = types.size_of(*element).unwrap_or(0) as usize;
-            let count = count.unwrap_or(0) as usize;
+            let stride =
+                usize::try_from(types.size_of(*element).unwrap_or(0)).unwrap_or(usize::MAX);
+            let count = usize::try_from(count.unwrap_or(0)).unwrap_or(usize::MAX);
             if stride == 0 {
                 return Value::Array(vec![Value::Null; count.min(4096)]);
             }
@@ -196,7 +203,10 @@ fn fill_object(
         return;
     };
     for member in members {
-        let Some(rest) = bytes.get(member.offset as usize..) else {
+        let Some(rest) = usize::try_from(member.offset)
+            .ok()
+            .and_then(|off| bytes.get(off..))
+        else {
             continue;
         };
         match (&member.name, member.bits) {
@@ -304,7 +314,14 @@ fn input(value: &Value) -> Result<Input> {
 fn int_of(input: Input, what: &str) -> Result<i128> {
     match input {
         Input::Int(v) => Ok(v),
-        Input::Float(f) if f.fract() == 0.0 && f.abs() < 1e30 => Ok(f as i128),
+        Input::Float(f) if f.fract() == 0.0 && f.abs() < 1e30 => {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "guard ensures f is finite, integral, and |f| < 1e30 < i128::MAX"
+            )]
+            let int_val = f as i128;
+            Ok(int_val)
+        }
         Input::Float(f) => Err(bad_value(format!("{what} 只能写入整数，收到 {f}。"))),
         Input::Name(name) => Err(bad_value(format!("{what} 不认识 {name}。"))),
     }
@@ -326,6 +343,11 @@ fn fits(value: i128, bits: u32, signed: bool) -> bool {
 ///
 /// `current` holds the bytes now at the target; bit-fields keep the other
 /// bits of their window. Only integers, booleans, floats and enums are writable.
+///
+/// # Errors
+///
+/// Returns [`code::BAD_VALUE`] when `target` is not a writable scalar, `value` cannot be
+/// parsed, or `value` falls outside the scalar/bit-field range.
 pub fn encode_scalar(
     types: &TypeTable,
     target: &Target,
@@ -363,7 +385,14 @@ pub fn encode_scalar(
                 return Err(bad_value("只能写入有限的浮点数。"));
             }
             return match fsize {
-                4 if v.abs() <= f64::from(f32::MAX) => Ok((v as f32).to_le_bytes().to_vec()),
+                4 if v.abs() <= f64::from(f32::MAX) => {
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        reason = "v is finite and within f32::MIN..=f32::MAX; IEEE-754 rounding to target f32 is intended"
+                    )]
+                    let narrow = v as f32;
+                    Ok(narrow.to_le_bytes().to_vec())
+                }
                 4 => Err(bad_value(format!("{v} 超出 float 范围。"))),
                 8 => Ok(v.to_le_bytes().to_vec()),
                 _ => Err(bad_value(format!("不支持 {fsize} 字节的浮点类型。"))),
@@ -378,7 +407,7 @@ pub fn encode_scalar(
             if v != 0 && v != 1 {
                 return Err(bad_value(format!("{name} 只能写入 true/false 或 0/1。")));
             }
-            (v as u128, target.bits.map_or(bsize * 8, |b| b.size))
+            (v.cast_unsigned(), target.bits.map_or(bsize * 8, |b| b.size))
         }
         Type::Base {
             encoding: encoding @ (Encoding::Signed | Encoding::Unsigned),
@@ -395,7 +424,7 @@ pub fn encode_scalar(
                         .map_or(String::new(), |b| format!("（{} 位）", b.size))
                 )));
             }
-            ((v as u128) & mask(bits), bits)
+            (v.cast_unsigned() & mask(bits), bits)
         }
         Type::Enum {
             values,
@@ -405,22 +434,23 @@ pub fn encode_scalar(
         } => {
             let bits = target.bits.map_or(esize * 8, |b| b.size);
             let v = match given {
-                Input::Name(n) => match values.iter().find(|(name, _)| *name == n) {
-                    Some((_, v)) => i128::from(*v),
-                    None => {
+                Input::Name(n) => {
+                    if let Some((_, v)) = values.iter().find(|(name, _)| *name == n) {
+                        i128::from(*v)
+                    } else {
                         let names: Vec<&str> = values.iter().map(|(n, _)| n.as_str()).collect();
                         return Err(bad_value(format!(
                             "{name} 没有枚举值 {n}（可用：{}）。",
                             names.join("、")
                         )));
                     }
-                },
+                }
                 other => int_of(other, &name)?,
             };
             if !fits(v, bits, *signed || v < 0) {
                 return Err(bad_value(format!("{v} 超出 {name} 的范围。")));
             }
-            ((v as u128) & mask(bits), bits)
+            (v.cast_unsigned() & mask(bits), bits)
         }
         _ => {
             return Err(bad_value(format!(
@@ -443,6 +473,7 @@ pub fn encode_scalar(
 }
 
 /// True when `ty` can be written by [`encode_scalar`].
+#[must_use]
 pub fn is_writable_scalar(types: &TypeTable, ty: TypeId) -> bool {
     matches!(
         types.resolved(ty),

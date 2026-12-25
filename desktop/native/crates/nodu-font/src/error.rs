@@ -14,7 +14,10 @@ pub struct FontError {
 
 impl FontError {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self { code, message: message.into() }
+        Self {
+            code,
+            message: message.into(),
+        }
     }
     pub fn manifest(message: impl Into<String>) -> Self {
         Self::new("badManifest", message)
@@ -49,7 +52,12 @@ pub struct Warning {
 
 impl Warning {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self { code, message: message.into(), file: None, chars: Vec::new() }
+        Self {
+            code,
+            message: message.into(),
+            file: None,
+            chars: Vec::new(),
+        }
     }
     #[must_use]
     pub fn in_file(mut self, file: impl Into<String>) -> Self {

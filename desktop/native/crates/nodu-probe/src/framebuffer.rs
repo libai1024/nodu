@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Display memory formats (contracts §1 `framebuffers[].format`) to bitmaps and PNG.
 
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::str::FromStr;
 
 use serde_json::{Value, json};
@@ -28,6 +28,7 @@ pub enum Format {
 }
 
 impl Format {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Ssd1306 => "ssd1306",
@@ -73,6 +74,12 @@ pub struct FramebufferSpec {
 }
 
 impl FramebufferSpec {
+    /// Validate `width`, `height` and `format` into a framebuffer geometry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::BAD_FRAMEBUFFER`] when dimensions are zero, exceed `2048`, or violate
+    /// format alignment rules.
     pub fn new(width: u32, height: u32, format: Format) -> Result<Self> {
         let spec = Self {
             width,
@@ -84,6 +91,10 @@ impl FramebufferSpec {
     }
 
     /// Bytes of display memory for this geometry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::BAD_FRAMEBUFFER`] when `width` or `height` is invalid for `format`.
     pub fn byte_len(&self) -> Result<u32> {
         if self.width == 0 || self.height == 0 || self.width > MAX_SIDE || self.height > MAX_SIDE {
             return Err(ProbeError::new(
@@ -135,6 +146,10 @@ fn expand565(value: u16) -> [u8; 3] {
 
 impl Bitmap {
     /// Decode display memory; `bytes` must hold at least `spec.byte_len()` bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::BAD_FRAMEBUFFER`] when `spec` is invalid or `bytes` is too short.
     pub fn decode(spec: &FramebufferSpec, bytes: &[u8]) -> Result<Self> {
         let need = spec.byte_len()? as usize;
         if bytes.len() < need {
@@ -192,6 +207,7 @@ impl Bitmap {
     }
 
     /// RGB of the pixel at `(x, y)`; mono pixels are white when set.
+    #[must_use]
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 3] {
         let index = (y * self.width + x) as usize;
         match &self.pixels {
@@ -206,6 +222,7 @@ impl Bitmap {
         }
     }
 
+    #[must_use]
     pub fn to_png(&self) -> Vec<u8> {
         match &self.pixels {
             Pixels::Mono(bits) => {
@@ -239,12 +256,19 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// Decode `bytes` according to `spec`, encode deterministic PNG and compute SHA-256.
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`Bitmap::decode`].
     pub fn from_bytes(spec: &FramebufferSpec, address: u32, bytes: &[u8]) -> Result<Self> {
         let png = Bitmap::decode(spec, bytes)?.to_png();
         let sha256 = Sha256::digest(&png)
             .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+            .fold(String::with_capacity(64), |mut acc, b| {
+                let _ = write!(acc, "{b:02x}");
+                acc
+            });
         Ok(Self {
             width: spec.width,
             height: spec.height,
@@ -256,6 +280,7 @@ impl Frame {
     }
 
     /// `{width, height, format, address, png (base64), sha256}`.
+    #[must_use]
     pub fn to_json(&self) -> Value {
         use base64::Engine;
         let png_base64 = base64::engine::general_purpose::STANDARD.encode(&self.png);

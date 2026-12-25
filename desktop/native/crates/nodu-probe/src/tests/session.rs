@@ -306,6 +306,60 @@ fn column_major_gram_array_matches_page_major_buffer() {
 }
 
 #[test]
+fn flash_const_array_and_ram_overflow_are_rejected_as_framebuffer() {
+    let mock = MockOpenOcd::start(sample_regions()).unwrap();
+    let mut session = attach(&mock);
+    let program = sample_program();
+    let page = FramebufferSpec::new(128, 64, Format::Ssd1306).unwrap();
+    let col = FramebufferSpec::new(128, 64, Format::Ssd1306Col).unwrap();
+
+    for expr_name in ["g_flash_gram", "g_flash_fb", "g_flash"] {
+        let spec = if expr_name == "g_flash_gram" {
+            &col
+        } else {
+            &page
+        };
+        let err = session
+            .read_framebuffer(&program, expr_name, spec)
+            .unwrap_err();
+        assert_eq!(err.code, code::NOT_IN_RAM, "{expr_name}: {err}");
+    }
+    assert!(
+        mock.commands().is_empty(),
+        "Flash const arrays are rejected before any read_memory: {:?}",
+        mock.commands()
+    );
+
+    let oversized = FramebufferSpec::new(128, 128, Format::Rgb565).unwrap();
+    let overflow_err = session
+        .read_framebuffer(&program, "g_tail", &oversized)
+        .unwrap_err();
+    assert_eq!(overflow_err.code, code::NOT_IN_RAM);
+    assert!(mock.commands().is_empty());
+}
+
+#[test]
+fn nonblocking_drop_skips_slow_tcl_shutdown() {
+    let mock = MockOpenOcd::start(sample_regions()).unwrap();
+    mock.add_fault(crate::mock::Fault::Delay {
+        prefix: "shutdown".into(),
+        delay: std::time::Duration::from_secs(3),
+    });
+    let session = attach(&mock);
+    let started = std::time::Instant::now();
+    drop(session);
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_millis(100),
+        "drop(session) must not send blocking Tcl shutdown (took {elapsed:?})"
+    );
+    assert!(
+        !mock.commands().iter().any(|c| c == "shutdown"),
+        "implicit drop aborts socket without waiting on Tcl shutdown"
+    );
+}
+
+#[test]
 fn close_sends_shutdown() {
     let mock = MockOpenOcd::start(sample_regions()).unwrap();
     let session = attach(&mock);

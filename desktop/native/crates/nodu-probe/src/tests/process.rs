@@ -79,7 +79,8 @@ mod unix {
     }
 
     fn alive(pid: u32) -> bool {
-        kill(Pid::from_raw(pid as i32), None).is_ok()
+        let raw_pid = i32::try_from(pid).expect("test child PID fits i32");
+        kill(Pid::from_raw(raw_pid), None).is_ok()
     }
 
     fn wait_gone(pid: u32) -> bool {
@@ -127,7 +128,7 @@ mod unix {
         assert!(commands.len() >= 4, "{commands:?}");
         assert_eq!(*commands.last().unwrap(), "shutdown");
         for command in commands {
-            assert!(check_command(command, &memory().ram).is_ok(), "{command}");
+            assert!(check_command(command, &memory()).is_ok(), "{command}");
         }
     }
 
@@ -171,7 +172,7 @@ mod unix {
         let mut process = OpenOcd::spawn(&launch(dir, extra).launch, port).unwrap();
         let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
         for _ in 0..400 {
-            if let Ok(client) = TclClient::connect(address, memory().ram, Duration::from_secs(2)) {
+            if let Ok(client) = TclClient::connect(address, memory(), Duration::from_secs(2)) {
                 return (process, client);
             }
             assert!(
@@ -237,7 +238,8 @@ mod unix {
         let dir = tempfile::tempdir().unwrap();
         let mut session = Session::open(launch(dir.path(), &[])).unwrap();
         let pid = session.pid().unwrap();
-        killpg(Pid::from_raw(pid as i32), Signal::SIGKILL).unwrap();
+        let raw_pid = i32::try_from(pid).expect("test child PID fits i32");
+        killpg(Pid::from_raw(raw_pid), Signal::SIGKILL).unwrap();
         std::thread::sleep(Duration::from_millis(200));
         let error = session.read_memory(RAM, 4).unwrap_err();
         assert_eq!(error.code, code::PROCESS_EXITED, "{error:?}");
@@ -269,6 +271,61 @@ mod unix {
             Session::open(rejected).unwrap_err().code,
             code::COMMAND_REJECTED
         );
+    }
+
+    #[test]
+    fn dropping_unclosed_session_never_blocks_and_reaps_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("child.pid");
+        let session = Session::open(launch(
+            dir.path(),
+            &[
+                ("NODU_FAKE_OPENOCD_IGNORE_SHUTDOWN", "1"),
+                ("NODU_FAKE_OPENOCD_CHILD_PID", pidfile.to_str().unwrap()),
+            ],
+        ))
+        .unwrap();
+        let pid = session.pid().unwrap();
+        let grandchild: u32 = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(alive(pid));
+        assert!(alive(grandchild));
+
+        let started = std::time::Instant::now();
+        drop(session);
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(100),
+            "Session::drop must not block on I/O or wait loops (took {elapsed:?})"
+        );
+        assert!(
+            wait_gone(pid),
+            "OpenOCD reaped in background without zombie"
+        );
+        assert!(
+            wait_gone(grandchild),
+            "process group terminated on non-blocking drop"
+        );
+    }
+
+    #[test]
+    fn tcl_port_bind_conflict_retries_and_recovers() {
+        let held_a = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let held_b = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port_a = held_a.local_addr().unwrap().port();
+        let port_b = held_b.local_addr().unwrap().port();
+        let dir = tempfile::tempdir().unwrap();
+        let options = launch(dir.path(), &[]);
+        let mut candidates = [port_a, port_b, free_port()].into_iter();
+        let mut session =
+            Session::open_with_ports(options, || Ok(candidates.next().unwrap())).unwrap();
+        let expected: Vec<u8> = (0..8).map(fake_ram_byte).collect();
+        assert_eq!(session.read_memory(RAM, 8).unwrap(), expected);
+        assert!(session.close());
+        drop((held_a, held_b));
     }
 }
 

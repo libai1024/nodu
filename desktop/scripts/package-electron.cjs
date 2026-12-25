@@ -139,6 +139,44 @@ const CLI_INPUTS = [
     'scope-extension/resources/cli/nodu-cli.cjs',
 ];
 
+// Built-in Theia plugins shipped in every desktop profile (`full`, `stm32`,
+// `esp32-validation`). `nodu-arduino-language` is pure MIT/ISC JS + `.ino`
+// TextMate grammars built by `npm run build:plugins`; keeping it in `stm32`
+// preserves `.ino`/`.pde` syntax highlighting and prevents `NoduArduinoLanguageClient`
+// from timing out with `Arduino 编辑器插件尚未就绪` when opening an Arduino/ESP32
+// workspace with a prepared user toolchain.
+const BUNDLED_PLUGIN_DIRS = [
+    'vscode-clangd',
+    'nodu-arduino-language',
+];
+const REQUIRED_PLUGIN_INPUTS = [
+    'plugins/vscode-clangd/package.json',
+    'plugins/nodu-arduino-language/package.json',
+    'plugins/nodu-arduino-language/extension.cjs',
+    'plugins/nodu-arduino-language/grammar/manifest.json',
+    'plugins/nodu-arduino-language/grammar/syntaxes/cpp.tmLanguage.json',
+];
+
+function copyBundledPlugins(desktopRoot, appInputDir) {
+    const copyTree = (src, dest) => {
+        fs.mkdirSync(dest, { recursive: true });
+        for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+            if (entry.name === '__pycache__' || entry.name === '.DS_Store') { continue; }
+            const from = path.join(src, entry.name);
+            const to = path.join(dest, entry.name);
+            if (entry.isDirectory()) { copyTree(from, to); }
+            else { fs.copyFileSync(from, to); }
+        }
+    };
+    for (const pluginDir of BUNDLED_PLUGIN_DIRS) {
+        const src = path.join(desktopRoot, 'plugins', pluginDir);
+        if (!fs.existsSync(path.join(src, 'package.json'))) {
+            throw new Error(`missing bundled plugin plugins/${pluginDir}/package.json`);
+        }
+        copyTree(src, path.join(appInputDir, 'plugins', pluginDir));
+    }
+}
+
 function requireInputs(arch) {
     if (host === 'darwin') { tutorTools.validate(tutorTools.rootFor(desktop, `darwin-${arch}`), `darwin-${arch}`); }
     const stm32 = require('./package-stm32.cjs');
@@ -146,7 +184,7 @@ function requireInputs(arch) {
     if (includeArduino) { arduinoTools.validateBundle(arduinoTools.bundleSource(desktop, `${host}-${arch}`), `${host}-${arch}`, arduinoValidation); }
     const required = [];
     if (host === 'darwin') {
-        for (const name of ['nodu-device', 'nodu-terminal', 'nodu-resources', 'nodu-embedded', 'nodu-tutor',
+        for (const name of ['nodu-device', 'nodu-terminal', 'nodu-resources', 'nodu-embedded', 'nodu-tutor', 'nodu-updater',
             'ffmpeg', 'ffprobe', 'ffplay', 'libSDL2-2.0.0.dylib']) {
             required.push(`scope-extension/resources/bin/darwin-${arch}/${name}`);
         }
@@ -155,7 +193,7 @@ function requireInputs(arch) {
         required.push('scripts/package-entitlements.plist');
     } else {
         for (const name of ['nodu-device.exe', 'nodu-terminal.exe',
-            'nodu-resources.exe', 'nodu-embedded.exe', 'nodu-tutor.exe', 'ffmpeg.exe', 'ffprobe.exe', 'ffplay.exe',
+            'nodu-resources.exe', 'nodu-embedded.exe', 'nodu-tutor.exe', 'nodu-updater.exe', 'ffmpeg.exe', 'ffprobe.exe', 'ffplay.exe',
             'SDL2.dll']) {
             required.push(`scope-extension/resources/bin/win32-${arch}/${name}`);
         }
@@ -163,12 +201,8 @@ function requireInputs(arch) {
         required.push('scope-extension/resources/licenses/ffmpeg/win32-x64/metadata.json');
     }
     required.push('scope-extension/resources/nodu-resources/examples');
-    required.push('plugins/vscode-clangd/package.json');
+    required.push(...REQUIRED_PLUGIN_INPUTS);
     if (includeArduino) {
-    required.push('plugins/nodu-arduino-language/package.json');
-    required.push('plugins/nodu-arduino-language/extension.cjs');
-    required.push('plugins/nodu-arduino-language/grammar/manifest.json');
-    required.push('plugins/nodu-arduino-language/grammar/syntaxes/cpp.tmLanguage.json');
     required.push('scope-extension/resources/arduino/libraries/manifest.json');
     required.push('scope-extension/resources/arduino/language/ARDUINO-LANGUAGE-SERVER-LICENSE.txt');
     required.push('scope-extension/resources/arduino/language/ARDUINO-LANGUAGE-SERVER-SOURCE.tar.gz');
@@ -942,12 +976,13 @@ function buildAppInput(arch, workDesktop, universal) {
     for (const arduinoHost of includeArduino ? arduinoHosts : []) {
         arduinoTools.copyBundle(arduinoTools.bundleSource(desktop, arduinoHost), resDest, arduinoHost, arduinoHosts, arduinoValidation);
     }
-    if (includeArduino) { copyRes(path.join(desktop, 'plugins'), path.join(appInput, 'plugins')); }
-    else { copyRes(path.join(desktop, 'plugins/vscode-clangd'), path.join(appInput, 'plugins/vscode-clangd')); }
+    copyBundledPlugins(desktop, appInput);
     copyRuntimePackages(workDesktop, appInput);
     require('./package-licenses.cjs').collectPackageLicenses({ desktop, workDesktop, appInput });
     fs.writeFileSync(path.join(appInput, 'build-info.json'), JSON.stringify({
-        version: applicationVersion, ...sourceIdentity(),
+        version: applicationVersion,
+        runtimeVersion: ELECTRON_VERSION,
+        ...sourceIdentity(),
         profile: packageProfile,
         ...(validationOnly ? { validationOnly: true, arduinoReleaseReady: false } : {}),
         compilerInputs: universal
@@ -1494,5 +1529,5 @@ module.exports = {
     validateProfileHost, macArtifactStem,
     canonicalJs, canonizeJsForMerge, normalizeNativeModuleKeys, computeStamp, computeInstallStamp, included, copyCliResources,
     isMachO, isPeX64, keepBinDirs, resolveNpmCli, prepareUniversalLicenses, ignorePackagedPath, assertZipHeader, writeWindowsPortableFiles,
-    CLI_INPUTS,
+    CLI_INPUTS, BUNDLED_PLUGIN_DIRS, REQUIRED_PLUGIN_INPUTS, copyBundledPlugins,
 };

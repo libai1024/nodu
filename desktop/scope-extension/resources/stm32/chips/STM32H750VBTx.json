@@ -1,0 +1,152 @@
+{
+  "schema": 1,
+  "id": "STM32H750VBTx",
+  "name": "STM32H750VBT6",
+  "vendor": "StMicroelectronics",
+  "family": "h7",
+  "series": "STM32H7xx",
+  "define": "STM32H750xx",
+  "core": "Cortex-M7",
+  "cpuFlags": [
+    "-mcpu=cortex-m7",
+    "-mfpu=fpv5-d16",
+    "-mfloat-abi=hard"
+  ],
+  "flash": {
+    "base": 134217728,
+    "size": 131072,
+    "eraseUnit": "单扇区 1×128 KB",
+    "sectors": [
+      131072
+    ]
+  },
+  "ram": {
+    "base": 603979776,
+    "size": 524288
+  },
+  "memoryRegions": [
+    {
+      "kind": "Flash",
+      "name": "FLASH",
+      "base": 134217728,
+      "size": 131072,
+      "capabilities": [
+        "read",
+        "execute"
+      ]
+    },
+    {
+      "kind": "Itcm",
+      "name": "ITCM",
+      "base": 0,
+      "size": 65536,
+      "capabilities": [
+        "read",
+        "write",
+        "execute"
+      ]
+    },
+    {
+      "kind": "Dtcm",
+      "name": "DTCM",
+      "base": 536870912,
+      "size": 131072,
+      "capabilities": [
+        "read",
+        "write"
+      ]
+    },
+    {
+      "kind": "AxiSram",
+      "name": "AXI_SRAM",
+      "base": 603979776,
+      "size": 524288,
+      "capabilities": [
+        "read",
+        "write",
+        "execute",
+        "dma"
+      ]
+    },
+    {
+      "kind": "MainRam",
+      "name": "SRAM1",
+      "base": 805306368,
+      "size": 131072,
+      "capabilities": [
+        "read",
+        "write",
+        "execute",
+        "dma"
+      ]
+    },
+    {
+      "kind": "MainRam",
+      "name": "SRAM2",
+      "base": 805437440,
+      "size": 131072,
+      "capabilities": [
+        "read",
+        "write",
+        "execute",
+        "dma"
+      ]
+    },
+    {
+      "kind": "MainRam",
+      "name": "SRAM3",
+      "base": 805568512,
+      "size": 32768,
+      "capabilities": [
+        "read",
+        "write",
+        "execute",
+        "dma"
+      ]
+    },
+    {
+      "kind": "MainRam",
+      "name": "SRAM4",
+      "base": 939524096,
+      "size": 65536,
+      "capabilities": [
+        "read",
+        "write",
+        "execute",
+        "dma"
+      ]
+    },
+    {
+      "kind": "BackupRam",
+      "name": "BACKUP_SRAM",
+      "base": 947912704,
+      "size": 4096,
+      "capabilities": [
+        "read",
+        "write",
+        "dma"
+      ]
+    }
+  ],
+  "deviceId": 1104,
+  "registers": {
+    "idcode": 1543507968,
+    "flashSize": 535947392,
+    "uid": 535947264,
+    "rdp": {
+      "address": 1375739932,
+      "mask": 65280,
+      "level0": 43520
+    }
+  },
+  "openocdTarget": "target/stm32h7x.cfg",
+  "bootUart": {
+    "instance": "USART1",
+    "tx": "PA9",
+    "rx": "PA10"
+  },
+  "notes": "Value-line H7：片上 128 KB Flash 为单个 128 KB 扇区（不可在片上 Flash 内切分末尾参数保留区）；主 AXI-SRAM 512 KB（默认链接主 RAM，支持通用 DMA），全片共 8 个 RAM 域总片上 RAM 1060 KB（含 64 KB ITCM、128 KB DTCM、288 KB D2 SRAM1/2/3、64 KB D3 SRAM4 与 4 KB Backup SRAM；仅 ITCM 与 DTCM 不走通用 DMA，其余 AXI/AHB/D3/Backup SRAM 均支持对应域 DMA）。",
+  "gpioPorts": "ABCDEFGH",
+  "elfCpu": "7E-M",
+  "ramKiB": 512
+}

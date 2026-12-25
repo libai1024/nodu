@@ -26,8 +26,12 @@ pub struct Rules {
 
 impl Rules {
     pub fn load(path: &Path) -> Self {
-        let Ok(text) = std::fs::read_to_string(path) else { return Self::default() };
-        let Ok(value) = serde_json::from_str::<Value>(&text) else { return Self::default() };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Self::default();
+        };
+        let Ok(value) = serde_json::from_str::<Value>(&text) else {
+            return Self::default();
+        };
         let rules = value
             .get("rules")
             .and_then(Value::as_array)
@@ -53,7 +57,9 @@ impl Rules {
     /// First matching rule, with `{name}` placeholders filled from captures.
     pub fn explain(&self, message: &str, ctx: &Context) -> Option<Value> {
         for rule in &self.rules {
-            let Some(caps) = rule.pattern.captures(message) else { continue };
+            let Some(caps) = rule.pattern.captures(message) else {
+                continue;
+            };
             let mut vars: BTreeMap<String, String> = BTreeMap::new();
             for name in rule.pattern.capture_names().flatten() {
                 if let Some(m) = caps.name(name) {
@@ -63,7 +69,10 @@ impl Rules {
             vars.insert("conf".into(), ctx.hal_conf_name.clone());
             if rule.check.as_deref() == Some("halModuleDisabled") {
                 let module = vars.get("mod").cloned().unwrap_or_default();
-                if ctx.enabled_modules.is_empty() || ctx.enabled_modules.contains(&module) || !ctx.known_modules.contains(&module) {
+                if ctx.enabled_modules.is_empty()
+                    || ctx.enabled_modules.contains(&module)
+                    || !ctx.known_modules.contains(&module)
+                {
                     continue;
                 }
             }
@@ -74,7 +83,9 @@ impl Rules {
                 }
                 out
             };
-            return Some(json!({"rule": rule.id, "title": fill(&rule.title), "explain": fill(&rule.explain), "fix": fill(&rule.fix)}));
+            return Some(
+                json!({"rule": rule.id, "title": fill(&rule.title), "explain": fill(&rule.explain), "fix": fill(&rule.fix)}),
+            );
         }
         None
     }
@@ -92,14 +103,25 @@ pub struct Context {
     pub known_modules: Vec<String>,
 }
 
-pub fn modules_in(conf_text: &str, enabled_only: bool) -> Vec<String> {
-    let pattern = if enabled_only {
-        r"(?m)^[ \t]*#define[ \t]+HAL_([A-Z0-9_]+)_MODULE_ENABLED"
-    } else {
-        r"(?m)HAL_([A-Z0-9_]+)_MODULE_ENABLED"
+/// Which HAL `#define HAL_*_MODULE_ENABLED` lines `modules_in` extracts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModuleScope {
+    /// Only active uncommented `#define HAL_*_MODULE_ENABLED` lines.
+    EnabledOnly,
+    /// Every `HAL_*_MODULE_ENABLED` token (including commented lines in template headers).
+    AllDeclared,
+}
+
+pub fn modules_in(conf_text: &str, scope: ModuleScope) -> Vec<String> {
+    let pattern = match scope {
+        ModuleScope::EnabledOnly => r"(?m)^[ \t]*#define[ \t]+HAL_([A-Z0-9_]+)_MODULE_ENABLED",
+        ModuleScope::AllDeclared => r"(?m)HAL_([A-Z0-9_]+)_MODULE_ENABLED",
     };
     let re = Regex::new(pattern).expect("regex");
-    let mut out: Vec<String> = re.captures_iter(conf_text).map(|c| c[1].to_string()).collect();
+    let mut out: Vec<String> = re
+        .captures_iter(conf_text)
+        .map(|c| c[1].to_string())
+        .collect();
     out.sort();
     out.dedup();
     out
@@ -107,9 +129,18 @@ pub fn modules_in(conf_text: &str, enabled_only: bool) -> Vec<String> {
 
 /// Byte column (1-based) → UTF-16 column (1-based) on that line of the file.
 fn utf16_column(file: &Path, line: u64, byte_col: u64) -> u64 {
-    let Ok(text) = std::fs::read(file) else { return byte_col };
-    let Some(content) = text.split(|b| *b == b'\n').nth(line.saturating_sub(1) as usize) else { return byte_col };
-    let end = (byte_col.saturating_sub(1) as usize).min(content.len());
+    let Ok(text) = std::fs::read(file) else {
+        return byte_col;
+    };
+    let Ok(line_index) = usize::try_from(line.saturating_sub(1)) else {
+        return byte_col;
+    };
+    let Some(content) = text.split(|b| *b == b'\n').nth(line_index) else {
+        return byte_col;
+    };
+    let end = usize::try_from(byte_col.saturating_sub(1))
+        .unwrap_or(usize::MAX)
+        .min(content.len());
     let prefix = String::from_utf8_lossy(&content[..end]);
     prefix.encode_utf16().count() as u64 + 1
 }
@@ -124,12 +155,21 @@ pub struct Parser {
 
 impl Parser {
     pub fn new(ctx: Context, rules: Rules) -> Self {
-        Self { ctx, rules, items: Vec::new(), cmake_error: None }
+        Self {
+            ctx,
+            rules,
+            items: Vec::new(),
+            cmake_error: None,
+        }
     }
 
     fn resolve(&self, file: &str) -> PathBuf {
         let path = PathBuf::from(file);
-        if path.is_absolute() { path } else { self.ctx.build_dir.join(path) }
+        if path.is_absolute() {
+            path
+        } else {
+            self.ctx.build_dir.join(path)
+        }
     }
 
     fn display(&self, path: &Path) -> (String, bool) {
@@ -162,7 +202,11 @@ impl Parser {
         if let Some(c) = gcc.captures(line) {
             let path = self.resolve(&c["file"]);
             let (file, in_sdk) = self.display(&path);
-            let severity = if c["sev"].contains("error") { "error" } else { &c["sev"] };
+            let severity = if c["sev"].contains("error") {
+                "error"
+            } else {
+                &c["sev"]
+            };
             let line_no: u64 = c["line"].parse().unwrap_or(1);
             let byte_col: u64 = c["col"].parse().unwrap_or(1);
             if severity == "note" {
@@ -193,10 +237,14 @@ impl Parser {
         } else if let Some(c) = ld_plain.captures(line) {
             let message = c["msg"].to_string();
             // "will not fit" always precedes the overflow line that says by how much.
-            if message.contains("will not fit") || self.items.iter().any(|i| i["message"] == message.as_str()) {
+            if message.contains("will not fit")
+                || self.items.iter().any(|i| i["message"] == message.as_str())
+            {
                 return;
             }
-            self.push(json!({"source": "linker", "severity": "error", "file": null, "message": message}));
+            self.push(
+                json!({"source": "linker", "severity": "error", "file": null, "message": message}),
+            );
         } else if let Some(c) = cmake.captures(line) {
             let path = self.resolve(&c["file"]);
             let (file, _) = self.display(&path);
@@ -211,7 +259,11 @@ impl Parser {
                     self.push(done);
                 }
             } else if line.starts_with(' ') {
-                let joined = format!("{} {}", pending["message"].as_str().unwrap_or_default(), text);
+                let joined = format!(
+                    "{} {}",
+                    pending["message"].as_str().unwrap_or_default(),
+                    text
+                );
                 pending["message"] = json!(joined.trim());
             }
         }
@@ -227,7 +279,9 @@ impl Parser {
 
 /// `--print-memory-usage` table → `{FLASH: {used, size, percent}, RAM: …}`.
 pub fn capacity(output: &str) -> Value {
-    let row = Regex::new(r"^\s*([A-Z0-9_]+):\s+(\d+)\s*(B|KB|MB|GB)\s+(\d+)\s*(B|KB|MB|GB)\s+([\d.]+)%").expect("regex");
+    let row =
+        Regex::new(r"^\s*([A-Z0-9_]+):\s+(\d+)\s*(B|KB|MB|GB)\s+(\d+)\s*(B|KB|MB|GB)\s+([\d.]+)%")
+            .expect("regex");
     let scale = |unit: &str| match unit {
         "KB" => 1024,
         "MB" => 1024 * 1024,
@@ -240,7 +294,10 @@ pub fn capacity(output: &str) -> Value {
             let used = c[2].parse::<u64>().unwrap_or(0) * scale(&c[3]);
             let size = c[4].parse::<u64>().unwrap_or(0) * scale(&c[5]);
             let percent: f64 = c[6].parse().unwrap_or(0.0);
-            regions.insert(c[1].to_string(), json!({"used": used, "size": size, "percent": percent}));
+            regions.insert(
+                c[1].to_string(),
+                json!({"used": used, "size": size, "percent": percent}),
+            );
         }
     }
     Value::Object(regions)
@@ -251,7 +308,10 @@ mod tests {
     use super::*;
 
     fn parser() -> Parser {
-        let rules = Rules::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32/diagnostics.zh-CN.json"));
+        let rules = Rules::load(
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../scope-extension/resources/stm32/diagnostics.zh-CN.json"),
+        );
         let ctx = Context {
             project: PathBuf::from("/p"),
             build_dir: PathBuf::from("/p/build/debug"),
@@ -282,7 +342,9 @@ mod tests {
     #[test]
     fn enabled_module_falls_back_to_generic_rule() {
         let mut p = parser();
-        p.line("/p/Core/Src/main.c:12:5: error: implicit declaration of function 'HAL_GPIO_Toggle'");
+        p.line(
+            "/p/Core/Src/main.c:12:5: error: implicit declaration of function 'HAL_GPIO_Toggle'",
+        );
         p.line("/p/Core/Src/main.c:13:5: error: implicit declaration of function 'HAL_Foo_Bar'");
         let items = p.finish();
         assert_eq!(items[0]["explanation"]["rule"], "implicit-declaration");
@@ -301,7 +363,12 @@ mod tests {
         assert_eq!(items[0]["explanation"]["rule"], "undefined-reference");
         assert_eq!(items[0]["line"], 30);
         assert_eq!(items[1]["explanation"]["rule"], "ram-overflow");
-        assert!(items[1]["explanation"]["title"].as_str().unwrap().contains("4096"));
+        assert!(
+            items[1]["explanation"]["title"]
+                .as_str()
+                .unwrap()
+                .contains("4096")
+        );
     }
 
     #[test]
@@ -315,10 +382,31 @@ mod tests {
         let items = p.finish();
         assert_eq!(items[0]["source"], "linker");
         assert_eq!(items[0]["explanation"]["rule"], "flash-reserved");
-        assert!(items[0]["explanation"]["title"].as_str().unwrap().contains("1 KB"));
-        let rules: Vec<&str> = items[1..].iter().map(|i| i["explanation"]["rule"].as_str().unwrap()).collect();
-        assert_eq!(rules, ["hook-failed", "hook-timeout", "hook-start", "hook-missing-output"]);
-        assert!(items[1]["explanation"]["title"].as_str().unwrap().contains("font"));
+        assert!(
+            items[0]["explanation"]["title"]
+                .as_str()
+                .unwrap()
+                .contains("1 KB")
+        );
+        let rules: Vec<&str> = items[1..]
+            .iter()
+            .map(|i| i["explanation"]["rule"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            rules,
+            [
+                "hook-failed",
+                "hook-timeout",
+                "hook-start",
+                "hook-missing-output"
+            ]
+        );
+        assert!(
+            items[1]["explanation"]["title"]
+                .as_str()
+                .unwrap()
+                .contains("font")
+        );
     }
 
     #[test]

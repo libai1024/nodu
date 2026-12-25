@@ -1,6 +1,6 @@
 # Nodu 文档导航
 
-[产品与使用说明](../README.md) · [当前版本](../VERSION) · [源码开发](../desktop/README.md) · [0.2.2 发布说明](releases/0.2.2.md)
+[产品与使用说明](../README.md) · [当前版本](../VERSION) · [源码开发](../desktop/README.md) · [增量自动更新](auto-update.md) · [0.2.4 说明](0.2.4/README.md) · [0.2.2 发布说明](releases/0.2.2.md)
 
 当前源码已整合 STM32 HAL 开发、AI 教学、独立工作台与新极简界面。实际发行内容、安装包平台和验证结果以对应 Release 为准。历史目录按当时版本保留，不将旧文档中的“待开发”或“已完成”直接套用到最新版本。
 
@@ -9,6 +9,7 @@
 | 入口 | 内容 |
 | --- | --- |
 | [`nodu` 命令行与 MCP](cli.md) | PATH 安装、全命令参考、`--json` 输出与退出码、MCP Server 接入与安全边界 |
+| [增量自动更新与静态发版](auto-update.md) | 分层 CAS、`NoduPatch v1` 二进制差分、`Ed25519` 离线验签、双路径原子更新与静态发版流程 |
 | [`nodu.json` 工程配置](nodu-json.md) | 全部配置字段参考、第三方库与钩子、Flash 保留区、中文字模、升级构建文件与外部 CMake |
 | [嵌入式开发工作台](embedded-workbench.md) | 在线调试、不停机实时观测与显存镜像、RTT、体积明细、Keil 导入、外设接线、工程交付与云端联调 |
 | [F103 综合实战指南](guides/f103-field-workflow.md) | 从第三方库、字模、保留参数区、体积控制到单根 ST-LINK 联调与 AI Agent 闭环 |

@@ -8,16 +8,15 @@ import type { Document, Element } from '@xmldom/xmldom';
 import { ProjectStatus } from '../common/nodu-embedded-protocol';
 import { KeilLayout, readLinkerLayout, scatterFor } from './nodu-keil-layout';
 import { checkCompilerArguments, sourceCompatibility, CompatibilityIssue } from './nodu-keil-compatibility';
-import { KeilResult, KeilStatus, keilLibraryOf, keilLibraryRoots, supportsKeil } from '../common/nodu-keil';
+import { KeilResult, KeilStatus, keilLibraryOf, keilLibraryRoots, requireKeilChipSpec, supportsKeil } from '../common/nodu-keil';
 
 const PROJECT = 'Nodu.uvprojx';
 const STATE = '.nodu-keil.json';
 const names = ['Nodu AC6', 'Nodu AC5'];
 function deviceInfo(project: ProjectStatus) {
-    const clock = project.manifest.build?.clockHz ?? project.board?.clock?.sysclk ?? (project.chip.id === 'STM32F407ZGTx' ? 168000000 : 64000000);
-    return project.chip.id === 'STM32F407ZGTx'
-        ? { clock, device: 'STM32F407ZG', startup: 'startup_stm32f407xx.s', cpu: 'Cortex-M4', algorithm: 'STM32F4xx_1024', svd: 'STM32F40x.svd', series: 'STM32F4xx' }
-        : { clock, device: 'STM32F103C8', startup: 'startup_stm32f103xb.s', cpu: 'Cortex-M3', algorithm: 'STM32F10x_128', svd: 'STM32F103xx.svd', series: 'STM32F1xx' };
+    const spec = requireKeilChipSpec(project.chip?.id);
+    const clock = project.manifest.build?.clockHz ?? project.board?.clock?.sysclk ?? spec.defaultClock;
+    return { ...spec, clock };
 }
 /** µVision Warnings drop-down: 1 = No Warnings (AC5 -W). Nodu targets already use it; quiet files pin it. */
 const targetWarnings = 1, noWarnings = 1;
@@ -223,7 +222,7 @@ function projectXml(defines: string[], includes: string[], app: string[], librar
     const group = (name: string, files: string[], i: number) => `<Group><GroupName>${xml(name)}</GroupName><Files>${files.map(file => `<File><FileName>${xml(basename(file.replace(/\\/g, '/')))}</FileName><FileType>${/\.s$/i.test(file) ? 2 : 1}</FileType><FilePath>${xml(win(file))}</FilePath>${fileOptions(file, i)}</File>`).join('')}</Files></Group>`;
     const flash = stLinkDriver;
     return `<?xml version="1.0" encoding="UTF-8"?>\n<Project xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="project_projx.xsd"><SchemaVersion>2.1</SchemaVersion><Header>### uVision Project, (C) Keil Software</Header><Targets>${names.map((name, i) => `<Target><TargetName>${name}</TargetName><ToolsetNumber>0x4</ToolsetNumber><ToolsetName>ARM-ADS</ToolsetName><uAC6>${i === 0 ? 1 : 0}</uAC6><TargetOption>
-<TargetCommonOption><Device>${device.device}</Device><Vendor>STMicroelectronics</Vendor><Cpu>IRAM(0x${layout.ramBase.toString(16)},0x${layout.ramSize.toString(16)}) IROM(0x${layout.flashBase.toString(16)},0x${layout.flashSize.toString(16)}) CPUTYPE("${device.cpu}") ${device.cpu === 'Cortex-M4' ? 'FPU2 ' : ''}CLOCK(${device.clock}) ELITTLE</Cpu><FlashDriverDll>UL2CM3(-S0 -C0 -P0 -FD20000000 -FC800 -FN1 -FF0${device.algorithm} -FS08000000 -FL0${device.device === 'STM32F407ZG' ? '100000' : '10000'} -FP0($$Device:${device.device}$Flash\\${device.algorithm}.FLM))</FlashDriverDll><SFDFile>$$Device:${device.device}$SVD\\${device.svd}</SFDFile><UseEnv>0</UseEnv><OutputDirectory>.\\Objects\\AC${i === 0 ? 6 : 5}\\</OutputDirectory><OutputName>firmware</OutputName><CreateExecutable>1</CreateExecutable><CreateHexFile>1</CreateHexFile><DebugInformation>1</DebugInformation><BrowseInformation>0</BrowseInformation><ListingPath>.\\Listings\\AC${i === 0 ? 6 : 5}\\</ListingPath><HexFormatSelection>1</HexFormatSelection></TargetCommonOption>
+<TargetCommonOption><Device>${device.device}</Device><Vendor>STMicroelectronics</Vendor><Cpu>IRAM(0x${layout.ramBase.toString(16)},0x${layout.ramSize.toString(16)}) IROM(0x${layout.flashBase.toString(16)},0x${layout.flashSize.toString(16)}) CPUTYPE("${device.cpu}") ${device.cpu === 'Cortex-M4' ? 'FPU2 ' : ''}CLOCK(${device.clock}) ELITTLE</Cpu><FlashDriverDll>UL2CM3(-S0 -C0 -P0 -FD20000000 -FC800 -FN1 -FF0${device.algorithm} -FS08000000 -FL0${device.flashHexLen} -FP0($$Device:${device.device}$Flash\\${device.algorithm}.FLM))</FlashDriverDll><SFDFile>$$Device:${device.device}$SVD\\${device.svd}</SFDFile><UseEnv>0</UseEnv><OutputDirectory>.\\Objects\\AC${i === 0 ? 6 : 5}\\</OutputDirectory><OutputName>firmware</OutputName><CreateExecutable>1</CreateExecutable><CreateHexFile>1</CreateHexFile><DebugInformation>1</DebugInformation><BrowseInformation>0</BrowseInformation><ListingPath>.\\Listings\\AC${i === 0 ? 6 : 5}\\</ListingPath><HexFormatSelection>1</HexFormatSelection></TargetCommonOption>
 <CommonProperty><UseCPPCompiler>0</UseCPPCompiler><IncludeInBuild>1</IncludeInBuild><StopOnExitCode>3</StopOnExitCode></CommonProperty>
 <DllOption><SimDllName>SARMCM3.DLL</SimDllName><SimDlgDll>DCM.DLL</SimDlgDll><SimDlgDllArguments>-pCM3</SimDlgDllArguments><TargetDllName>SARMCM3.DLL</TargetDllName><TargetDlgDll>TCM.DLL</TargetDlgDll><TargetDlgDllArguments>-pCM3</TargetDlgDllArguments></DllOption>
 <DebugOption><Simulator><UseSimulator>0</UseSimulator></Simulator><Target><UseTarget>1</UseTarget><LoadApplicationAtStartup>1</LoadApplicationAtStartup><RunToMain>1</RunToMain></Target><RunDebugAfterBuild>0</RunDebugAfterBuild><TargetSelection>11</TargetSelection><TargetDlls><Driver>${flash}</Driver></TargetDlls></DebugOption>
@@ -234,7 +233,7 @@ ${compilerOptions(i, defines, includes)}<Aads><interw>1</interw><Ropi>0</Ropi><R
 }
 
 function optionsXml(device: ReturnType<typeof deviceInfo>): string {
-    const config = `-O206 -S0 -C0 -P00 -N00("ARM CoreSight SW-DP") -D00(1BA01477) -L00(0) -TO18 -TC1000000 -TP21 -TDS8007 -TDT0 -TDC1F -TIEFFFFFFFF -TIP8 -FO15 -FD20000000 -FC800 -FN1 -FF0${device.algorithm}.FLM -FS08000000 -FL0${device.device === 'STM32F407ZG' ? '100000' : '10000'} -FP0($$Device:${device.device}$Flash\\${device.algorithm}.FLM)`;
+    const config = `-O206 -S0 -C0 -P00 -N00("ARM CoreSight SW-DP") -D00(1BA01477) -L00(0) -TO18 -TC1000000 -TP21 -TDS8007 -TDT0 -TDC1F -TIEFFFFFFFF -TIP8 -FO15 -FD20000000 -FC800 -FN1 -FF0${device.algorithm}.FLM -FS08000000 -FL0${device.flashHexLen} -FP0($$Device:${device.device}$Flash\\${device.algorithm}.FLM)`;
     return `<?xml version="1.0" encoding="UTF-8"?><ProjectOpt xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="project_optx.xsd"><SchemaVersion>1.0</SchemaVersion><Header>### uVision Project, (C) Keil Software</Header>${names.map(name => `<Target><TargetName>${name}</TargetName><ToolsetNumber>0x4</ToolsetNumber><ToolsetName>ARM-ADS</ToolsetName><TargetOption><DebugOpt><uSim>0</uSim><uTrg>1</uTrg><tLdApp>1</tLdApp><tGomain>1</tGomain><nTsel>11</nTsel><pMon>${stLinkDriver}</pMon></DebugOpt><TargetDriverDllRegistry><SetRegEntry><Number>0</Number><Key>ST-LINKIII-KEIL_SWO</Key><Name>${xml(config)}</Name></SetRegEntry></TargetDriverDllRegistry></TargetOption></Target>`).join('')}</ProjectOpt>`;
 }
 
@@ -349,7 +348,7 @@ async function generateLocked(project: ProjectStatus, compileFile: string, resou
         for (const value of unitIncludes) includes.add(value);
         units.set(mapped, { defines: unitDefines, includes: [...new Set(unitIncludes)], optimize: gccOptimization(args), quiet: args.includes('-w') });
     }
-    if (!app.length || !hal.length || !defines.has(project.chip.id === 'STM32F407ZGTx' ? 'STM32F407xx' : 'STM32F103xB')) fail('keilConfiguration', '构建信息不完整，请检查 Nodu 工程的 CMake 配置。');
+    if (!app.length || !hal.length || !defines.has(device.define)) fail('keilConfiguration', '构建信息不完整，请检查 Nodu 工程的 CMake 配置。');
     if ([...defines, ...includes].some(s => /[;\r\n]/.test(s))) fail('keilConfiguration', '宏或路径包含 Keil 不支持的分隔符。');
     const all = [...units.values()], applicationUnits = app.map(path => units.get(path)!);
     const commonDefines = all[0].defines.filter(d => all.every(u => u.defines.includes(d)));
@@ -371,7 +370,7 @@ async function generateLocked(project: ProjectStatus, compileFile: string, resou
     const desired = projectXml(commonDefines, commonIncludes, [...new Set(app)].sort(), libraryGroups, [...new Set(hal)].sort(), project.preset === 'release', layout, device, overrides);
     const assets = new Map<string, Buffer>();
     await collect(join(sdkRoot, 'Drivers'), sdkRoot, assets, 'Drivers');
-    for (const header of ['cmsis_compiler.h', 'cmsis_armcc.h', 'cmsis_armclang.h', device.cpu === 'Cortex-M4' ? 'core_cm4.h' : 'core_cm3.h']) {
+    for (const header of ['cmsis_compiler.h', 'cmsis_armcc.h', 'cmsis_armclang.h', device.cmsisCoreHeader]) {
         if (!assets.has(`Drivers/CMSIS/Include/${header}`)) fail('keilSdkMissing', `SDK 缺少 Arm Compiler 必需的 ${header}；不能用 GCC 专用头文件代替。请修复或更新完整 STM32 工具包后重试。`);
     }
     const startup = (await fs.readFile(join(resources, 'keil', device.startup), 'utf8'))
@@ -382,7 +381,7 @@ async function generateLocked(project: ProjectStatus, compileFile: string, resou
     const vectorBytes = [...vectorBlock.matchAll(/^\s+DCD\s+([^;\r\n]+)/gm)].reduce((bytes, m) => bytes + 4 * m[1].split(',').length, 0);
     assets.set('retarget_arm.c', Buffer.from(runtime)); assets.set(`${device.device}.sct`, Buffer.from(scatterFor(layout, device.startup, vectorBytes)));
     assets.set('compatibility.json', Buffer.from(JSON.stringify({ schema: 1, sourceSharing: true, layout, compiler: { enums: '32-bit (GCC ABI)', ac5: 'C99, UTF-8 locale C', optimization: 'size', sourceContract: 'ISO C99; standard headers; no automatic source rewriting', diagnosticDifferences: [...diagnosticFlags] } }, null, 2) + '\n'));
-    assets.set('LICENSE-startup.md', await fs.readFile(join(resources, project.chip.id === 'STM32F407ZGTx' ? 'keil/LICENSE-f4.md' : 'keil/LICENSE.md')));
+    assets.set('LICENSE-startup.md', await fs.readFile(join(resources, device.licenseFile)));
     assets.set('startup-sources.json', await fs.readFile(join(resources, 'keil/sources.json')));
     const issues: CompatibilityIssue[] = [];
     const checked = new Set<string>();

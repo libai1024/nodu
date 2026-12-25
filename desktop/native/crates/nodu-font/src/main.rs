@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MIT
 // `nodu-font`: standalone entry for debugging font generation and building the bundled fonts.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use nodu_font::{FontError, FontSource, Layout, LoadedFont, bdf, collect, generate_project, hex, load_builtin, load_file, pack};
+use nodu_font::{
+    AsciiSet, FontError, FontFileFormat, FontSource, Layout, LoadedFont, bdf, collect,
+    generate_project, hex, load_builtin, load_file, pack,
+};
 
 const USAGE: &str = "nodu-font — Nodu 点阵字模工具
 
@@ -50,21 +54,35 @@ impl Args {
             }
             i += 1;
         }
-        Ok(Self { positional, options })
+        Ok(Self {
+            positional,
+            options,
+        })
     }
 
     fn check(&self, allowed: &[&str], positional: usize) -> Result<(), String> {
-        if let Some((name, _)) = self.options.iter().find(|(n, _)| !allowed.contains(&n.as_str())) {
+        if let Some((name, _)) = self
+            .options
+            .iter()
+            .find(|(n, _)| !allowed.contains(&n.as_str()))
+        {
             return Err(format!("不认识的选项 {name}"));
         }
         if self.positional.len() != positional {
-            return Err(format!("需要 {positional} 个参数，实际 {} 个", self.positional.len()));
+            return Err(format!(
+                "需要 {positional} 个参数，实际 {} 个",
+                self.positional.len()
+            ));
         }
         Ok(())
     }
 
     fn all(&self, name: &str) -> Vec<String> {
-        self.options.iter().filter(|(n, _)| n == name).filter_map(|(_, v)| v.clone()).collect()
+        self.options
+            .iter()
+            .filter(|(n, _)| n == name)
+            .filter_map(|(_, v)| v.clone())
+            .collect()
     }
 
     fn one(&self, name: &str) -> Option<String> {
@@ -76,11 +94,15 @@ impl Args {
     }
 
     fn project(&self) -> PathBuf {
-        self.one("--project").map_or_else(|| PathBuf::from("."), PathBuf::from)
+        self.one("--project")
+            .map_or_else(|| PathBuf::from("."), PathBuf::from)
     }
 
     fn fonts_dir(&self) -> Result<PathBuf, String> {
-        self.one("--fonts-dir").or_else(|| std::env::var("NODU_FONTS_DIR").ok()).map(PathBuf::from).ok_or_else(|| "需要 --fonts-dir 或环境变量 NODU_FONTS_DIR".to_owned())
+        self.one("--fonts-dir")
+            .or_else(|| std::env::var("NODU_FONTS_DIR").ok())
+            .map(PathBuf::from)
+            .ok_or_else(|| "需要 --fonts-dir 或环境变量 NODU_FONTS_DIR".to_owned())
     }
 }
 
@@ -115,20 +137,52 @@ fn open_font(spec: &str, args: &Args) -> Result<LoadedFont, Failure> {
     if spec.starts_with("builtin:") {
         return Ok(load_builtin(&args.fonts_dir()?, spec)?);
     }
-    if Path::new(spec).extension().is_some_and(|e| e.eq_ignore_ascii_case("nfnt")) {
+    if Path::new(spec)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("nfnt"))
+    {
         let data = std::fs::read(spec).map_err(|e| io_error(&format!("无法读取 {spec}"), &e))?;
-        return Ok(LoadedFont { font: pack::decode(&data)?, label: spec.to_owned(), sha256: String::new() });
+        return Ok(LoadedFont {
+            font: pack::decode(&data)?,
+            label: spec.to_owned(),
+            sha256: String::new(),
+        });
     }
-    let config = nodu_font::FontConfig { name: "cli".into(), font: spec.to_owned(), scan: Vec::new(), exclude: Vec::new(), extra: String::new(), output: "x.c".into(), symbol: "x".into(), layout: Layout::default(), ascii: false, header: false };
-    let hex = matches!(config.source()?, FontSource::Hex(_));
-    Ok(load_file(&args.project(), spec, hex)?)
+    let config = nodu_font::FontConfig {
+        name: "cli".into(),
+        font: spec.to_owned(),
+        scan: Vec::new(),
+        exclude: Vec::new(),
+        extra: String::new(),
+        output: "x.c".into(),
+        symbol: "x".into(),
+        layout: Layout::default(),
+        ascii: false,
+        header: false,
+    };
+    let format = match config.source()? {
+        FontSource::Hex(_) => FontFileFormat::Hex,
+        FontSource::Bdf(_) | FontSource::Builtin(_) => FontFileFormat::Bdf,
+    };
+    Ok(load_file(&args.project(), spec, format)?)
 }
 
 fn parse_ranges(values: &[String]) -> Result<Vec<(u32, u32)>, String> {
     let mut ranges = Vec::new();
-    for item in values.iter().flat_map(|v| v.split(',')).map(str::trim).filter(|s| !s.is_empty()) {
+    for item in values
+        .iter()
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let (a, b) = item.split_once('-').unwrap_or((item, item));
-        let parse = |s: &str| u32::from_str_radix(s.trim().trim_start_matches("U+").trim_start_matches("u+"), 16).map_err(|_| format!("范围 {item} 无效，应为十六进制，如 4E00-9FFF"));
+        let parse = |s: &str| {
+            u32::from_str_radix(
+                s.trim().trim_start_matches("U+").trim_start_matches("u+"),
+                16,
+            )
+            .map_err(|_| format!("范围 {item} 无效，应为十六进制，如 4E00-9FFF"))
+        };
         let (a, b) = (parse(a)?, parse(b)?);
         if a > b {
             return Err(format!("范围 {item} 的起点大于终点"));
@@ -139,19 +193,41 @@ fn parse_ranges(values: &[String]) -> Result<Vec<(u32, u32)>, String> {
 }
 
 fn notice_from_file(text: &str) -> String {
-    let body = text.lines().position(|l| l.starts_with("-----") || l.starts_with("SIL OPEN FONT LICENSE")).unwrap_or(usize::MAX);
+    let body = text
+        .lines()
+        .position(|l| l.starts_with("-----") || l.starts_with("SIL OPEN FONT LICENSE"))
+        .unwrap_or(usize::MAX);
     let lines: Vec<&str> = text.lines().take(body).collect();
     lines.join("\n").trim().to_owned()
 }
 
 fn convert(args: &Args) -> Result<(), Failure> {
-    args.check(&["--input", "--output", "--range", "--family", "--version", "--license", "--notice", "--notice-file"], 0)?;
+    args.check(
+        &[
+            "--input",
+            "--output",
+            "--range",
+            "--family",
+            "--version",
+            "--license",
+            "--notice",
+            "--notice-file",
+        ],
+        0,
+    )?;
     let input = args.one("--input").ok_or("需要 --input")?;
     let output = args.one("--output").ok_or("需要 --output")?;
     let data = std::fs::read(&input).map_err(|e| io_error(&format!("无法读取 {input}"), &e))?;
-    let text = String::from_utf8(data).map_err(|_| Failure::Font(FontError::invalid(format!("{input} 不是 UTF-8 文本。"))))?;
-    let is_hex = Path::new(&input).extension().is_some_and(|e| e.eq_ignore_ascii_case("hex"));
-    let mut font = if is_hex { hex::parse(&text)? } else { bdf::parse(&text)? };
+    let text = String::from_utf8(data)
+        .map_err(|_| Failure::Font(FontError::invalid(format!("{input} 不是 UTF-8 文本。"))))?;
+    let is_hex = Path::new(&input)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("hex"));
+    let mut font = if is_hex {
+        hex::parse(&text)?
+    } else {
+        bdf::parse(&text)?
+    };
     let ranges = parse_ranges(&args.all("--range"))?;
     if !ranges.is_empty() {
         font = font.subset(&ranges);
@@ -163,7 +239,11 @@ fn convert(args: &Args) -> Result<(), Failure> {
         font.version = version;
     }
     font.license = args.one("--license");
-    let notices: Vec<&(String, Option<String>)> = args.options.iter().filter(|(n, _)| n == "--notice" || n == "--notice-file").collect();
+    let notices: Vec<&(String, Option<String>)> = args
+        .options
+        .iter()
+        .filter(|(n, _)| n == "--notice" || n == "--notice-file")
+        .collect();
     if !notices.is_empty() {
         font.notices = Vec::new();
         for (kind, value) in notices {
@@ -171,7 +251,8 @@ fn convert(args: &Args) -> Result<(), Failure> {
             if kind == "--notice" {
                 font.notices.push(value);
             } else {
-                let text = std::fs::read_to_string(&value).map_err(|e| io_error(&format!("无法读取 {value}"), &e))?;
+                let text = std::fs::read_to_string(&value)
+                    .map_err(|e| io_error(&format!("无法读取 {value}"), &e))?;
                 font.notices.push(notice_from_file(&text));
             }
         }
@@ -181,8 +262,16 @@ fn convert(args: &Args) -> Result<(), Failure> {
         return Err(FontError::new("fontCorrupt", "转换结果解码后与输入不一致。").into());
     }
     std::fs::write(&output, &packed).map_err(|e| io_error(&format!("无法写入 {output}"), &e))?;
-    let digest: String = sha2::Digest::finalize(<sha2::Sha256 as sha2::Digest>::new_with_prefix(&packed)).iter().map(|b| format!("{b:02x}")).collect();
-    println!("{}", serde_json::json!({ "output": output, "glyphs": font.glyphs.len(), "bytes": packed.len(), "sha256": digest }));
+    let raw_digest =
+        sha2::Digest::finalize(<sha2::Sha256 as sha2::Digest>::new_with_prefix(&packed));
+    let mut digest = String::with_capacity(raw_digest.len() * 2);
+    for &b in &raw_digest {
+        let _ = write!(digest, "{b:02x}");
+    }
+    println!(
+        "{}",
+        serde_json::json!({ "output": output, "glyphs": font.glyphs.len(), "bytes": packed.len(), "sha256": digest })
+    );
     Ok(())
 }
 
@@ -190,10 +279,13 @@ fn info(args: &Args) -> Result<(), Failure> {
     args.check(&["--project", "--fonts-dir"], 1)?;
     let loaded = open_font(&args.positional[0], args)?;
     let font = &loaded.font;
-    let widths: std::collections::BTreeMap<u8, usize> = font.glyphs.iter().fold(std::collections::BTreeMap::new(), |mut m, g| {
-        *m.entry(g.advance).or_default() += 1;
-        m
-    });
+    let widths: std::collections::BTreeMap<u8, usize> =
+        font.glyphs
+            .iter()
+            .fold(std::collections::BTreeMap::new(), |mut m, g| {
+                *m.entry(g.advance).or_default() += 1;
+                m
+            });
     println!(
         "{}",
         serde_json::json!({ "label": loaded.label, "family": font.family, "version": font.version, "pixelSize": font.pixel_size, "ascent": font.ascent, "descent": font.descent,
@@ -206,16 +298,49 @@ fn render(args: &Args) -> Result<(), Failure> {
     args.check(&["--project", "--fonts-dir", "--layout"], 2)?;
     let loaded = open_font(&args.positional[0], args)?;
     let font = &loaded.font;
-    let layout = args.one("--layout").map(|l| Layout::parse(&l).ok_or(format!("不认识的布局 {l}"))).transpose()?;
-    let cells: Vec<_> = args.positional[1].chars().map(|c| font.get(c as u32).map_or_else(|| font.placeholder(c as u32), |g| font.cell(g))).collect();
+    let layout = args
+        .one("--layout")
+        .map(|l| Layout::parse(&l).ok_or(format!("不认识的布局 {l}")))
+        .transpose()?;
+    let cells: Vec<_> = args.positional[1]
+        .chars()
+        .map(|c| {
+            font.get(c as u32)
+                .map_or_else(|| font.placeholder(c as u32), |g| font.cell(g))
+        })
+        .collect();
     for y in 0..usize::from(font.height()) {
-        let line: String = cells.iter().map(|cell| (0..usize::from(cell.width)).map(|x| if cell.pixel(x, y) { '#' } else { '.' }).collect::<String>()).collect::<Vec<_>>().join(" ");
+        let line: String = cells
+            .iter()
+            .map(|cell| {
+                (0..usize::from(cell.width))
+                    .map(|x| if cell.pixel(x, y) { '#' } else { '.' })
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
         println!("{line}");
     }
     for cell in &cells {
-        let mut line = format!("U+{:04X} 宽 {} 前进 {}{}", cell.code, cell.width, cell.advance, if cell.placeholder { " 缺字" } else { "" });
+        let mut line = format!(
+            "U+{:04X} 宽 {} 前进 {}{}",
+            cell.code,
+            cell.width,
+            cell.advance,
+            if cell.placeholder { " 缺字" } else { "" }
+        );
         if let Some(layout) = layout {
-            line.push_str(&format!(" {}: {}", layout.name(), layout.encode(cell).iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ")));
+            let _ = write!(
+                line,
+                " {}: {}",
+                layout.name(),
+                layout
+                    .encode(cell)
+                    .iter()
+                    .map(|b| format!("{b:02X}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
         }
         println!("{line}");
     }
@@ -223,15 +348,44 @@ fn render(args: &Args) -> Result<(), Failure> {
 }
 
 fn scan(args: &Args) -> Result<(), Failure> {
-    args.check(&["--project", "--scan", "--exclude", "--extra", "--ascii", "--json"], 0)?;
+    args.check(
+        &[
+            "--project",
+            "--scan",
+            "--exclude",
+            "--extra",
+            "--ascii",
+            "--json",
+        ],
+        0,
+    )?;
     let root = args.project();
-    let collected = collect(&root, &args.all("--scan"), &args.all("--exclude"), &args.one("--extra").unwrap_or_default(), args.flag("--ascii"), &[])?;
+    let ascii = if args.flag("--ascii") {
+        AsciiSet::Printable
+    } else {
+        AsciiSet::Exclude
+    };
+    let collected = collect(
+        &root,
+        &args.all("--scan"),
+        &args.all("--exclude"),
+        &args.one("--extra").unwrap_or_default(),
+        ascii,
+        &[],
+    )?;
     if args.flag("--json") {
         let chars: Vec<_> = collected.chars.iter().map(|(c, origin)| serde_json::json!({ "char": c.to_string(), "code": format!("U+{:04X}", *c as u32), "origin": origin })).collect();
-        println!("{}", serde_json::json!({ "files": collected.files, "chars": chars, "warnings": collected.warnings }));
+        println!(
+            "{}",
+            serde_json::json!({ "files": collected.files, "chars": chars, "warnings": collected.warnings })
+        );
     } else {
         println!("{}", collected.chars.keys().collect::<String>());
-        eprintln!("{} 个字符，扫描 {} 个文件", collected.chars.len(), collected.files.len());
+        eprintln!(
+            "{} 个字符，扫描 {} 个文件",
+            collected.chars.len(),
+            collected.files.len()
+        );
         for warning in &collected.warnings {
             eprintln!("警告：{}", warning.message);
         }
@@ -249,7 +403,18 @@ fn generate(args: &Args) -> Result<(), Failure> {
     }
     for outcome in &outcomes {
         let r = &outcome.result;
-        println!("{}：{} 个字形，{} 字节，{}{}", r.name, r.glyphs, r.bytes, r.output, if r.changed { "（已更新）" } else { "（无变化）" });
+        println!(
+            "{}：{} 个字形，{} 字节，{}{}",
+            r.name,
+            r.glyphs,
+            r.bytes,
+            r.output,
+            if r.changed {
+                "（已更新）"
+            } else {
+                "（无变化）"
+            }
+        );
         for warning in &outcome.warnings {
             eprintln!("警告：{}", warning.message);
         }
@@ -261,7 +426,8 @@ fn unpack(args: &Args) -> Result<(), Failure> {
     args.check(&["--output"], 1)?;
     let output = args.one("--output").ok_or("需要 --output")?;
     let data = std::fs::read(&args.positional[0]).map_err(|e| io_error("无法读取输入", &e))?;
-    std::fs::write(&output, bdf::write(&pack::decode(&data)?)).map_err(|e| io_error(&format!("无法写入 {output}"), &e))?;
+    std::fs::write(&output, bdf::write(&pack::decode(&data)?))
+        .map_err(|e| io_error(&format!("无法写入 {output}"), &e))?;
     Ok(())
 }
 
@@ -271,19 +437,21 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    let outcome = Args::parse(&raw[1..]).map_err(Failure::Usage).and_then(|args| match command.as_str() {
-        "generate" => generate(&args),
-        "scan" => scan(&args),
-        "render" => render(&args),
-        "info" => info(&args),
-        "convert" => convert(&args),
-        "unpack" => unpack(&args),
-        "help" | "--help" | "-h" => {
-            println!("{USAGE}");
-            Ok(())
-        }
-        other => Err(Failure::Usage(format!("不认识的命令 {other}"))),
-    });
+    let outcome = Args::parse(&raw[1..])
+        .map_err(Failure::Usage)
+        .and_then(|args| match command.as_str() {
+            "generate" => generate(&args),
+            "scan" => scan(&args),
+            "render" => render(&args),
+            "info" => info(&args),
+            "convert" => convert(&args),
+            "unpack" => unpack(&args),
+            "help" | "--help" | "-h" => {
+                println!("{USAGE}");
+                Ok(())
+            }
+            other => Err(Failure::Usage(format!("不认识的命令 {other}"))),
+        });
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(Failure::Usage(message)) => {
@@ -292,7 +460,10 @@ fn main() -> ExitCode {
         }
         Err(Failure::Font(e)) => {
             if raw.iter().any(|a| a == "--json") {
-                println!("{}", serde_json::json!({ "error": { "code": e.code, "message": e.message } }));
+                println!(
+                    "{}",
+                    serde_json::json!({ "error": { "code": e.code, "message": e.message } })
+                );
             } else {
                 eprintln!("错误（{}）：{}", e.code, e.message);
             }

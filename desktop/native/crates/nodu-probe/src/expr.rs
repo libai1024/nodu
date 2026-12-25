@@ -187,6 +187,7 @@ pub enum Plan {
 
 impl Plan {
     /// Address of the pointer to read before [`Plan::resolve`], for indirect plans.
+    #[must_use]
     pub fn pointer(&self) -> Option<u32> {
         match self {
             Self::Direct(_) => None,
@@ -196,6 +197,12 @@ impl Plan {
 
     /// The final target. Indirect plans need the pointer value, and the
     /// target must lie in `memory.ram` (contracts §1).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::BAD_EXPRESSION`] if `pointer_value` is missing for an indirect plan,
+    /// or [`code::NOT_IN_RAM`] if `pointer_value` is null, wraps 32-bit space, or points
+    /// outside `memory.ram`.
     pub fn resolve(&self, pointer_value: Option<u32>, memory: &MemoryMap) -> Result<Target> {
         match *self {
             Self::Direct(target) => Ok(target),
@@ -333,6 +340,11 @@ fn member(cursor: &mut Cursor, types: &TypeTable, name: &str, text: &str) -> Res
 }
 
 /// Resolve `expression` against the program's static layout.
+///
+/// # Errors
+///
+/// Returns [`code::NO_SYMBOL`], [`code::BAD_EXPRESSION`], or [`code::OBSERVE_UNSUPPORTED`]
+/// when the resolved target exceeds [`MAX_VALUE_BYTES`].
 pub fn plan(program: &Program, expression: &Expression) -> Result<Plan> {
     let plan = plan_unbounded(program, expression)?;
     let size = match plan {
@@ -351,6 +363,11 @@ pub fn plan(program: &Program, expression: &Expression) -> Result<Plan> {
 }
 
 /// [`plan`] without the size limit (framebuffers).
+///
+/// # Errors
+///
+/// Returns [`code::NO_SYMBOL`] when the base variable is missing, or [`code::BAD_EXPRESSION`]
+/// on invalid member/index/dereference steps.
 pub fn plan_unbounded(program: &Program, expression: &Expression) -> Result<Plan> {
     let text = expression.to_string();
     let types = &program.types;
@@ -432,6 +449,10 @@ pub fn plan_unbounded(program: &Program, expression: &Expression) -> Result<Plan
 }
 
 /// Parse and plan in one step.
+///
+/// # Errors
+///
+/// Propagates expression parsing or [`plan`] errors.
 pub fn plan_text(program: &Program, text: &str) -> Result<Plan> {
     plan(program, &text.parse()?)
 }

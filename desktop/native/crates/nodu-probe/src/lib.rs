@@ -9,6 +9,30 @@
 //!   commands reach OpenOCD ([`tcl::check_command`], [`openocd::check_config`]).
 //! - [`framebuffer`]: `ssd1306`, `ssd1306-col`, `mono-hmsb`, `rgb565`, `rgb565-be` to PNG.
 
+#![warn(
+    clippy::bool_comparison,
+    clippy::collapsible_if,
+    clippy::doc_markdown,
+    clippy::format_collect,
+    clippy::format_push_string,
+    clippy::if_not_else,
+    clippy::manual_div_ceil,
+    clippy::manual_let_else,
+    clippy::map_unwrap_or,
+    clippy::match_same_arms,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::needless_pass_by_value,
+    clippy::redundant_closure_for_method_calls,
+    clippy::similar_names,
+    clippy::single_match_else,
+    clippy::struct_excessive_bools,
+    clippy::unnecessary_wraps,
+    clippy::unreadable_literal,
+    clippy::unused_self
+)]
+
 pub mod dwarf;
 pub mod elf;
 pub mod error;

@@ -11,8 +11,73 @@ export interface KeilStatus {
 }
 export interface KeilResult { path: string; changed: boolean; created: boolean }
 
+export interface KeilChipSpec {
+    readonly id: 'STM32F103C8Tx' | 'STM32F407ZGTx';
+    readonly defaultClock: number;
+    readonly device: string;
+    readonly startup: string;
+    readonly cpu: 'Cortex-M3' | 'Cortex-M4';
+    readonly cmsisCoreHeader: string;
+    readonly algorithm: string;
+    readonly flashHexLen: string;
+    readonly svd: string;
+    readonly series: string;
+    readonly define: string;
+    readonly licenseFile: string;
+    readonly ccmSize: number;
+}
+
+export const KEIL_CHIP_SPECS: Readonly<Record<'STM32F103C8Tx' | 'STM32F407ZGTx', KeilChipSpec>> = {
+    STM32F103C8Tx: {
+        id: 'STM32F103C8Tx',
+        defaultClock: 64000000,
+        device: 'STM32F103C8',
+        startup: 'startup_stm32f103xb.s',
+        cpu: 'Cortex-M3',
+        cmsisCoreHeader: 'core_cm3.h',
+        algorithm: 'STM32F10x_128',
+        flashHexLen: '10000',
+        svd: 'STM32F103xx.svd',
+        series: 'STM32F1xx',
+        define: 'STM32F103xB',
+        licenseFile: 'keil/LICENSE.md',
+        ccmSize: 0,
+    },
+    STM32F407ZGTx: {
+        id: 'STM32F407ZGTx',
+        defaultClock: 168000000,
+        device: 'STM32F407ZG',
+        startup: 'startup_stm32f407xx.s',
+        cpu: 'Cortex-M4',
+        cmsisCoreHeader: 'core_cm4.h',
+        algorithm: 'STM32F4xx_1024',
+        flashHexLen: '100000',
+        svd: 'STM32F40x.svd',
+        series: 'STM32F4xx',
+        define: 'STM32F407xx',
+        licenseFile: 'keil/LICENSE-f4.md',
+        ccmSize: 65536,
+    },
+};
+
+export function keilChipSpec(chipId: string | undefined): KeilChipSpec | undefined {
+    if (!chipId || !Object.prototype.hasOwnProperty.call(KEIL_CHIP_SPECS, chipId)) return undefined;
+    return KEIL_CHIP_SPECS[chipId as keyof typeof KEIL_CHIP_SPECS];
+}
+
+export function requireKeilChipSpec(chipId: string | undefined): KeilChipSpec {
+    const spec = keilChipSpec(chipId);
+    if (!spec) {
+        throw Object.assign(
+            new Error(`支持 Nodu 原生 STM32F103C8T6 / STM32F407ZGT6 工程（当前芯片 ${chipId || '未知'} 尚未适配 Keil 导出）。`),
+            { code: 'keilUnsupported' },
+        );
+    }
+    return spec;
+}
+
 export function supportsKeil(project: ProjectStatus | undefined): boolean {
-    return !!project && ['STM32F103C8Tx', 'STM32F407ZGTx'].includes(project.chip?.id ?? '') && !project.manifest?.build?.sourceOnly && !project.manifest?.build?.external && (!project.manifest?.build?.adapter || project.manifest.build.adapter === 'nodu-hal-f103-72mhz-v1');
+    return !!project && keilChipSpec(project.chip?.id) !== undefined && !project.manifest?.build?.sourceOnly && !project.manifest?.build?.external && (!project.manifest?.build?.adapter || project.manifest.build.adapter === 'nodu-hal-f103-72mhz-v1');
 }
 
 /** `scan` directories hold one library per first-level subdirectory; `items` are library roots. */

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Variables with static storage and their types.
 
+use std::fmt::Write as _;
+
 use crate::error::{ProbeError, Result, code};
 use crate::types::{TypeId, TypeTable};
 
@@ -25,6 +27,7 @@ pub struct Program {
 }
 
 /// `wanted` names `unit` if equal or a trailing path of it (`main.c` matches `App/main.c`).
+#[must_use]
 pub fn file_matches(unit: &str, wanted: &str) -> bool {
     let unit = unit.replace('\\', "/");
     let wanted = wanted.replace('\\', "/");
@@ -32,6 +35,7 @@ pub fn file_matches(unit: &str, wanted: &str) -> bool {
 }
 
 impl Program {
+    #[must_use]
     pub fn new(types: TypeTable, variables: Vec<Variable>) -> Self {
         Self { types, variables }
     }
@@ -41,6 +45,11 @@ impl Program {
     /// Without `function` only file-scope variables match. Several matches are
     /// accepted only when exactly one of them is external (a global wins over
     /// same-named `static`s in other files).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::NO_SYMBOL`] when no matching variable exists, or [`code::BAD_EXPRESSION`]
+    /// when multiple static variables match ambiguously.
     pub fn find(
         &self,
         file: Option<&str>,
@@ -67,12 +76,12 @@ impl Program {
                     .collect();
                 let mut message = format!("固件里没有变量 {name}");
                 if let Some(f) = file {
-                    message.push_str(&format!("（在 {f} 中）"));
+                    let _ = write!(message, "（在 {f} 中）");
                 }
                 if scoped.is_empty() {
                     message.push_str("。它可能未被使用而被编译器优化掉，或工程尚未重新编译。");
                 } else {
-                    message.push_str(&format!("。函数内的静态变量请写成 {}。", scoped.join("、")));
+                    let _ = write!(message, "。函数内的静态变量请写成 {}。", scoped.join("、"));
                 }
                 Err(ProbeError::new(code::NO_SYMBOL, message))
             }
@@ -91,6 +100,7 @@ impl Program {
     }
 
     /// The shortest expression that names `variable` unambiguously.
+    #[must_use]
     pub fn expression_for(&self, variable: &Variable) -> String {
         let plain = match &variable.function {
             Some(function) => format!("{function}::{}", variable.name),

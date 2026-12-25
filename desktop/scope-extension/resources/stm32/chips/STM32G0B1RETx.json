@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "id": "STM32G0B1RETx",
+  "name": "STM32G0B1RET6",
+  "vendor": "StMicroelectronics",
+  "family": "g0",
+  "series": "STM32G0xx",
+  "define": "STM32G0B1xx",
+  "core": "Cortex-M0+",
+  "cpuFlags": [
+    "-mcpu=cortex-m0plus",
+    "-mfloat-abi=soft"
+  ],
+  "flash": {
+    "base": 134217728,
+    "size": 524288,
+    "eraseUnit": "双 Bank 2×128×2 KB 页",
+    "pageSize": 2048,
+    "banks": [
+      {
+        "bank": 1,
+        "offset": 0,
+        "pageSize": 2048,
+        "pageCount": 128
+      },
+      {
+        "bank": 2,
+        "offset": 262144,
+        "pageSize": 2048,
+        "pageCount": 128
+      }
+    ]
+  },
+  "ram": {
+    "base": 536870912,
+    "size": 147456
+  },
+  "memoryRegions": [
+    {
+      "kind": "Flash",
+      "name": "FLASH",
+      "base": 134217728,
+      "size": 524288,
+      "capabilities": [
+        "read",
+        "execute"
+      ]
+    },
+    {
+      "kind": "MainRam",
+      "name": "SRAM",
+      "base": 536870912,
+      "size": 147456,
+      "capabilities": [
+        "read",
+        "write",
+        "execute",
+        "dma"
+      ]
+    }
+  ],
+  "deviceId": 1127,
+  "registers": {
+    "idcode": 1073829888,
+    "flashSize": 536835552,
+    "uid": 536835472,
+    "rdp": {
+      "address": 1073881120,
+      "mask": 255,
+      "level0": 170
+    }
+  },
+  "openocdTarget": "target/stm32g0x.cfg",
+  "bootUart": {
+    "instance": "USART1",
+    "tx": "PA9",
+    "rx": "PA10"
+  },
+  "notes": "512 KB 双 Bank Flash（每 Bank 128×2 KB 页）与 144 KB SRAM。",
+  "gpioPorts": "ABCDEF",
+  "elfCpu": "6-M",
+  "ramKiB": 144
+}

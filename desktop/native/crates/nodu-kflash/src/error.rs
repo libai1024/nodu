@@ -42,7 +42,8 @@ impl ErrorKind {
     }
 }
 
-/// A flash-path failure carrying its Python exception class and message.
+/// A flash-path failure carrying its Python exception class, message, and
+/// optional underlying error cause.
 #[derive(Debug)]
 pub struct FlashError {
     kind: ErrorKind,
@@ -50,6 +51,7 @@ pub struct FlashError {
     /// `__cause__` class name when Python wrapped another exception
     /// (`FirmwareError(...) from exc`); diagnostics only.
     cause: Option<&'static str>,
+    source: Option<Box<dyn std::error::Error + Send + Sync + 'static>>,
 }
 
 impl FlashError {
@@ -58,6 +60,7 @@ impl FlashError {
             kind,
             message: message.into(),
             cause: None,
+            source: None,
         }
     }
     pub fn protocol(message: impl Into<String>) -> Self {
@@ -83,11 +86,29 @@ impl FlashError {
         self.cause = Some(cause);
         self
     }
+    /// Attach an underlying error cause (`std::error::Error::source`).
+    #[must_use]
+    pub fn with_source(mut self, source: impl std::error::Error + Send + Sync + 'static) -> Self {
+        self.source = Some(Box::new(source));
+        self
+    }
     pub fn kind(&self) -> ErrorKind {
         self.kind
     }
     pub fn cause(&self) -> Option<&'static str> {
         self.cause
+    }
+    /// True when this error wraps an underlying `std::io::Error` anywhere in
+    /// its causal chain.
+    pub fn is_fatal_io(&self) -> bool {
+        let mut current = std::error::Error::source(self);
+        while let Some(err) = current {
+            if err.is::<io::Error>() {
+                return true;
+            }
+            current = err.source();
+        }
+        false
     }
     /// Python probe() catches exactly (ProbeError, protocol.ProtocolError).
     pub fn is_probe_reportable(&self) -> bool {
@@ -112,6 +133,11 @@ impl FlashError {
             ErrorKind::Cancelled => ReplError::Cancelled(self.message),
             ErrorKind::Timeout => ReplError::timeout(self.message),
             ErrorKind::Probe | ErrorKind::Firmware | ErrorKind::Device => {
+                if let Some(source) = self.source
+                    && let Ok(io_err) = source.downcast::<io::Error>()
+                {
+                    return ReplError::device_io(self.message, *io_err);
+                }
                 ReplError::device(self.message)
             }
         }
@@ -122,6 +148,9 @@ impl FlashError {
     pub fn from_repl(error: ReplError) -> Self {
         match error {
             ReplError::Cancelled(m) => Self::new(ErrorKind::Cancelled, m),
+            ReplError::Io { message, source } => {
+                Self::new(ErrorKind::Device, message).with_source(source)
+            }
             ReplError::Device(m) | ReplError::Protocol(m) | ReplError::Timeout(m) => {
                 Self::new(ErrorKind::Device, m)
             }
@@ -135,15 +164,23 @@ impl fmt::Display for FlashError {
     }
 }
 
-impl std::error::Error for FlashError {}
+impl std::error::Error for FlashError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source
+            .as_deref()
+            .map(|e| e as &(dyn std::error::Error + 'static))
+    }
+}
 
 impl From<io::Error> for FlashError {
     fn from(e: io::Error) -> Self {
-        Self::device(if e.to_string().is_empty() {
+        let text = e.to_string();
+        let message = if text.is_empty() {
             "serial I/O failed".to_string()
         } else {
-            e.to_string()
-        })
+            text
+        };
+        Self::device(message).with_source(e)
     }
 }
 

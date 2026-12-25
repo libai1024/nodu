@@ -2,6 +2,8 @@
 //! C source generation. Output is C90-compatible, uses `\n` line endings and carries no
 //! timestamps or absolute paths, so identical input gives identical bytes on every platform.
 
+use std::fmt::Write as _;
+
 use serde::{Deserialize, Serialize};
 
 use crate::font::Cell;
@@ -60,7 +62,9 @@ impl Layout {
         match self {
             Self::RowsMsb => "行优先，每行 (width + 7) / 8 字节，字节最高位是最左侧像素",
             Self::RowsLsb => "行优先，每行 (width + 7) / 8 字节，字节最低位是最左侧像素",
-            Self::ColumnsLsb => "列优先按页（SSD1306），每 8 行一页、每页 width 字节，字节最低位是最上方像素",
+            Self::ColumnsLsb => {
+                "列优先按页（SSD1306），每 8 行一页、每页 width 字节，字节最低位是最上方像素"
+            }
             Self::ColumnsMsb => "列优先按页，每 8 行一页、每页 width 字节，字节最高位是最上方像素",
         }
     }
@@ -76,7 +80,11 @@ impl Layout {
                         let mut v = 0u8;
                         for k in 0..8 {
                             if cell.pixel(byte * 8 + k, y) {
-                                v |= if self == Self::RowsMsb { 0x80 >> k } else { 1 << k };
+                                v |= if self == Self::RowsMsb {
+                                    0x80 >> k
+                                } else {
+                                    1 << k
+                                };
                             }
                         }
                         out.push(v);
@@ -89,7 +97,11 @@ impl Layout {
                         let mut v = 0u8;
                         for k in 0..8 {
                             if cell.pixel(x, page * 8 + k) {
-                                v |= if self == Self::ColumnsLsb { 1 << k } else { 0x80 >> k };
+                                v |= if self == Self::ColumnsLsb {
+                                    1 << k
+                                } else {
+                                    0x80 >> k
+                                };
                             }
                         }
                         out.push(v);
@@ -130,19 +142,34 @@ pub struct Emitted {
 }
 
 fn comment_line(text: &str) -> String {
-    let clean: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let clean: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     let clean = clean.replace("*/", "* /").replace("/*", "/ *");
     let clean = clean.trim_end();
-    if clean.is_empty() { " *\n".to_owned() } else { format!(" * {clean}\n") }
+    if clean.is_empty() {
+        " *\n".to_owned()
+    } else {
+        format!(" * {clean}\n")
+    }
 }
 
 fn comment_json(value: &impl Serialize) -> String {
-    serde_json::to_string(value).unwrap_or_default().replace('*', "\\u002a")
+    serde_json::to_string(value)
+        .unwrap_or_default()
+        .replace('*', "\\u002a")
 }
 
 fn shown(code: u32) -> String {
     match char::from_u32(code) {
-        Some(c) if !c.is_whitespace() && !c.is_control() && !matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}') => format!(" {c}"),
+        Some(c)
+            if !c.is_whitespace()
+                && !c.is_control()
+                && !matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}') =>
+        {
+            format!(" {c}")
+        }
         _ => String::new(),
     }
 }
@@ -177,11 +204,30 @@ typedef struct nodu_font {
     .to_owned()
 }
 
-fn array(out: &mut String, ty: &str, name: &str, values: &[u32], hex: bool) {
-    out.push_str(&format!("static const {ty} {name}[{}] = {{\n", values.len()));
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NumberBase {
+    Decimal,
+    Hex16,
+}
+
+fn array(out: &mut String, ty: &str, name: &str, values: &[u32], base: NumberBase) {
+    let _ = writeln!(out, "static const {ty} {name}[{}] = {{", values.len());
     for chunk in values.chunks(12) {
-        let items: Vec<String> = chunk.iter().map(|v| if hex { format!("0x{v:04X}u") } else { format!("{v}u") }).collect();
-        out.push_str(&format!("    {},\n", items.join(", ")));
+        out.push_str("    ");
+        for (idx, v) in chunk.iter().enumerate() {
+            if idx > 0 {
+                out.push_str(", ");
+            }
+            match base {
+                NumberBase::Hex16 => {
+                    let _ = write!(out, "0x{v:04X}u");
+                }
+                NumberBase::Decimal => {
+                    let _ = write!(out, "{v}u");
+                }
+            }
+        }
+        out.push_str(",\n");
     }
     out.push_str("};\n\n");
 }
@@ -191,21 +237,43 @@ pub fn emit(src: &Source<'_>) -> Emitted {
     let count = src.cells.len();
     let placeholders = src.cells.iter().filter(|c| c.placeholder).count();
     let mut head = String::from("/*\n");
-    head.push_str(&comment_line("由 Nodu 生成，请勿手动修改。构建时按 nodu.json 的 fonts 配置自动更新。"));
+    head.push_str(&comment_line(
+        "由 Nodu 生成，请勿手动修改。构建时按 nodu.json 的 fonts 配置自动更新。",
+    ));
     head.push_str(" *\n");
-    head.push_str(&comment_line(&format!("名称：{}，符号：{}", src.name, src.symbol)));
+    head.push_str(&comment_line(&format!(
+        "名称：{}，符号：{}",
+        src.name, src.symbol
+    )));
     head.push_str(&comment_line(&format!("字体：{}", src.font_label)));
-    head.push_str(&comment_line(&format!("字形：{count} 个（占位 {placeholders} 个），高 {} 像素，基线以上 {} 像素", src.height, src.ascent)));
-    head.push_str(&comment_line(&format!("位图：{}，{}", src.layout.name(), src.layout.describe())));
-    head.push_str(&comment_line(&format!("扫描：{}，排除：{}", comment_json(&src.scan), comment_json(&src.exclude))));
-    head.push_str(&comment_line(&format!("附加字符：{}，包含 ASCII 可打印字符：{}", comment_json(&src.extra), if src.ascii { "是" } else { "否" })));
+    head.push_str(&comment_line(&format!(
+        "字形：{count} 个（占位 {placeholders} 个），高 {} 像素，基线以上 {} 像素",
+        src.height, src.ascent
+    )));
+    head.push_str(&comment_line(&format!(
+        "位图：{}，{}",
+        src.layout.name(),
+        src.layout.describe()
+    )));
+    head.push_str(&comment_line(&format!(
+        "扫描：{}，排除：{}",
+        comment_json(&src.scan),
+        comment_json(&src.exclude)
+    )));
+    head.push_str(&comment_line(&format!(
+        "附加字符：{}，包含 ASCII 可打印字符：{}",
+        comment_json(&src.extra),
+        if src.ascii { "是" } else { "否" }
+    )));
     head.push_str(&comment_line(&format!("输入摘要：sha256:{}", src.digest)));
 
     let mut c = head.clone();
     c.push_str(" *\n");
     match src.license {
         Some(license) => {
-            c.push_str(&comment_line(&format!("本文件中的字形数据来自上述字体，按 {license} 授权，随附以下声明：")));
+            c.push_str(&comment_line(&format!(
+                "本文件中的字形数据来自上述字体，按 {license} 授权，随附以下声明："
+            )));
             c.push_str(" *\n");
             for notice in src.notices {
                 for line in notice.lines() {
@@ -219,9 +287,13 @@ pub fn emit(src: &Source<'_>) -> Emitted {
                 }
             }
         }
-        None if src.notices.is_empty() => c.push_str(&comment_line("字体文件没有版权或许可声明；字形数据的使用条件以字体提供者的声明为准。")),
+        None if src.notices.is_empty() => c.push_str(&comment_line(
+            "字体文件没有版权或许可声明；字形数据的使用条件以字体提供者的声明为准。",
+        )),
         None => {
-            c.push_str(&comment_line("字体文件中的声明（字形数据的使用条件以字体提供者的声明为准）："));
+            c.push_str(&comment_line(
+                "字体文件中的声明（字形数据的使用条件以字体提供者的声明为准）：",
+            ));
             for notice in src.notices {
                 for line in notice.lines() {
                     c.push_str(&comment_line(line));
@@ -232,20 +304,25 @@ pub fn emit(src: &Source<'_>) -> Emitted {
     c.push_str(" */\n");
 
     let symbol = src.symbol;
-    match &src.header_file {
-        Some(file) => c.push_str(&format!("#include \"{file}\"\n\n")),
-        None => {
-            c.push_str("#include <stdint.h>\n\n");
-            c.push_str(&types_block());
-            c.push('\n');
-            c.push_str(&format!("extern const nodu_font_t {symbol};\nint {symbol}_find(uint32_t code, nodu_glyph_t *glyph);\n\n"));
-        }
+    if let Some(file) = &src.header_file {
+        let _ = writeln!(c, "#include \"{file}\"\n");
+    } else {
+        c.push_str("#include <stdint.h>\n\n");
+        c.push_str(&types_block());
+        c.push('\n');
+        let _ = write!(
+            c,
+            "extern const nodu_font_t {symbol};\nint {symbol}_find(uint32_t code, nodu_glyph_t *glyph);\n\n"
+        );
     }
 
     let mut bytes = 0usize;
     let layout = src.layout;
     if count == 0 {
-        c.push_str(&format!("int {symbol}_find(uint32_t code, nodu_glyph_t *glyph)\n{{\n    (void)code;\n    (void)glyph;\n    return 0;\n}}\n\n"));
+        let _ = write!(
+            c,
+            "int {symbol}_find(uint32_t code, nodu_glyph_t *glyph)\n{{\n    (void)code;\n    (void)glyph;\n    return 0;\n}}\n\n"
+        );
     } else {
         let bitmaps: Vec<Vec<u8>> = src.cells.iter().map(|cell| layout.encode(cell)).collect();
         let total: usize = bitmaps.iter().map(Vec::len).sum();
@@ -256,29 +333,79 @@ pub fn emit(src: &Source<'_>) -> Emitted {
         let mut at = 0u32;
         for bitmap in &bitmaps {
             offsets.push(at);
-            at += bitmap.len() as u32;
+            at += u32::try_from(bitmap.len()).expect("cell bitmap length fits in u32");
         }
         let widths: Vec<u32> = src.cells.iter().map(|cell| u32::from(cell.width)).collect();
-        let advances: Vec<u32> = src.cells.iter().map(|cell| u32::from(cell.advance)).collect();
+        let advances: Vec<u32> = src
+            .cells
+            .iter()
+            .map(|cell| u32::from(cell.advance))
+            .collect();
         let separate_advance = advances != widths;
         let code_ty = if wide_codes { "uint32_t" } else { "uint16_t" };
         let offset_ty = if wide_offsets { "uint32_t" } else { "uint16_t" };
-        array(&mut c, code_ty, &format!("{symbol}_codes"), &codes, true);
-        array(&mut c, offset_ty, &format!("{symbol}_offsets"), &offsets, false);
-        array(&mut c, "uint8_t", &format!("{symbol}_widths"), &widths, false);
+        array(
+            &mut c,
+            code_ty,
+            &format!("{symbol}_codes"),
+            &codes,
+            NumberBase::Hex16,
+        );
+        array(
+            &mut c,
+            offset_ty,
+            &format!("{symbol}_offsets"),
+            &offsets,
+            NumberBase::Decimal,
+        );
+        array(
+            &mut c,
+            "uint8_t",
+            &format!("{symbol}_widths"),
+            &widths,
+            NumberBase::Decimal,
+        );
         if separate_advance {
-            array(&mut c, "uint8_t", &format!("{symbol}_advances"), &advances, false);
+            array(
+                &mut c,
+                "uint8_t",
+                &format!("{symbol}_advances"),
+                &advances,
+                NumberBase::Decimal,
+            );
         }
-        bytes = count * (if wide_codes { 4 } else { 2 } + if wide_offsets { 4 } else { 2 } + 1 + usize::from(separate_advance)) + total;
-        c.push_str(&format!("static const uint8_t {symbol}_bitmaps[{total}] = {{\n"));
+        bytes = count
+            * (if wide_codes { 4 } else { 2 }
+                + if wide_offsets { 4 } else { 2 }
+                + 1
+                + usize::from(separate_advance))
+            + total;
+        let _ = writeln!(c, "static const uint8_t {symbol}_bitmaps[{total}] = {{");
         for (cell, bitmap) in src.cells.iter().zip(&bitmaps) {
-            let data: String = bitmap.iter().map(|b| format!("0x{b:02X},")).collect();
-            let mark = if cell.placeholder { " 缺字占位" } else { "" };
-            c.push_str(&format!("    /* U+{:04X}{}{mark} */ {data}\n", cell.code, shown(cell.code)));
+            let mut data = String::with_capacity(bitmap.len() * 5);
+            for &b in bitmap {
+                let _ = write!(data, "0x{b:02X},");
+            }
+            let mark = if cell.placeholder {
+                " 缺字占位"
+            } else {
+                ""
+            };
+            let _ = writeln!(
+                c,
+                "    /* U+{:04X}{}{mark} */ {data}",
+                cell.code,
+                shown(cell.code)
+            );
         }
         c.push_str("};\n\n");
-        let advance = if separate_advance { format!("{symbol}_advances[mid]") } else { format!("{symbol}_widths[mid]") };
-        c.push_str(&format!(
+        let advance = if separate_advance {
+            format!("{symbol}_advances[mid]")
+        } else {
+            format!("{symbol}_widths[mid]")
+        };
+        let _ = write!(
+            c,
             "int {symbol}_find(uint32_t code, nodu_glyph_t *glyph)
 {{
     uint32_t lo = 0u;
@@ -308,21 +435,31 @@ pub fn emit(src: &Source<'_>) -> Emitted {
 ",
             height = src.height,
             layout_macro = layout.macro_name(),
-        ));
+        );
     }
-    c.push_str(&format!("const nodu_font_t {symbol} = {{ {}u, {}u, {}, 0u, {count}u, {symbol}_find }};\n", src.height, src.ascent, layout.macro_name()));
+    let _ = writeln!(
+        c,
+        "const nodu_font_t {symbol} = {{ {}u, {}u, {}, 0u, {count}u, {symbol}_find }};",
+        src.height,
+        src.ascent,
+        layout.macro_name()
+    );
 
     let h = src.header_file.as_ref().map(|_| {
         let guard = format!("NODU_FONT_{}_H", symbol.to_ascii_uppercase());
         let mut h = head;
         h.push_str(" */\n");
-        h.push_str(&format!("#ifndef {guard}\n#define {guard}\n\n#include <stdint.h>\n\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n\n"));
+        let _ = write!(
+            h,
+            "#ifndef {guard}\n#define {guard}\n\n#include <stdint.h>\n\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n\n"
+        );
         h.push_str(&types_block());
-        h.push_str(&format!(
+        let _ = write!(
+            h,
             "\n/* {name}：{count} 个字形，高 {height} 像素 */\nextern const nodu_font_t {symbol};\n\n/* 按 Unicode 码点查找字形：找到返回 1 并写入 *glyph（glyph 可为 0），否则返回 0 */\nint {symbol}_find(uint32_t code, nodu_glyph_t *glyph);\n\n#ifdef __cplusplus\n}}\n#endif\n\n#endif /* {guard} */\n",
             name = comment_json(&src.name).trim_matches('"'),
             height = src.height,
-        ));
+        );
         h
     });
     Emitted { c, h, bytes }

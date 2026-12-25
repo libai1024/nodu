@@ -33,7 +33,9 @@ pub struct Failed {
 }
 
 fn is_executable_file(path: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else { return false };
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
     if !meta.is_file() {
         return false;
     }
@@ -56,14 +58,26 @@ fn resolve(program: &str, root: &Path, search: &[PathBuf]) -> Option<PathBuf> {
     if program.contains('/') {
         return Some(root.join(program));
     }
-    let extensions: &[&str] = if cfg!(windows) { &["", ".exe", ".cmd", ".bat"] } else { &[""] };
-    search.iter().flat_map(|dir| extensions.iter().map(move |ext| dir.join(format!("{program}{ext}")))).find(|c| is_executable_file(c)).map(|found| {
-        if found.is_absolute() {
-            found
-        } else {
-            std::env::current_dir().map_or(found.clone(), |cwd| cwd.join(found))
-        }
-    })
+    let extensions: &[&str] = if cfg!(windows) {
+        &["", ".exe", ".cmd", ".bat"]
+    } else {
+        &[""]
+    };
+    search
+        .iter()
+        .flat_map(|dir| {
+            extensions
+                .iter()
+                .map(move |ext| dir.join(format!("{program}{ext}")))
+        })
+        .find(|c| is_executable_file(c))
+        .map(|found| {
+            if found.is_absolute() {
+                found
+            } else {
+                std::env::current_dir().map_or(found.clone(), |cwd| cwd.join(found))
+            }
+        })
 }
 
 /// Bare program names are looked up only in `hostPath` (or the sidecar's inherited `PATH`
@@ -73,10 +87,26 @@ fn search_path(host_path: Option<&str>) -> Vec<PathBuf> {
         Some(path) => Some(std::ffi::OsString::from(path)),
         None => std::env::var_os("PATH"),
     };
-    raw.map(|p| std::env::split_paths(&p).filter(|d| !d.as_os_str().is_empty()).collect()).unwrap_or_default()
+    raw.map(|p| {
+        std::env::split_paths(&p)
+            .filter(|d| !d.as_os_str().is_empty())
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
-pub fn run(env: &Env<'_>, project: &Project, build_id: &str, log: &mut String) -> Outcome<Result<Vec<Value>, Failed>> {
+/// Executes `build.hooks.preBuild` commands sequentially in `project.root`.
+///
+/// # Errors
+///
+/// Returns an error if `build.hooks` in `project.manifest` is invalid, if creating the build
+/// directory fails, or if hook execution is cancelled via `env`.
+pub fn run(
+    env: &Env<'_>,
+    project: &Project,
+    build_id: &str,
+    log: &mut String,
+) -> Outcome<Result<Vec<Value>, Failed>> {
     let hooks = manifest::hooks(&project.manifest)?;
     let mut results = Vec::new();
     if hooks.is_empty() {
@@ -93,8 +123,14 @@ pub fn run(env: &Env<'_>, project: &Project, build_id: &str, log: &mut String) -
             child_env.insert("PATH".into(), joined.to_string_lossy().into_owned());
         }
     }
-    child_env.insert("NODU_PROJECT_DIR".into(), project.root.display().to_string());
-    child_env.insert("NODU_BUILD_DIR".into(), project.build_dir().display().to_string());
+    child_env.insert(
+        "NODU_PROJECT_DIR".into(),
+        project.root.display().to_string(),
+    );
+    child_env.insert(
+        "NODU_BUILD_DIR".into(),
+        project.build_dir().display().to_string(),
+    );
     child_env.insert("NODU_PRESET".into(), project.preset().to_string());
     std::fs::create_dir_all(project.build_dir()).map_err(|e| Failure::io("创建构建目录", &e))?;
     for hook in &hooks {
@@ -108,33 +144,74 @@ pub fn run(env: &Env<'_>, project: &Project, build_id: &str, log: &mut String) -
         env.out.event("build.hook", start_event);
         let mut output = String::new();
         let outcome = match resolved {
-            None => Err(Failure::new("toolStart", format!("not found in PATH: {}", hook.run[0]))),
+            None => Err(Failure::new(
+                "toolStart",
+                format!("not found in PATH: {}", hook.run[0]),
+            )),
             Some(program) => process::run(
-                &program, &hook.run[1..], &project.root, &child_env, hook.timeout,
+                &program,
+                &hook.run[1..],
+                &project.root,
+                &child_env,
+                hook.timeout,
                 &|| env.cancel.load(Ordering::Relaxed),
                 &mut |line| {
                     output.push_str(line);
                     output.push('\n');
-                    env.out.event("build.output", json!({"buildId": build_id, "line": line, "hook": hook.name}));
+                    env.out.event(
+                        "build.output",
+                        json!({"buildId": build_id, "line": line, "hook": hook.name}),
+                    );
                     Control::Continue
                 },
             ),
         };
-        let ms = started.elapsed().as_millis() as u64;
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         log.push_str(&output);
         let failure = match outcome {
             Ok(done) if done.ok() => None,
-            Ok(done) => Some(("hookFailed", match done.code {
-                Some(code) => (format!("preBuild hook '{}' exited with code {code}", hook.name), format!("编译前钩子 {} 失败（退出码 {code}），没有继续编译。", hook.name)),
-                None => (format!("preBuild hook '{}' was terminated", hook.name), format!("编译前钩子 {} 被终止，没有继续编译。", hook.name)),
-            })),
+            Ok(done) => Some((
+                "hookFailed",
+                match done.code {
+                    Some(code) => (
+                        format!("preBuild hook '{}' exited with code {code}", hook.name),
+                        format!(
+                            "编译前钩子 {} 失败（退出码 {code}），没有继续编译。",
+                            hook.name
+                        ),
+                    ),
+                    None => (
+                        format!("preBuild hook '{}' was terminated", hook.name),
+                        format!("编译前钩子 {} 被终止，没有继续编译。", hook.name),
+                    ),
+                },
+            )),
             Err(error) if error.code == "cancelled" => return Err(error),
-            Err(error) if error.code == "timeout" => Some(("hookTimeout", (
-                format!("preBuild hook '{}' timed out after {} s", hook.name, hook.timeout.as_secs()),
-                format!("编译前钩子 {} 超过 {} 秒没有完成，已结束它及其子进程。", hook.name, hook.timeout.as_secs())))),
-            Err(error) => Some(("hookFailed", (
-                format!("preBuild hook '{}' could not start: {}", hook.name, error.message),
-                format!("无法启动编译前钩子 {}：{}", hook.name, error.message)))),
+            Err(error) if error.code == "timeout" => Some((
+                "hookTimeout",
+                (
+                    format!(
+                        "preBuild hook '{}' timed out after {} s",
+                        hook.name,
+                        hook.timeout.as_secs()
+                    ),
+                    format!(
+                        "编译前钩子 {} 超过 {} 秒没有完成，已结束它及其子进程。",
+                        hook.name,
+                        hook.timeout.as_secs()
+                    ),
+                ),
+            )),
+            Err(error) => Some((
+                "hookFailed",
+                (
+                    format!(
+                        "preBuild hook '{}' could not start: {}",
+                        hook.name, error.message
+                    ),
+                    format!("无法启动编译前钩子 {}：{}", hook.name, error.message),
+                ),
+            )),
         };
         if let Some((code, (raw, message))) = failure {
             let tail = process::tail(&output, 4000);
@@ -147,10 +224,17 @@ pub fn run(env: &Env<'_>, project: &Project, build_id: &str, log: &mut String) -
             env.out.event("build.hook", fail_event);
             results.push(item);
             let diagnostic = json!({"source": "hook", "severity": "error", "file": null, "hook": hook.name, "message": raw, "output": tail});
-            return Ok(Err(Failed { phase: "hook", code, message, diagnostic, results }));
+            return Ok(Err(Failed {
+                phase: "hook",
+                code,
+                message,
+                diagnostic,
+                results,
+            }));
         }
         let missing = missing_outputs(hook, &project.root);
-        let mut done_event = json!({"buildId": build_id, "name": hook.name, "state": "done", "ms": ms});
+        let mut done_event =
+            json!({"buildId": build_id, "name": hook.name, "state": "done", "ms": ms});
         let mut result = json!({"name": hook.name, "ok": true, "ms": ms});
         if let Some(program) = &program_text {
             done_event["program"] = json!(program);
@@ -166,18 +250,32 @@ pub fn run(env: &Env<'_>, project: &Project, build_id: &str, log: &mut String) -
 }
 
 fn missing_outputs(hook: &Hook, root: &Path) -> Vec<String> {
-    hook.outputs.iter().filter(|o| !o.contains(['*', '?']) && !root.join(o).exists()).cloned().collect()
+    hook.outputs
+        .iter()
+        .filter(|o| !o.contains(['*', '?']) && !root.join(o).exists())
+        .cloned()
+        .collect()
 }
 
 /// Warnings for declared outputs a successful hook did not produce.
 pub fn warnings(results: &[Value]) -> Vec<Value> {
-    results.iter().flat_map(|r| {
-        let name = r["name"].as_str().unwrap_or_default().to_string();
-        r["missingOutputs"].as_array().into_iter().flatten().filter_map(Value::as_str).map(move |file| json!({
-            "source": "hook", "severity": "warning", "file": file, "hook": name,
-            "message": format!("preBuild hook '{name}' did not produce {file}"),
-        }))
-    }).collect()
+    results
+        .iter()
+        .flat_map(|r| {
+            let name = r["name"].as_str().unwrap_or_default().to_string();
+            r["missingOutputs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(move |file| {
+                    json!({
+                        "source": "hook", "severity": "warning", "file": file, "hook": name,
+                        "message": format!("preBuild hook '{name}' did not produce {file}"),
+                    })
+                })
+        })
+        .collect()
 }
 
 #[cfg(all(test, unix))]
@@ -194,23 +292,41 @@ mod tests {
     #[derive(Clone, Default)]
     struct Sink(Arc<Mutex<Vec<u8>>>);
     impl std::io::Write for Sink {
-        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.0.lock().unwrap().extend_from_slice(b); Ok(b.len()) }
-        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
 
     fn fixture(hooks: Value) -> (tempfile::TempDir, Project, Toolkit) {
         let temp = tempfile::tempdir().unwrap();
-        let catalog = Catalog::new(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32"));
+        let catalog = Catalog::new(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32"),
+        );
         let root = temp.path().join("project");
         fs::create_dir_all(root.join("tools")).unwrap();
-        let project = Project { root, manifest: json!({"build": {"preset": "size-debug", "hooks": {"preBuild": hooks}}}),
-            chip: catalog.chip("STM32F103C8Tx").unwrap(), board: catalog.board("chip-f103c8").unwrap() };
-        let toolkit = Toolkit { root: temp.path().join("toolkit"), manifest: json!({"version": "test"}) };
+        let project = Project {
+            root,
+            manifest: json!({"build": {"preset": "size-debug", "hooks": {"preBuild": hooks}}}),
+            chip: catalog.chip("STM32F103C8Tx").unwrap(),
+            board: catalog.board("chip-f103c8").unwrap(),
+        };
+        let toolkit = Toolkit {
+            root: temp.path().join("toolkit"),
+            manifest: json!({"version": "test"}),
+        };
         (temp, project, toolkit)
     }
 
     fn events(sink: &Sink) -> Vec<Value> {
-        String::from_utf8(sink.0.lock().unwrap().clone()).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+        String::from_utf8(sink.0.lock().unwrap().clone())
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
     }
 
     #[test]
@@ -220,49 +336,104 @@ mod tests {
             {"name": "second", "run": ["tools/b.sh"]},
         ]));
         fs::write(project.root.join("tools/a.sh"), "pwd > order.txt; echo \"$1|$NODU_PRESET|$NODU_PROJECT_DIR|${NODU_HOOKS_DONE:-unset}\" >> order.txt\n").unwrap();
-        fs::write(project.root.join("tools/b.sh"), "#!/bin/sh\necho second >> order.txt\necho visible-line\n").unwrap();
-        fs::set_permissions(project.root.join("tools/b.sh"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        fs::write(
+            project.root.join("tools/b.sh"),
+            "#!/bin/sh\necho second >> order.txt\necho visible-line\n",
+        )
+        .unwrap();
+        fs::set_permissions(
+            project.root.join("tools/b.sh"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
         let sink = Sink::default();
         let out = Output::new(Box::new(sink.clone()));
         let cancel = AtomicBool::new(false);
         let rules = Rules::default();
-        let env = Env { toolkit: &toolkit, rules: &rules, out: &out, cancel: &cancel, fonts: Path::new(""), host_path: Some("/bin:/usr/bin") };
+        let env = Env {
+            toolkit: &toolkit,
+            rules: &rules,
+            out: &out,
+            cancel: &cancel,
+            fonts: Path::new(""),
+            host_path: Some("/bin:/usr/bin"),
+        };
         let mut log = String::new();
         let results = run(&env, &project, "b-1", &mut log).unwrap().unwrap();
         assert_eq!(results.len(), 2);
         assert!(results.iter().all(|r| r["ok"] == true));
         assert!(Path::new(results[0]["program"].as_str().unwrap()).is_absolute());
-        assert_eq!(results[1]["program"], project.root.join("tools/b.sh").display().to_string());
+        assert_eq!(
+            results[1]["program"],
+            project.root.join("tools/b.sh").display().to_string()
+        );
         assert_eq!(results[0]["missingOutputs"], json!(["App/gen.c"]));
         assert_eq!(warnings(&results)[0]["severity"], "warning");
         let text = fs::read_to_string(project.root.join("order.txt")).unwrap();
         let root = fs::canonicalize(&project.root).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(fs::canonicalize(lines[0]).unwrap(), root);
-        assert_eq!(lines[1], format!("two words|size-debug|{}|unset", project.root.display()));
+        assert_eq!(
+            lines[1],
+            format!("two words|size-debug|{}|unset", project.root.display())
+        );
         assert_eq!(lines[2], "second");
         assert!(log.contains("visible-line"));
-        let hook_events: Vec<Value> = events(&sink).into_iter().filter(|e| e["event"] == "build.hook").collect();
-        let states: Vec<String> = hook_events.iter().map(|e| format!("{}:{}", e["data"]["name"].as_str().unwrap(), e["data"]["state"].as_str().unwrap())).collect();
-        assert_eq!(states, ["first:started", "first:done", "second:started", "second:done"]);
-        assert!(hook_events.iter().all(|e| Path::new(e["data"]["program"].as_str().unwrap()).is_absolute()));
+        let hook_events: Vec<Value> = events(&sink)
+            .into_iter()
+            .filter(|e| e["event"] == "build.hook")
+            .collect();
+        let states: Vec<String> = hook_events
+            .iter()
+            .map(|e| {
+                format!(
+                    "{}:{}",
+                    e["data"]["name"].as_str().unwrap(),
+                    e["data"]["state"].as_str().unwrap()
+                )
+            })
+            .collect();
+        assert_eq!(
+            states,
+            [
+                "first:started",
+                "first:done",
+                "second:started",
+                "second:done"
+            ]
+        );
+        assert!(
+            hook_events
+                .iter()
+                .all(|e| Path::new(e["data"]["program"].as_str().unwrap()).is_absolute())
+        );
     }
 
     #[test]
     fn host_path_selects_bare_programs_without_toolkit_or_system_prefix() {
-        let (_temp, project, toolkit) = fixture(json!([{"name": "gen", "run": ["nodu-hook-probe"]}]));
+        let (_temp, project, toolkit) =
+            fixture(json!([{"name": "gen", "run": ["nodu-hook-probe"]}]));
         let a = project.root.join("bin-a");
         let b = project.root.join("bin-b");
         fs::create_dir_all(&a).unwrap();
         fs::create_dir_all(&b).unwrap();
         fs::create_dir_all(toolkit.root.join("cmake/bin")).unwrap();
         // Even if an identically named binary existed in the toolkit, bare lookup only uses hostPath.
-        fs::write(toolkit.root.join("cmake/bin/nodu-hook-probe"), "#!/bin/sh\necho toolkit > picked.txt\n").unwrap();
-        fs::set_permissions(toolkit.root.join("cmake/bin/nodu-hook-probe"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        fs::write(
+            toolkit.root.join("cmake/bin/nodu-hook-probe"),
+            "#!/bin/sh\necho toolkit > picked.txt\n",
+        )
+        .unwrap();
+        fs::set_permissions(
+            toolkit.root.join("cmake/bin/nodu-hook-probe"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
         for (dir, label) in [(&a, "alpha"), (&b, "beta")] {
             let tool = dir.join("nodu-hook-probe");
             fs::write(&tool, format!("#!/bin/sh\necho {label} > picked.txt\n")).unwrap();
-            fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .unwrap();
         }
         let cancel = AtomicBool::new(false);
         let rules = Rules::default();
@@ -270,18 +441,44 @@ mod tests {
             let sink = Sink::default();
             let out = Output::new(Box::new(sink.clone()));
             let host = dir.display().to_string();
-            let env = Env { toolkit: &toolkit, rules: &rules, out: &out, cancel: &cancel, fonts: Path::new(""), host_path: Some(&host) };
-            let results = run(&env, &project, "b-host", &mut String::new()).unwrap().unwrap();
+            let env = Env {
+                toolkit: &toolkit,
+                rules: &rules,
+                out: &out,
+                cancel: &cancel,
+                fonts: Path::new(""),
+                host_path: Some(&host),
+            };
+            let results = run(&env, &project, "b-host", &mut String::new())
+                .unwrap()
+                .unwrap();
             let expected = dir.join("nodu-hook-probe").display().to_string();
             assert_eq!(results[0]["program"], expected);
-            assert_eq!(fs::read_to_string(project.root.join("picked.txt")).unwrap().trim(), label);
-            for ev in events(&sink).into_iter().filter(|e| e["event"] == "build.hook") {
+            assert_eq!(
+                fs::read_to_string(project.root.join("picked.txt"))
+                    .unwrap()
+                    .trim(),
+                label
+            );
+            for ev in events(&sink)
+                .into_iter()
+                .filter(|e| e["event"] == "build.hook")
+            {
                 assert_eq!(ev["data"]["program"], expected);
             }
         }
         let out = Output::new(Box::new(std::io::sink()));
-        let empty = Env { toolkit: &toolkit, rules: &rules, out: &out, cancel: &cancel, fonts: Path::new(""), host_path: Some("") };
-        let missing = run(&empty, &project, "b-empty", &mut String::new()).unwrap().unwrap_err();
+        let empty = Env {
+            toolkit: &toolkit,
+            rules: &rules,
+            out: &out,
+            cancel: &cancel,
+            fonts: Path::new(""),
+            host_path: Some(""),
+        };
+        let missing = run(&empty, &project, "b-empty", &mut String::new())
+            .unwrap()
+            .unwrap_err();
         assert_eq!(missing.code, "hookFailed");
         assert!(missing.results[0].get("program").is_none());
     }
@@ -294,33 +491,87 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let rules = Rules::default();
         for (hooks, code, raw, check_grandchild) in [
-            (json!([{"name": "bad", "run": ["sh", "-c", "echo broken && exit 3"]}, {"name": "never", "run": ["sh", "-c", "touch ran"]}]), "hookFailed", "preBuild hook 'bad' exited with code 3", false),
-            (json!([{"name": "slow", "run": ["sh", "-c", "sleep 30 & echo $! > grandchild.pid && sleep 30 && wait"], "timeoutSec": 1}]), "hookTimeout", "preBuild hook 'slow' timed out after 1 s", true),
-            (json!([{"name": "ghost", "run": ["nodu-no-such-program"]}]), "hookFailed", "preBuild hook 'ghost' could not start", false),
+            (
+                json!([{"name": "bad", "run": ["sh", "-c", "echo broken && exit 3"]}, {"name": "never", "run": ["sh", "-c", "touch ran"]}]),
+                "hookFailed",
+                "preBuild hook 'bad' exited with code 3",
+                false,
+            ),
+            (
+                json!([{"name": "slow", "run": ["sh", "-c", "sleep 30 & echo $! > grandchild.pid && sleep 30 && wait"], "timeoutSec": 1}]),
+                "hookTimeout",
+                "preBuild hook 'slow' timed out after 1 s",
+                true,
+            ),
+            (
+                json!([{"name": "ghost", "run": ["nodu-no-such-program"]}]),
+                "hookFailed",
+                "preBuild hook 'ghost' could not start",
+                false,
+            ),
         ] {
             let (_temp, project, toolkit) = fixture(hooks);
             let out = Output::new(Box::new(std::io::sink()));
-            let env = Env { toolkit: &toolkit, rules: &rules, out: &out, cancel: &cancel, fonts: Path::new(""), host_path: Some("/bin:/usr/bin") };
+            let env = Env {
+                toolkit: &toolkit,
+                rules: &rules,
+                out: &out,
+                cancel: &cancel,
+                fonts: Path::new(""),
+                host_path: Some("/bin:/usr/bin"),
+            };
             let started = Instant::now();
-            let failed = run(&env, &project, "b-2", &mut String::new()).unwrap().unwrap_err();
+            let failed = run(&env, &project, "b-2", &mut String::new())
+                .unwrap()
+                .unwrap_err();
             assert!(started.elapsed().as_secs() < 10);
             assert_eq!(failed.code, code);
-            assert!(failed.diagnostic["message"].as_str().unwrap().starts_with(raw), "{}", failed.diagnostic);
+            assert!(
+                failed.diagnostic["message"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with(raw),
+                "{}",
+                failed.diagnostic
+            );
             assert_eq!(failed.results.last().unwrap()["ok"], false);
             assert!(!project.root.join("ran").exists());
             if check_grandchild {
-                let gpid: i32 = fs::read_to_string(project.root.join("grandchild.pid")).unwrap().trim().parse().unwrap();
+                let gpid: i32 = fs::read_to_string(project.root.join("grandchild.pid"))
+                    .unwrap()
+                    .trim()
+                    .parse()
+                    .unwrap();
                 let deadline = Instant::now() + std::time::Duration::from_secs(2);
-                while kill(Pid::from_raw(gpid), None) != Err(Errno::ESRCH) && Instant::now() < deadline {
+                while kill(Pid::from_raw(gpid), None) != Err(Errno::ESRCH)
+                    && Instant::now() < deadline
+                {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
-                assert_eq!(kill(Pid::from_raw(gpid), None), Err(Errno::ESRCH), "grandchild process {gpid} must be reaped after hook timeout");
+                assert_eq!(
+                    kill(Pid::from_raw(gpid), None),
+                    Err(Errno::ESRCH),
+                    "grandchild process {gpid} must be reaped after hook timeout"
+                );
             }
         }
-        let (_temp, project, toolkit) = fixture(json!([{"name": "wait", "run": ["sh", "-c", "sleep 30"]}]));
+        let (_temp, project, toolkit) =
+            fixture(json!([{"name": "wait", "run": ["sh", "-c", "sleep 30"]}]));
         let cancelled = AtomicBool::new(true);
         let out = Output::new(Box::new(std::io::sink()));
-        let env = Env { toolkit: &toolkit, rules: &rules, out: &out, cancel: &cancelled, fonts: Path::new(""), host_path: Some("/bin:/usr/bin") };
-        assert_eq!(run(&env, &project, "b-3", &mut String::new()).unwrap_err().code, "cancelled");
+        let env = Env {
+            toolkit: &toolkit,
+            rules: &rules,
+            out: &out,
+            cancel: &cancelled,
+            fonts: Path::new(""),
+            host_path: Some("/bin:/usr/bin"),
+        };
+        assert_eq!(
+            run(&env, &project, "b-3", &mut String::new())
+                .unwrap_err()
+                .code,
+            "cancelled"
+        );
     }
 }

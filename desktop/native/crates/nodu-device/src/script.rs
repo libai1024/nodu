@@ -9,8 +9,65 @@
 // start outside a string literal, and only converts *leading* indentation on
 // code lines; it refuses ambiguous indentation instead of guessing.
 
+use std::fmt;
+
 /// Match the Node-side 256 KiB script cap.
 pub const MAX_CODE_BYTES: usize = 256 * 1024;
+
+/// Whether `#` comments and blank physical lines outside string literals are stripped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CommentMode {
+    #[default]
+    Preserve,
+    Strip,
+}
+
+/// Whether 4-space leading indentation on code lines is converted to tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IndentConversion {
+    #[default]
+    Preserve,
+    FourSpacesToTab,
+}
+
+/// Configuration for [`format()`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FormatOptions {
+    pub comments: CommentMode,
+    pub indent: IndentConversion,
+}
+
+/// Structured error returned by [`format()`], preserving the exact user-facing
+/// diagnostics expected by the desktop frontend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FormatError {
+    CodeTooLarge,
+    MixedTabsAndSpacesInLine,
+    IndentNotMultipleOfFour,
+    MixedIndentStylesAcrossFile,
+    InvalidUtf8Output,
+}
+
+impl fmt::Display for FormatError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CodeTooLarge => f.write_str("Script exceeds the 256 KiB limit."),
+            Self::MixedTabsAndSpacesInLine => {
+                f.write_str("缩进混用空格与制表符，已取消缩进转换；脚本保持不变。")
+            }
+            Self::IndentNotMultipleOfFour => {
+                f.write_str("代码行缩进空格数不是 4 的倍数，已取消缩进转换；脚本保持不变。")
+            }
+            Self::MixedIndentStylesAcrossFile => f.write_str(
+                "文件同时存在空格缩进与制表符缩进的代码行，已取消缩进转换；脚本保持不变。",
+            ),
+            Self::InvalidUtf8Output => f.write_str("脚本格式化产物不是有效 UTF-8。"),
+        }
+    }
+}
+
+impl std::error::Error for FormatError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StringState {
@@ -29,10 +86,6 @@ enum IndentStyle {
     Spaces,
 }
 
-fn err(message: impl Into<String>) -> Result<String, String> {
-    Err(message.into())
-}
-
 fn trim_padding(out: &mut Vec<u8>) {
     while matches!(out.last(), Some(b' ' | b'\t')) {
         out.pop();
@@ -46,10 +99,22 @@ fn trim_padding(out: &mut Vec<u8>) {
 /// padding left by removed comments is trimmed. String literal contents —
 /// including their newlines and indentation — are never touched; the line
 /// endings of retained lines (`\n` or `\r\n`) are preserved verbatim.
-pub fn format(code: &str, strip_comments: bool, spaces_to_tabs: bool) -> Result<String, String> {
+///
+/// # Errors
+///
+/// Returns `FormatError::CodeTooLarge` when `code` exceeds `MAX_CODE_BYTES`.
+/// When `options.indent` is `IndentConversion::FourSpacesToTab`, returns
+/// `FormatError::MixedTabsAndSpacesInLine`,
+/// `FormatError::IndentNotMultipleOfFour`, or
+/// `FormatError::MixedIndentStylesAcrossFile` on ambiguous indentation.
+/// Returns `FormatError::InvalidUtf8Output` if assembling the formatted output
+/// produces invalid UTF-8.
+pub fn format(code: &str, options: FormatOptions) -> Result<String, FormatError> {
     if code.len() > MAX_CODE_BYTES {
-        return err("Script exceeds the 256 KiB limit.");
+        return Err(FormatError::CodeTooLarge);
     }
+    let strip_comments = options.comments == CommentMode::Strip;
+    let spaces_to_tabs = options.indent == IndentConversion::FourSpacesToTab;
     if !strip_comments && !spaces_to_tabs {
         return Ok(code.to_string());
     }
@@ -96,12 +161,10 @@ pub fn format(code: &str, strip_comments: bool, spaces_to_tabs: bool) -> Result<
                         let has_space = indent.contains(&b' ');
                         let has_tab = indent.contains(&b'\t');
                         if spaces_to_tabs && has_space && has_tab {
-                            return err("缩进混用空格与制表符，已取消缩进转换；脚本保持不变。");
+                            return Err(FormatError::MixedTabsAndSpacesInLine);
                         }
                         if spaces_to_tabs && has_space && !indent.len().is_multiple_of(4) {
-                            return err(
-                                "代码行缩进空格数不是 4 的倍数，已取消缩进转换；脚本保持不变。",
-                            );
+                            return Err(FormatError::IndentNotMultipleOfFour);
                         }
                         if spaces_to_tabs {
                             let style = if has_tab {
@@ -111,9 +174,7 @@ pub fn format(code: &str, strip_comments: bool, spaces_to_tabs: bool) -> Result<
                             };
                             match indent_style {
                                 Some(s) if s != style => {
-                                    return err(
-                                        "文件同时存在空格缩进与制表符缩进的代码行，已取消缩进转换；脚本保持不变。",
-                                    );
+                                    return Err(FormatError::MixedIndentStylesAcrossFile);
                                 }
                                 _ => indent_style = Some(style),
                             }
@@ -238,12 +299,27 @@ pub fn format(code: &str, strip_comments: bool, spaces_to_tabs: bool) -> Result<
     }
     // `out` only ever holds copied input bytes plus tabs, so it stays UTF-8;
     // surface an error instead of silently returning an empty script.
-    String::from_utf8(out).map_err(|_| "脚本格式化产物不是有效 UTF-8。".to_string())
+    String::from_utf8(out).map_err(|_| FormatError::InvalidUtf8Output)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::format;
+    use super::{CommentMode, FormatError, FormatOptions, IndentConversion, format};
+
+    fn opts(strip: bool, tabs: bool) -> FormatOptions {
+        FormatOptions {
+            comments: if strip {
+                CommentMode::Strip
+            } else {
+                CommentMode::Preserve
+            },
+            indent: if tabs {
+                IndentConversion::FourSpacesToTab
+            } else {
+                IndentConversion::Preserve
+            },
+        }
+    }
 
     #[test]
     fn frozen_original_boot_format_comparison() {
@@ -252,7 +328,7 @@ mod tests {
         // untouched variant preserved 182.
         let code = "# Nodu boot formatting comparison.\ndef message():\n    # This comment should disappear only in the formatted variant.\n    return \"NODU_ORIGINAL_BOOT_PROOF_20261021\"\n\nprint(message())\n";
         assert_eq!(
-            format(code, true, true).unwrap(),
+            format(code, opts(true, true)).unwrap(),
             "def message():\n\treturn \"NODU_ORIGINAL_BOOT_PROOF_20261021\"\nprint(message())\n"
         );
     }
@@ -261,7 +337,7 @@ mod tests {
     fn multiline_string_content_survives_stripping() {
         let code = "s = '''a\n\n    \n# literal\nb'''\n\nx=1 # c\n";
         assert_eq!(
-            format(code, true, false).unwrap(),
+            format(code, opts(true, false)).unwrap(),
             "s = '''a\n\n    \n# literal\nb'''\nx=1\n"
         );
     }
@@ -269,20 +345,20 @@ mod tests {
     #[test]
     fn both_flags_false_is_identity() {
         let code = "x = 1  # keep me\n    y = '#str'\n";
-        assert_eq!(format(code, false, false).unwrap(), code);
+        assert_eq!(format(code, FormatOptions::default()).unwrap(), code);
     }
 
     #[test]
     fn inline_comment_stripped_newline_kept() {
         let code = "x = 1  # comment\ny = 2\n";
-        assert_eq!(format(code, true, false).unwrap(), "x = 1\ny = 2\n");
+        assert_eq!(format(code, opts(true, false)).unwrap(), "x = 1\ny = 2\n");
     }
 
     #[test]
     fn hash_inside_strings_preserved() {
         let code = "a = '#no'  # yes\nb = \"#no\"\n";
         assert_eq!(
-            format(code, true, false).unwrap(),
+            format(code, opts(true, false)).unwrap(),
             "a = '#no'\nb = \"#no\"\n"
         );
     }
@@ -291,7 +367,7 @@ mod tests {
     fn escaped_quote_and_backslash_do_not_open_comment() {
         let code = "a = 'it\\'# still string'  # real\nb = \"x\\\\\" # tail\n";
         assert_eq!(
-            format(code, true, false).unwrap(),
+            format(code, opts(true, false)).unwrap(),
             "a = 'it\\'# still string'\nb = \"x\\\\\"\n"
         );
     }
@@ -299,36 +375,39 @@ mod tests {
     #[test]
     fn triple_string_spanning_lines_with_hash_preserved() {
         let code = "s = '''\n# not a comment\n    spaces stay\n'''\n";
-        assert_eq!(format(code, true, true).unwrap(), code);
+        assert_eq!(format(code, opts(true, true)).unwrap(), code);
     }
 
     #[test]
     fn unicode_passes_through() {
         let code = "# 注释\ns = '中文 # 保留'\n";
-        assert_eq!(format(code, true, false).unwrap(), "s = '中文 # 保留'\n");
+        assert_eq!(
+            format(code, opts(true, false)).unwrap(),
+            "s = '中文 # 保留'\n"
+        );
     }
 
     #[test]
     fn comment_at_eof_without_newline() {
         let code = "x = 1 # tail";
-        assert_eq!(format(code, true, false).unwrap(), "x = 1");
+        assert_eq!(format(code, opts(true, false)).unwrap(), "x = 1");
     }
 
     #[test]
     fn crlf_preserved() {
         let code = "x = 1\r\n    y = 2\r\n# gone\r\nz = 3\r\n";
         assert_eq!(
-            format(code, true, false).unwrap(),
+            format(code, opts(true, false)).unwrap(),
             "x = 1\r\n    y = 2\r\nz = 3\r\n"
         );
-        assert_eq!(format(code, false, false).unwrap(), code);
+        assert_eq!(format(code, opts(false, false)).unwrap(), code);
     }
 
     #[test]
     fn four_and_eight_space_indent_convert_to_tabs() {
         let code = "def f():\n    x = 1\n        y = 2\nz = 0\n";
         assert_eq!(
-            format(code, false, true).unwrap(),
+            format(code, opts(false, true)).unwrap(),
             "def f():\n\tx = 1\n\t\ty = 2\nz = 0\n"
         );
     }
@@ -336,39 +415,51 @@ mod tests {
     #[test]
     fn spaces_inside_string_not_converted() {
         let code = "s = '    four spaces'\n";
-        assert_eq!(format(code, false, true).unwrap(), code);
+        assert_eq!(format(code, opts(false, true)).unwrap(), code);
     }
 
     #[test]
     fn mixed_tab_space_indent_rejected() {
         let code = "def f():\n \tx = 1\n";
-        assert!(format(code, false, true).is_err());
+        let err = format(code, opts(false, true)).unwrap_err();
+        assert_eq!(err, FormatError::MixedTabsAndSpacesInLine);
+        let dyn_err: &dyn std::error::Error = &err;
+        assert!(dyn_err.to_string().contains("混用空格与制表符"));
         // Untouched when conversion not requested.
-        assert_eq!(format(code, true, false).unwrap(), code);
+        assert_eq!(format(code, opts(true, false)).unwrap(), code);
     }
 
     #[test]
     fn non_multiple_of_four_indent_rejected() {
         let code = "def f():\n     x = 1\n";
-        assert!(format(code, false, true).is_err());
+        assert_eq!(
+            format(code, opts(false, true)).unwrap_err(),
+            FormatError::IndentNotMultipleOfFour
+        );
     }
 
     #[test]
     fn mixed_file_indent_styles_rejected() {
         let code = "def f():\n    a = 1\n\tb = 2\n";
-        assert!(format(code, false, true).is_err());
+        assert_eq!(
+            format(code, opts(false, true)).unwrap_err(),
+            FormatError::MixedIndentStylesAcrossFile
+        );
     }
 
     #[test]
     fn tab_only_indent_untouched() {
         let code = "def f():\n\tx = 1\n";
-        assert_eq!(format(code, false, true).unwrap(), code);
+        assert_eq!(format(code, opts(false, true)).unwrap(), code);
     }
 
     #[test]
     fn oversize_rejected() {
         let code = "a".repeat(super::MAX_CODE_BYTES + 1);
-        assert!(format(&code, false, true).is_err());
+        assert_eq!(
+            format(&code, opts(false, true)).unwrap_err(),
+            FormatError::CodeTooLarge
+        );
     }
 
     #[test]
@@ -376,7 +467,10 @@ mod tests {
         // strip_comments=false must still lex comments: a lone quote inside a
         // comment must not open a string state for the following code lines.
         let code = "# unmatched '\n    x=1\n";
-        assert_eq!(format(code, false, true).unwrap(), "# unmatched '\n\tx=1\n");
+        assert_eq!(
+            format(code, opts(false, true)).unwrap(),
+            "# unmatched '\n\tx=1\n"
+        );
     }
 
     #[test]
@@ -384,10 +478,10 @@ mod tests {
         // A 2-space indented comment line must not trip the multiple-of-4 or
         // style checks; the whole physical line is removed by the strip.
         let code = "  # comment\n    x=1\n";
-        assert_eq!(format(code, true, true).unwrap(), "\tx=1\n");
+        assert_eq!(format(code, opts(true, true)).unwrap(), "\tx=1\n");
         // Tab-indented comment lines do not set the file style either.
         let code = "\t# c\n    x=1\n";
-        assert_eq!(format(code, true, true).unwrap(), "\tx=1\n");
+        assert_eq!(format(code, opts(true, true)).unwrap(), "\tx=1\n");
     }
 
     #[test]
@@ -395,6 +489,9 @@ mod tests {
         // Comments between differently-indented code lines are ignored, but the
         // code-line style mix itself is still rejected.
         let code = "    # c\n    a=1\n\tb=2\n";
-        assert!(format(code, false, true).is_err());
+        assert_eq!(
+            format(code, opts(false, true)).unwrap_err(),
+            FormatError::MixedIndentStylesAcrossFile
+        );
     }
 }

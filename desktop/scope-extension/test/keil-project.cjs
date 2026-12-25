@@ -6,7 +6,8 @@ const path = require('node:path');
 const os = require('node:os');
 const { DOMParser, XMLSerializer } = require('@xmldom/xmldom');
 const { generateKeil, commandTokens, keilStatus } = require('../lib/node/nodu-keil-project');
-const { affectsKeil, supportsKeil } = require('../lib/common/nodu-keil');
+const { readLinkerLayout } = require('../lib/node/nodu-keil-layout');
+const { affectsKeil, requireKeilChipSpec, supportsKeil } = require('../lib/common/nodu-keil');
 const resources = path.resolve(__dirname, '../resources/stm32');
 
 async function fixture(t) {
@@ -171,4 +172,21 @@ test('an in-progress build reservation blocks even before its token has been wri
  const f=await fixture(t);await f.write(path.join(f.root,'.nodu/keil-check.lock'),'');
  await assert.rejects(f.generate(),{code:'keilBusy'});
  await assert.rejects(fs.stat(f.file),{code:'ENOENT'});
+});
+
+test('non-Keil multi-family chips (G0/G4/H7/GD32) fail closed with keilUnsupported instead of falling back to STM32F103', async t => {
+    const unsupportedChips = ['STM32G071RBTx', 'STM32G431CBTx', 'STM32G474RETx', 'STM32H743VITx', 'GD32F303CCTx', 'UNKNOWN_MCU'];
+    for (const chipId of unsupportedChips) {
+        assert.equal(supportsKeil({ chip: { id: chipId }, manifest: {} }), false, chipId);
+        assert.throws(() => requireKeilChipSpec(chipId), { code: 'keilUnsupported' }, chipId);
+        const f = await fixture(t);
+        f.project.chip.id = chipId;
+        const status = await keilStatus(f.project);
+        assert.equal(status.supported, false, chipId);
+        assert.ok(status.reason, chipId);
+        const db = path.join(f.root, 'build/debug/compile_commands.json');
+        await assert.rejects(generateKeil(f.project, db, resources), { code: 'keilUnsupported' }, chipId);
+        await assert.rejects(readLinkerLayout(f.project, db), { code: 'keilUnsupported' }, chipId);
+        await assert.rejects(fs.access(path.join(f.root, 'MDK-ARM')), `${chipId} must never create MDK-ARM`);
+    }
 });

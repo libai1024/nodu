@@ -1,0 +1,59 @@
+schema: spec-driven
+
+context: |
+  Language: zh-CN
+  All artifacts must be written in zh-CN.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Project: Nodu · 见微 (k210-studio) — 面向 STM32、GD32、K210、ESP32 的嵌入式桌面 IDE 与命令行/AI 调试工具链。
+  Global Constitution: openspec/CONSTITUTION.md
+
+  Core Stack & Boundaries:
+  - Desktop/Frontend: Eclipse Theia 1.76, Electron 42, React 19, TypeScript 5.9, Node.js 24.x (`desktop/scope-extension`, `desktop/electron-app`).
+  - Native Kernel: Rust 1.98, Edition 2024 (`desktop/native`, `#![forbid(unsafe_code)]`).
+  - CLI & MCP: `nodu` (`desktop/scope-extension/src/node/cli`, bundled via esbuild to `resources/cli/nodu-cli.cjs`).
+
+  Mandatory Invariants (Non-Negotiable):
+  1. BeautifulRust Engineering Gate:
+     - `unsafe_code = "forbid"` across the entire Rust workspace.
+     - `cargo fmt --all -- --check` MUST exit 0.
+     - `cargo clippy --workspace --all-targets --features nodu-embedded/test-doubles,nodu-device/mock -- -D warnings` MUST exit 0.
+     - `cargo doc --workspace --no-deps` MUST exit 0 with zero warnings.
+     - Library errors MUST implement `std::error::Error + Display + Send + Sync + 'static` (`C-GOOD-ERR`), never raw `String`.
+     - Public signatures MUST NOT take bare `bool` mode flags (`C-CUSTOM-TYPE`); destructors (`Drop`) MUST NOT block on I/O or process waits (`C-DTOR-BLOCK`).
+     - Cross-language ports MUST record `PORTING.md` and port behavioral/characterization tests before optimizing structure (`rust-port`).
+  2. Hardware & Firmware Safety:
+     - Single native owner per hardware resource; halting debug (`debugAcquire`) and non-halting observation/RTT (`observe*`/`rtt*`) MUST be mutually exclusive.
+     - Programming MUST verify chip identity before erase, take a first-write full-chip backup, respect `flash.reserveTailKiB` across manifest/linker/Keil/erase/flash (except explicit whole-chip `restore`), and verify readback before reset.
+     - Non-halting SWD reads MUST be restricted to RAM, Flash, and explicitly declared readable regions (never peripheral registers whose reads clear flags); SWD writes MUST be restricted to RAM.
+     - Disconnected or timed-out hardware/RPC operations MUST surface `outcomeUnknown` and MUST NEVER auto-retry destructive writes.
+     - All text originating from devices, USB probes, serial/RTT streams, compilers, or build hooks MUST be treated and marked as untrusted data (`UntrustedText` / `untrusted: true`).
+  3. Compatibility, Packaging & Environment Isolation:
+     - Existing Theia/Electron RPC, `embedded-core` IPC wire protocol, and `nodu` CLI/MCP tool names/schemas MUST remain 100% backward-compatible.
+     - Tests MUST use isolated temporary `NODU_DACIR_HOME` and `NODU_EMBEDDED_HOME` directories; NEVER touch `~/.nodu`, `~/.nodu-dacir`, `/Users/wangwei/Project/**`, `artifacts/`, or live ST-LINK hardware without explicit user authorization.
+     - Approved open-source Rust AI stack: `rmcp` (official MCP Rust SDK), `rig-core` (modular Rust LLM/Agent framework), `schemars` (automatic JSON Schema), and `tokio`; any `Cargo.lock` change MUST regenerate `native-dependencies/manifest.json` and pass `npm run check:licenses` and `npm run check:brand`.
+  4. Multi-Agent Model Routing:
+     - Implementation workers MUST run via `agy` CLI (`--model gemini-4-carbon-high`).
+     - Independent code review/audit workers MUST run via `devin` CLI (`--model swe-2-1-max`; NEVER enable `-fast`, `-priority`, or `-lightning`).
+
+rules:
+  proposal:
+    - Keep `## Why` between 80 and 900 characters and state concrete architectural motivation.
+    - Explicitly list out-of-scope items (e.g., unapproved live hardware flashing) in `## What Changes` or `design.md`.
+  specs:
+    - Every `### Requirement:` statement MUST contain uppercase `SHALL` or `MUST` and stay under 450 characters.
+    - Every requirement MUST include at least one `#### Scenario:` block with `- **WHEN**` and `- **THEN**` steps.
+  design:
+    - Specify exact crate/module file boundaries so parallel `agy` lanes never edit the same file concurrently.
+    - Reference concrete findings from `swe-2-1-max` audits and `BeautifulRust` rules (`C-GOOD-ERR`, `C-CUSTOM-TYPE`, `C-DTOR-BLOCK`, `rust-port`).
+  tasks:
+    - Every task group MUST state owned file boundaries and concrete machine verification commands (`cargo test`, `openspec validate --strict`, `node --test`).
+
+operations:
+  apply:
+    guidance:
+      - Run `openspec validate --all --strict` whenever specs or tasks are updated.
+      - Re-run each lane's verification command independently in the orchestrator session before marking a task `[x]`.
+  archive:
+    guidance:
+      - Ensure `openspec validate --all --strict`, Rust workspace checks, Node full suite, `check:licenses`, and `check:brand` all pass before archiving.

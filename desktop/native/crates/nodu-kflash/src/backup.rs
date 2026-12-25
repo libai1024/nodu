@@ -6,6 +6,7 @@
 //! classifier. Only host-safe parsing/serial state lives here; worker
 //! orchestration stays in `nodu-device`.
 
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use nodu_serial::Transport;
@@ -14,12 +15,13 @@ use serde_json::{Map, Value, json};
 use crate::error::{FlashError, Result};
 use crate::firmware::CHUNK_BYTES;
 
-fn dev(message: impl Into<String>) -> FlashError {
-    FlashError::device(message)
-}
-
 /// `_fast_backup_serial`: pre-empt pending device output, then (for the
 /// fastest baud) settle + drain any late device output before upload.
+///
+/// # Errors
+///
+/// Returns an error if `check` reports cancellation or resetting the serial
+/// input buffer fails.
 pub fn fast_backup_serial(
     serial: &mut dyn Transport,
     baud: u32,
@@ -33,9 +35,7 @@ pub fn fast_backup_serial(
         let _ = serial.read(&mut buf);
         std::thread::sleep(Duration::from_millis(1));
     }
-    serial
-        .reset_input_buffer()
-        .map_err(|e| dev(e.to_string()))?;
+    serial.reset_input_buffer().map_err(FlashError::from)?;
     if baud == 3_000_000 {
         std::thread::sleep(Duration::from_millis(60));
         while serial.in_waiting().unwrap_or(0) > 0 {
@@ -44,9 +44,7 @@ pub fn fast_backup_serial(
             let _ = serial.read(&mut buf);
             std::thread::sleep(Duration::from_millis(1));
         }
-        serial
-            .reset_input_buffer()
-            .map_err(|e| dev(e.to_string()))?;
+        serial.reset_input_buffer().map_err(FlashError::from)?;
     }
     Ok(())
 }
@@ -113,7 +111,7 @@ pub fn frame_metadata(line: &[u8], expected_bytes: usize) -> Value {
         result.insert("encodedBytes".to_string(), json!(encoded.len()));
         result.insert(
             "expectedEncodedBytes".to_string(),
-            json!(4 * ((expected_bytes + 2) / 3)),
+            json!(4 * expected_bytes.div_ceil(3)),
         );
         result.insert("base64Remainder".to_string(), json!(encoded.len() % 4));
         result.insert(
@@ -151,5 +149,9 @@ pub fn line_timeout(total: u64) -> Duration {
 fn sha2_hex(data: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(data);
-    digest.iter().map(|b| format!("{b:02x}")).collect()
+    let mut out = String::with_capacity(digest.len() * 2);
+    for &b in &digest {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
 }

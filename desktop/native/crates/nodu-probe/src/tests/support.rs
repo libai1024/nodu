@@ -125,6 +125,10 @@ pub fn sample_program() -> Program {
         element: uint8,
         count: None,
     });
+    let flat_fb = t.add(Type::Array {
+        element: uint8,
+        count: Some(1024),
+    });
     let global = |name: &str, address: u32, ty| Variable {
         name: name.into(),
         address,
@@ -169,6 +173,8 @@ pub fn sample_program() -> Program {
         global("g_gram", RAM + 0x1000, gram),
         global("g_small_gram", RAM + 0x1400, small_gram),
         global("g_page_gram", RAM + 0x1600, page_gram),
+        global("g_flash_gram", FLASH + 0x1000, gram),
+        global("g_flash_fb", FLASH + 0x2000, flat_fb),
         global("g_wptr", RAM + 0x24, wptr),
         global("g_tail", RAM + 0x1A00, tail),
     ];
@@ -196,10 +202,10 @@ pub fn attach(mock: &MockOpenOcd) -> Session {
 
 /// Every command the mock saw must be on the observation whitelist.
 pub fn assert_whitelisted(mock: &MockOpenOcd) {
-    let ram = memory().ram;
+    let mem = memory();
     for command in mock.commands() {
         assert!(
-            check_command(&command, &ram).is_ok(),
+            check_command(&command, &mem).is_ok(),
             "command outside the whitelist reached OpenOCD: {command}"
         );
         for word in [

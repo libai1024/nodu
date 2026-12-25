@@ -385,3 +385,53 @@ test('packaged app builds nodu-cli.cjs inside workDesktop and copies it from wor
         fs.rmSync(root, { recursive: true, force: true });
     }
 });
+
+test('all desktop profiles (including stm32) require and bundle both vscode-clangd and nodu-arduino-language plugins', () => {
+    const p = require('./package-electron.cjs');
+    assert.deepEqual(p.BUNDLED_PLUGIN_DIRS, ['vscode-clangd', 'nodu-arduino-language']);
+    assert.ok(p.REQUIRED_PLUGIN_INPUTS.includes('plugins/vscode-clangd/package.json'));
+    assert.ok(p.REQUIRED_PLUGIN_INPUTS.includes('plugins/nodu-arduino-language/package.json'));
+    assert.ok(p.REQUIRED_PLUGIN_INPUTS.includes('plugins/nodu-arduino-language/extension.cjs'));
+    assert.ok(p.REQUIRED_PLUGIN_INPUTS.includes('plugins/nodu-arduino-language/grammar/manifest.json'));
+    assert.ok(p.REQUIRED_PLUGIN_INPUTS.includes('plugins/nodu-arduino-language/grammar/syntaxes/cpp.tmLanguage.json'));
+
+    const source = fs.readFileSync(path.join(__dirname, 'package-electron.cjs'), 'utf8');
+    const requireInputs = source.slice(
+        source.indexOf('function requireInputs('),
+        source.indexOf('\nfunction ', source.indexOf('function requireInputs(') + 1)
+    );
+    const beforeIncludeArduinoInputs = requireInputs.slice(0, requireInputs.indexOf('if (includeArduino) {\n'));
+    assert.match(
+        beforeIncludeArduinoInputs,
+        /required\.push\(\.\.\.REQUIRED_PLUGIN_INPUTS\)/,
+        'REQUIRED_PLUGIN_INPUTS must be enforced outside if (includeArduino) so --profile stm32 never omits nodu-arduino-language'
+    );
+
+    const buildAppInput = source.slice(
+        source.indexOf('function buildAppInput('),
+        source.indexOf('\n// ----', source.indexOf('function buildAppInput(') + 1)
+    );
+    assert.match(buildAppInput, /copyBundledPlugins\(desktop,\s*appInput\)/);
+    assert.equal(buildAppInput.includes('plugins/vscode-clangd'), false, 'must not copy only vscode-clangd in stm32 profile');
+
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-bundled-plugins-'));
+    try {
+        const fakeDesktop = path.join(root, 'desktop');
+        const appInput = path.join(root, 'app-input');
+        for (const pluginName of p.BUNDLED_PLUGIN_DIRS) {
+            const dir = path.join(fakeDesktop, 'plugins', pluginName);
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: pluginName }) + '\n');
+            fs.writeFileSync(path.join(dir, '.DS_Store'), 'junk');
+        }
+        fs.mkdirSync(path.join(fakeDesktop, 'plugins', 'stray-unvetted-dir'), { recursive: true });
+
+        p.copyBundledPlugins(fakeDesktop, appInput);
+        assert.equal(fs.existsSync(path.join(appInput, 'plugins', 'vscode-clangd', 'package.json')), true);
+        assert.equal(fs.existsSync(path.join(appInput, 'plugins', 'nodu-arduino-language', 'package.json')), true);
+        assert.equal(fs.existsSync(path.join(appInput, 'plugins', 'nodu-arduino-language', '.DS_Store')), false);
+        assert.equal(fs.existsSync(path.join(appInput, 'plugins', 'stray-unvetted-dir')), false);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});

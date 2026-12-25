@@ -16,7 +16,7 @@ use crate::framebuffer::{Format, Frame, FramebufferSpec};
 use crate::memory::{MemoryMap, Region};
 use crate::openocd::{Launch, OpenOcd};
 use crate::program::Program;
-use crate::rtt::{self, RttChannel, RttControlBlock, RttOptions};
+use crate::rtt::{self, DownAccess, RttChannel, RttControlBlock, RttOptions};
 use crate::tcl::TclClient;
 use crate::types::{Type, TypeId, TypeTable};
 use crate::value;
@@ -24,6 +24,8 @@ use crate::value;
 /// Bytes per read command and per merged batch.
 pub const READ_CHUNK: u32 = 4096;
 const MERGE_GAP: u64 = 32;
+/// Maximum attempts when a transiently allocated localhost port is snatched before OpenOCD binds it.
+const PORT_BIND_ATTEMPTS: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionOptions {
@@ -36,6 +38,7 @@ pub struct SessionOptions {
 }
 
 impl SessionOptions {
+    #[must_use]
     pub fn new(launch: Launch, memory: MemoryMap) -> Self {
         Self {
             launch,
@@ -73,6 +76,7 @@ impl ExpressionValue {
     }
 
     /// `{expression, address, size, type, value, text?, error?: {code, message}}`.
+    #[must_use]
     pub fn to_json(&self) -> Value {
         let mut out = json!({
             "expression": self.expression,
@@ -127,17 +131,28 @@ fn free_port() -> Result<u16> {
         .map_err(|e| ProbeError::io("分配本地端口", &e))
 }
 
+fn suppresses_info_log(launch: &Launch) -> bool {
+    launch
+        .args
+        .iter()
+        .any(|a| a == "-d0" || a == "debug_level 0")
+}
+
 fn connect(process: &mut OpenOcd, port: u16, options: &SessionOptions) -> Result<TclClient> {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
+    let ready_marker = format!("Listening on port {port} for tcl connections");
+    let wait_for_log = !suppresses_info_log(&options.launch);
     let deadline = Instant::now() + options.connect_timeout;
     loop {
         if process.exited().is_some() {
             return Err(process.exit_error());
         }
-        if let Ok(stream) = TcpStream::connect_timeout(&address, Duration::from_millis(200)) {
+        if (!wait_for_log || process.log().contains(&ready_marker))
+            && let Ok(stream) = TcpStream::connect_timeout(&address, Duration::from_millis(200))
+        {
             return Ok(TclClient::from_stream(
                 stream,
-                options.memory.ram.clone(),
+                options.memory.clone(),
                 options.command_timeout,
             ));
         }
@@ -153,16 +168,41 @@ fn connect(process: &mut OpenOcd, port: u16, options: &SessionOptions) -> Result
             )
             .with_detail(json!({"output": log})));
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(25));
     }
 }
 
+fn text_mentions_port_conflict(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("couldn't bind")
+        || lower.contains("address already in use")
+        || lower.contains("address in use")
+}
+
 fn port_in_use(error: &ProbeError) -> bool {
-    error
-        .detail
-        .as_ref()
-        .and_then(|d| d["output"].as_str())
-        .is_some_and(|o| o.contains("couldn't bind") || o.contains("Address already in use"))
+    text_mentions_port_conflict(&error.message)
+        || error
+            .detail
+            .as_ref()
+            .and_then(|d| d["output"].as_str())
+            .is_some_and(text_mentions_port_conflict)
+}
+
+fn bind_with_port_retry<T>(
+    mut next_port: impl FnMut() -> Result<u16>,
+    mut bind_with_port: impl FnMut(u16) -> Result<T>,
+) -> Result<(u16, T)> {
+    let mut attempt = 0;
+    loop {
+        let port = next_port()?;
+        match bind_with_port(port) {
+            Ok(value) => return Ok((port, value)),
+            Err(error) if attempt + 1 < PORT_BIND_ATTEMPTS && port_in_use(&error) => {
+                attempt += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// A two-dimensional array must hold exactly one frame; for the SSD1306 layouts its
@@ -233,38 +273,53 @@ fn check_array_shape(
 impl Session {
     /// [`Session::open`] after [`Launch::validate_strict`]: OpenOCD may load only
     /// `interface/`, `target/` and `board/` configuration from the toolkit's `scripts`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::COMMAND_REJECTED`] if `options.launch` fails strict script checks,
+    /// or propagates [`Session::open`] errors.
     pub fn open_strict(options: SessionOptions, scripts: &std::path::Path) -> Result<Self> {
         options.launch.validate_strict(scripts)?;
         Self::open(options)
     }
 
     /// Start OpenOCD with `options.launch` and connect to its Tcl port.
+    ///
+    /// # Errors
+    ///
+    /// Returns launch validation, process spawn, port allocation, classified probe/target exit,
+    /// or startup timeout errors.
     pub fn open(options: SessionOptions) -> Result<Self> {
+        Self::open_with_ports(options, free_port)
+    }
+
+    pub(crate) fn open_with_ports(
+        options: SessionOptions,
+        next_port: impl FnMut() -> Result<u16>,
+    ) -> Result<Self> {
         options.launch.validate()?;
-        let mut attempt = 0;
-        loop {
-            let port = free_port()?;
+        let (_, (process, client)) = bind_with_port_retry(next_port, |port| {
             let mut process = OpenOcd::spawn(&options.launch, port)?;
-            match connect(&mut process, port, &options) {
-                Ok(client) => {
-                    return Ok(Self {
-                        client,
-                        process: Some(process),
-                        memory: options.memory,
-                        rtt_port: None,
-                        closed: false,
-                    });
-                }
-                Err(error) if attempt == 0 && port_in_use(&error) => attempt += 1,
-                Err(error) => return Err(error),
-            }
-        }
+            let client = connect(&mut process, port, &options)?;
+            Ok((process, client))
+        })?;
+        Ok(Self {
+            client,
+            process: Some(process),
+            memory: options.memory,
+            rtt_port: None,
+            closed: false,
+        })
     }
 
     /// Use an already running Tcl server (tests, or an OpenOCD managed elsewhere).
     /// `close` still sends `shutdown`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::DISCONNECTED`] if `address` cannot be reached within `timeout`.
     pub fn attach(address: SocketAddr, memory: MemoryMap, timeout: Duration) -> Result<Self> {
-        let client = TclClient::connect(address, memory.ram.clone(), timeout)?;
+        let client = TclClient::connect(address, memory.clone(), timeout)?;
         Ok(Self {
             client,
             process: None,
@@ -274,16 +329,19 @@ impl Session {
         })
     }
 
+    #[must_use]
     pub fn memory(&self) -> &MemoryMap {
         &self.memory
     }
 
     /// OpenOCD's process id (also its process group id on Unix).
+    #[must_use]
     pub fn pid(&self) -> Option<u32> {
         self.process.as_ref().map(OpenOcd::pid)
     }
 
     /// Recent OpenOCD output.
+    #[must_use]
     pub fn log(&self) -> String {
         self.process.as_ref().map(OpenOcd::log).unwrap_or_default()
     }
@@ -328,6 +386,10 @@ impl Session {
     }
 
     /// Read `len` bytes. The range must lie in RAM, Flash or an extra readable region.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::NOT_IN_RAM`] outside readable regions, or target/connection errors.
     pub fn read_memory(&mut self, address: u32, len: u32) -> Result<Vec<u8>> {
         let start = u64::from(address);
         if len == 0 {
@@ -342,20 +404,24 @@ impl Session {
                 ),
             ));
         }
-        let aligned_start = start & !3;
+        let aligned_address = address & !3;
+        let aligned_start = u64::from(aligned_address);
         let aligned_end = (start + u64::from(len) + 3) & !3;
         let aligned_len = aligned_end - aligned_start;
         let ram_or_flash = self.memory.in_ram(aligned_start, aligned_len)
             || self.memory.in_flash(aligned_start, aligned_len);
-        if aligned_len != u64::from(len) && ram_or_flash {
-            let bytes = self.tcl(|c| c.read_bytes(aligned_start as u32, aligned_len as u32))?;
-            let offset = (start - aligned_start) as usize;
+        if aligned_len != u64::from(len)
+            && ram_or_flash
+            && let Ok(aligned_len) = u32::try_from(aligned_len)
+        {
+            let bytes = self.tcl(|c| c.read_bytes(aligned_address, aligned_len))?;
+            let offset = (address & 3) as usize;
             return Ok(bytes[offset..offset + len as usize].to_vec());
         }
         self.tcl(|c| c.read_bytes(address, len))
     }
 
-    /// Read several ranges, merging neighbours (gap ≤ 32 bytes, batch ≤ 4 KiB) into one command.
+    /// Read several ranges, merging neighbours (gap ≤ 32 bytes, batch ≤ 4 `KiB`) into one command.
     pub fn read_ranges(&mut self, ranges: &[(u32, u32)]) -> Vec<Result<Vec<u8>>> {
         let mut order: Vec<usize> = (0..ranges.len()).filter(|i| ranges[*i].1 > 0).collect();
         order.sort_by_key(|i| ranges[*i].0);
@@ -363,26 +429,28 @@ impl Session {
             .iter()
             .map(|r| (r.1 == 0).then(|| Ok(Vec::new())))
             .collect();
-        let mut batches: Vec<(u64, u64, Vec<usize>)> = Vec::new();
+        let mut batches: Vec<(u32, u64, Vec<usize>)> = Vec::new();
         for index in order {
             let (address, len) = (u64::from(ranges[index].0), u64::from(ranges[index].1));
             if let Some((start, end, members)) = batches.last_mut() {
+                let start_u64 = u64::from(*start);
                 let merged_end = (*end).max(address + len);
                 if address <= *end + MERGE_GAP
-                    && merged_end - *start <= u64::from(READ_CHUNK)
-                    && self.memory.can_read(*start, merged_end - *start)
+                    && merged_end - start_u64 <= u64::from(READ_CHUNK)
+                    && self.memory.can_read(start_u64, merged_end - start_u64)
                 {
                     *end = merged_end;
                     members.push(index);
                     continue;
                 }
             }
-            batches.push((address, address + len, vec![index]));
+            batches.push((ranges[index].0, address + len, vec![index]));
         }
         for (start, end, members) in batches {
-            let read = self.read_memory(start as u32, (end - start) as u32);
+            let batch_len = u32::try_from(end - u64::from(start)).unwrap_or(u32::MAX);
+            let read = self.read_memory(start, batch_len);
             for index in members {
-                let (address, len) = (u64::from(ranges[index].0), ranges[index].1 as usize);
+                let (address, len) = (ranges[index].0, ranges[index].1 as usize);
                 results[index] = Some(match &read {
                     Ok(bytes) => {
                         let offset = (address - start) as usize;
@@ -476,6 +544,11 @@ impl Session {
     }
 
     /// Write one RAM scalar (integer, float, bool, enum or bit-field) and read it back.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::NO_SYMBOL`], [`code::BAD_EXPRESSION`], [`code::BAD_VALUE`],
+    /// [`code::NOT_IN_RAM`], or target read/write errors.
     pub fn write_scalar(
         &mut self,
         program: &Program,
@@ -518,19 +591,26 @@ impl Session {
         })
     }
 
-    /// Read back `bytes.len()` bytes at `base` in 4 KiB chunks and compare. Stops at the first difference.
+    /// Read back `bytes.len()` bytes at `base` in 4 `KiB` chunks and compare. Stops at the first difference.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::NOT_IN_RAM`] if `[base, base + bytes.len())` is outside readable memory,
+    /// or target read errors.
     pub fn verify_image(&mut self, base: u32, bytes: &[u8]) -> Result<Verification> {
         let mut compared = 0u64;
         for (index, chunk) in bytes.chunks(READ_CHUNK as usize).enumerate() {
             let address = u64::from(base) + (index * READ_CHUNK as usize) as u64;
             let address = u32::try_from(address)
                 .map_err(|_| ProbeError::new(code::NOT_IN_RAM, "校验范围超出 32 位地址。"))?;
-            let actual = self.read_memory(address, chunk.len() as u32)?;
+            let chunk_len = u32::try_from(chunk.len()).unwrap_or(READ_CHUNK);
+            let actual = self.read_memory(address, chunk_len)?;
             if let Some(at) = actual.iter().zip(chunk).position(|(a, b)| a != b) {
+                let at_u32 = u32::try_from(at).unwrap_or(READ_CHUNK);
                 return Ok(Verification {
                     matched: false,
                     compared: compared + at as u64,
-                    mismatch: Some(address + at as u32),
+                    mismatch: Some(address + at_u32),
                 });
             }
             compared += chunk.len() as u64;
@@ -543,6 +623,10 @@ impl Session {
     }
 
     /// Compare every load segment of `firmware` that lies in Flash. `None` when there is none.
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`Session::verify_image`].
     pub fn verify_firmware(&mut self, firmware: &Firmware) -> Result<Option<Verification>> {
         let segments: Vec<(u32, Vec<u8>)> = firmware
             .flash_image(&self.memory.flash)
@@ -570,10 +654,15 @@ impl Session {
         }))
     }
 
-    /// Capture a framebuffer named by an expression: an array whose storage is the frame
+    /// Capture a framebuffer named by an expression: an array in RAM whose storage is the frame
     /// (at least `spec.byte_len()` bytes; a two-dimensional array such as
     /// `uint8_t OLED_GRAM[128][8]` must match exactly), or a pointer into RAM (the frame
     /// starts at the pointer's value).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::NOT_IN_RAM`] when a direct array symbol or dereferenced pointer target
+    /// lies outside RAM, [`code::BAD_FRAMEBUFFER`] on geometry/layout mismatch, or read errors.
     pub fn read_framebuffer(
         &mut self,
         program: &Program,
@@ -602,6 +691,18 @@ impl Session {
             }
             address
         } else {
+            if !self
+                .memory
+                .in_ram(u64::from(target.address), u64::from(target.size.max(1)))
+            {
+                return Err(ProbeError::new(
+                    code::NOT_IN_RAM,
+                    format!(
+                        "{expression} 位于 0x{:08x}，不在 RAM 内，不能作为实时显存读取。",
+                        target.address
+                    ),
+                ));
+            }
             check_array_shape(types, target.ty, target.size, spec, expression)?;
             if target.size > 0 && target.size < need {
                 return Err(ProbeError::new(
@@ -616,12 +717,29 @@ impl Session {
                     ),
                 ));
             }
+            if !self
+                .memory
+                .in_ram(u64::from(target.address), u64::from(need))
+            {
+                return Err(ProbeError::new(
+                    code::NOT_IN_RAM,
+                    format!(
+                        "{expression} 从 0x{:08x} 起 {need} 字节超出 RAM 范围，不能作为实时显存读取。",
+                        target.address
+                    ),
+                ));
+            }
             target.address
         };
         self.read_framebuffer_at(address, spec)
     }
 
     /// Capture a framebuffer at a fixed address.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::BAD_FRAMEBUFFER`] on invalid `spec`, [`code::NOT_IN_RAM`] outside readable
+    /// memory, or target read errors.
     pub fn read_framebuffer_at(&mut self, address: u32, spec: &FramebufferSpec) -> Result<Frame> {
         let need = spec.byte_len()?;
         let mut bytes = Vec::with_capacity(need as usize);
@@ -639,7 +757,20 @@ impl Session {
 
     /// Start RTT and bridge one channel to a local TCP stream. OpenOCD searches
     /// `options.search`; the control block is not checked beforehand (see [`Session::rtt_open_at`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::NOT_IN_RAM`] when `options.search` lies outside RAM,
+    /// [`code::RTT_NOT_FOUND`] when no control block or active up-channel exists, or Tcl/port errors.
     pub fn rtt_open(&mut self, options: &RttOptions) -> Result<RttChannel> {
+        self.rtt_open_with_ports(options, free_port)
+    }
+
+    pub(crate) fn rtt_open_with_ports(
+        &mut self,
+        options: &RttOptions,
+        next_port: impl FnMut() -> Result<u16>,
+    ) -> Result<RttChannel> {
         if !self.memory.in_ram(
             u64::from(options.search.start),
             u64::from(options.search.size),
@@ -649,11 +780,16 @@ impl Session {
                 "RTT 搜索范围必须在 RAM 内。",
             ));
         }
-        self.start_rtt(options.search, options)
+        self.start_rtt_with_ports(options.search, options, None, next_port)
     }
 
     /// Read the RTT control block at `address` without halting and check it
     /// ([`rtt::check_control_block`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::NOT_IN_RAM`] when the block or its active buffers lie outside RAM,
+    /// [`code::RTT_NOT_FOUND`] on invalid signature/layout, or target read errors.
     pub fn rtt_control_block(&mut self, address: u32) -> Result<RttControlBlock> {
         if !self
             .memory
@@ -680,26 +816,43 @@ impl Session {
     /// Start RTT with the control block at a known address (for example
     /// [`Firmware::rtt_control_block`]). The block is read and checked before `rtt start`,
     /// and OpenOCD searches exactly that block; `options.search` is not used.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::RTT_NOT_FOUND`] when the control block is invalid or its up-channel
+    /// `options.channel` is missing or has `size == 0`, [`code::NOT_IN_RAM`] when buffers
+    /// lie outside RAM, or Tcl/port errors.
     pub fn rtt_open_at(&mut self, options: &RttOptions, control_block: u32) -> Result<RttChannel> {
         let block = self.rtt_control_block(control_block)?;
-        if !block
-            .up
-            .iter()
-            .chain(&block.down)
-            .any(|b| b.index == options.channel && b.active())
-        {
+        if !block.has_active_up(options.channel) {
             return Err(ProbeError::new(
                 code::RTT_NOT_FOUND,
                 format!(
-                    "RTT 控制块中通道 {} 没有启用，没有启动 RTT。",
+                    "RTT 控制块中上行通道 {} 没有启用，没有启动 RTT。",
                     options.channel
                 ),
             ));
         }
-        self.start_rtt(Region::new(control_block, block.size), options)
+        let down = if block.has_active_down(options.channel) {
+            DownAccess::Active
+        } else {
+            DownAccess::Inactive
+        };
+        self.start_rtt_with_ports(
+            Region::new(control_block, block.size),
+            options,
+            Some(down),
+            free_port,
+        )
     }
 
-    fn start_rtt(&mut self, search: Region, options: &RttOptions) -> Result<RttChannel> {
+    fn start_rtt_with_ports(
+        &mut self,
+        search: Region,
+        options: &RttOptions,
+        known_down: Option<DownAccess>,
+        next_port: impl FnMut() -> Result<u16>,
+    ) -> Result<RttChannel> {
         self.rtt_close();
         self.tcl(|c| c.rtt_setup(search))?;
         if let Some(ms) = options.polling_ms {
@@ -707,51 +860,57 @@ impl Session {
         }
         let timeout = options.start_timeout;
         let channels = self.tcl(|c| c.rtt_start(timeout))?;
-        if !channels
-            .up
-            .iter()
-            .chain(&channels.down)
-            .any(|c| c.index == options.channel)
-        {
-            let _ = self.tcl(|c| c.rtt_stop());
+        if !channels.has_active_up(options.channel) {
+            let _ = self.tcl(TclClient::rtt_stop);
             return Err(ProbeError::new(
                 code::RTT_NOT_FOUND,
-                format!("RTT 控制块中没有通道 {}。", options.channel),
+                format!("RTT 控制块中上行通道 {} 没有启用。", options.channel),
             ));
         }
-        let port = free_port()?;
         let channel = options.channel;
-        if let Err(error) = self.tcl(|c| c.rtt_server_start(port, channel)) {
-            let _ = self.tcl(|c| c.rtt_stop());
-            return Err(error);
-        }
+        let port = match bind_with_port_retry(next_port, |port| {
+            self.tcl(|c| c.rtt_server_start(port, channel))
+        }) {
+            Ok((port, ())) => port,
+            Err(error) => {
+                let _ = self.tcl(TclClient::rtt_stop);
+                return Err(error);
+            }
+        };
         self.rtt_port = Some(port);
-        RttChannel::connect(port, channel, channels, Duration::from_secs(2))
+        let down_access = match known_down {
+            Some(DownAccess::Inactive) => DownAccess::Inactive,
+            Some(DownAccess::Active) | None => {
+                if channels.has_active_down(channel) {
+                    DownAccess::Active
+                } else {
+                    DownAccess::Inactive
+                }
+            }
+        };
+        RttChannel::connect(port, channel, channels, down_access, Duration::from_secs(2))
     }
 
     /// Stop the RTT server and RTT polling, if started.
     pub fn rtt_close(&mut self) {
         if let Some(port) = self.rtt_port.take() {
             let _ = self.tcl(|c| c.rtt_server_stop(port));
-            let _ = self.tcl(|c| c.rtt_stop());
+            let _ = self.tcl(TclClient::rtt_stop);
         }
     }
 
-    /// Stop RTT, send `shutdown` and end the OpenOCD process group.
+    /// Stop RTT, send `shutdown` and end the OpenOCD process group gracefully.
     /// Returns true when OpenOCD exited by itself after `shutdown`.
+    #[expect(
+        clippy::must_use_candidate,
+        reason = "close is called for teardown side effects; the graceful-exit flag is optional"
+    )]
     pub fn close(mut self) -> bool {
-        self.finish()
-    }
-
-    fn finish(&mut self) -> bool {
-        if self.closed {
-            return true;
-        }
         self.closed = true;
         self.rtt_close();
         self.client.shutdown();
-        match &mut self.process {
-            Some(process) => {
+        match self.process.take() {
+            Some(mut process) => {
                 let graceful = process.wait_exit(Duration::from_secs(2));
                 process.kill();
                 graceful
@@ -763,6 +922,14 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        self.finish();
+        if self.closed {
+            return;
+        }
+        self.closed = true;
+        self.rtt_port = None;
+        self.client.abort();
+        if let Some(mut process) = self.process.take() {
+            process.terminate_nonblocking();
+        }
     }
 }

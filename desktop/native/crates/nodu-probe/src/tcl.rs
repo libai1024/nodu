@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 
 use crate::error::{ProbeError, Result, code};
 use crate::expr::ADDRESS_SPACE;
-use crate::memory::{Region, covers};
+use crate::memory::{MemoryMap, Region, covers};
 
 /// Frame terminator of the OpenOCD Tcl protocol.
 pub const TERMINATOR: u8 = 0x1a;
-/// Words per `read_memory` command (4 KiB).
+/// Words per `read_memory` command (4 `KiB`).
 pub const MAX_READ_WORDS: u32 = 1024;
 const MAX_WRITE_VALUES: usize = 128;
 const MAX_REPLY: usize = 8 << 20;
@@ -30,6 +30,7 @@ pub enum Width {
 }
 
 impl Width {
+    #[must_use]
     pub fn bits(self) -> u32 {
         match self {
             Self::W8 => 8,
@@ -38,6 +39,7 @@ impl Width {
         }
     }
 
+    #[must_use]
     pub fn bytes(self) -> u32 {
         self.bits() / 8
     }
@@ -59,14 +61,13 @@ impl Width {
 pub(crate) fn number(token: &str) -> Option<u64> {
     match token.strip_prefix("0x") {
         Some(hex) if !hex.is_empty() && hex.len() <= 16 => u64::from_str_radix(hex, 16).ok(),
-        Some(_) => None,
         None if !token.is_empty()
             && token.len() <= 20
             && token.bytes().all(|b| b.is_ascii_digit()) =>
         {
             token.parse().ok()
         }
-        None => None,
+        Some(_) | None => None,
     }
 }
 
@@ -112,8 +113,17 @@ fn check_write(command: &str, rest: &str, ram: &[Region]) -> Result<()> {
     Ok(())
 }
 
-/// The observation whitelist (contracts §6.1). `write_memory` must stay inside `ram`.
-pub fn check_command(command: &str, ram: &[Region]) -> Result<()> {
+/// The observation whitelist (contracts §6.1).
+///
+/// `read_memory` must stay inside [`MemoryMap::can_read`]; `write_memory` and
+/// `rtt setup` must stay inside [`MemoryMap::ram`].
+///
+/// # Errors
+///
+/// Returns [`code::COMMAND_REJECTED`] when `command` is outside the non-halting
+/// whitelist or malformed, or [`code::NOT_IN_RAM`] when a memory range lies
+/// outside the permitted regions in `memory`.
+pub fn check_command(command: &str, memory: &MemoryMap) -> Result<()> {
     if command.len() > MAX_COMMAND
         || command
             .chars()
@@ -122,7 +132,7 @@ pub fn check_command(command: &str, ram: &[Region]) -> Result<()> {
         return Err(rejected(command));
     }
     if let Some(rest) = command.strip_prefix("write_memory ") {
-        return check_write(command, rest, ram);
+        return check_write(command, rest, &memory.ram);
     }
     let tokens: Vec<&str> = command.split(' ').collect();
     let allowed = match tokens.as_slice() {
@@ -131,15 +141,29 @@ pub fn check_command(command: &str, ram: &[Region]) -> Result<()> {
             number(width).and_then(Width::from_bits),
             number(count),
         ) {
-            (Some(address), Some(width), Some(count)) if (1..=65536).contains(&count) => address
-                .checked_add(count * u64::from(width.bytes()))
-                .is_some_and(|end| end <= ADDRESS_SPACE),
+            (Some(address), Some(width), Some(count)) if (1..=65536).contains(&count) => {
+                let total_bytes = count * u64::from(width.bytes());
+                match address.checked_add(total_bytes) {
+                    Some(end) if end <= ADDRESS_SPACE => {
+                        if !memory.can_read(address, total_bytes) {
+                            return Err(ProbeError::new(
+                                code::NOT_IN_RAM,
+                                format!(
+                                    "读取范围 0x{address:08x}..0x{end:08x} 不在可读取的 RAM/Flash 范围内，已拒绝。"
+                                ),
+                            ));
+                        }
+                        true
+                    }
+                    _ => false,
+                }
+            }
             _ => false,
         },
         ["rtt", "setup", address, size, "\"SEGGER", "RTT\""] => {
             match (number(address), number(size)) {
                 (Some(address), Some(size)) if size > 0 => {
-                    if !covers(ram, address, size) {
+                    if !memory.in_ram(address, size) {
                         return Err(ProbeError::new(
                             code::NOT_IN_RAM,
                             format!(
@@ -183,7 +207,22 @@ pub struct RttChannels {
     pub down: Vec<RttChannelInfo>,
 }
 
+impl RttChannels {
+    /// True when up-channel `channel` (target-to-host) is present with a non-zero buffer.
+    #[must_use]
+    pub fn has_active_up(&self, channel: u32) -> bool {
+        self.up.iter().any(|c| c.index == channel && c.size > 0)
+    }
+
+    /// True when down-channel `channel` (host-to-target) is present with a non-zero buffer.
+    #[must_use]
+    pub fn has_active_down(&self, channel: u32) -> bool {
+        self.down.iter().any(|c| c.index == channel && c.size > 0)
+    }
+}
+
 /// Parse the reply of `rtt channels`; `None` when no control block was found.
+#[must_use]
 pub fn parse_rtt_channels(reply: &str) -> Option<RttChannels> {
     if !reply.contains("Channels:") {
         return None;
@@ -230,6 +269,7 @@ fn short(reply: &str) -> String {
 }
 
 /// Parse `read_memory` output: exactly `count` hexadecimal values of at most `width` bits.
+#[must_use]
 pub fn parse_values(reply: &str, count: u32, width: Width) -> Option<Vec<u64>> {
     let values: Vec<u64> = reply
         .split_whitespace()
@@ -247,33 +287,40 @@ pub fn parse_values(reply: &str, count: u32, width: Width) -> Option<Vec<u64>> {
 pub struct TclClient {
     stream: TcpStream,
     pending: Vec<u8>,
-    ram: Vec<Region>,
+    memory: MemoryMap,
     timeout: Duration,
     broken: Option<ProbeError>,
 }
 
 impl TclClient {
-    pub fn connect(address: SocketAddr, ram: Vec<Region>, timeout: Duration) -> Result<Self> {
+    /// Connect to OpenOCD's Tcl server at `address` and enforce `memory` bounds on every command.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::DISCONNECTED`] when the TCP connection cannot be established within `timeout`.
+    pub fn connect(address: SocketAddr, memory: MemoryMap, timeout: Duration) -> Result<Self> {
         let stream = TcpStream::connect_timeout(&address, timeout).map_err(|e| {
             ProbeError::new(
                 code::DISCONNECTED,
                 format!("无法连接 OpenOCD 的 Tcl 端口 {address}：{e}"),
             )
         })?;
-        Ok(Self::from_stream(stream, ram, timeout))
+        Ok(Self::from_stream(stream, memory, timeout))
     }
 
-    pub fn from_stream(stream: TcpStream, ram: Vec<Region>, timeout: Duration) -> Self {
+    #[must_use]
+    pub fn from_stream(stream: TcpStream, memory: MemoryMap, timeout: Duration) -> Self {
         let _ = stream.set_nodelay(true);
         Self {
             stream,
             pending: Vec::new(),
-            ram,
+            memory,
             timeout,
             broken: None,
         }
     }
 
+    #[must_use]
     pub fn timeout(&self) -> Duration {
         self.timeout
     }
@@ -282,11 +329,18 @@ impl TclClient {
         self.timeout = timeout;
     }
 
+    #[must_use]
+    pub fn memory(&self) -> &MemoryMap {
+        &self.memory
+    }
+
+    #[must_use]
     pub fn ram(&self) -> &[Region] {
-        &self.ram
+        &self.memory.ram
     }
 
     /// The error that ended this connection, if any. A broken client refuses further commands.
+    #[must_use]
     pub fn broken(&self) -> Option<&ProbeError> {
         self.broken.as_ref()
     }
@@ -298,13 +352,17 @@ impl TclClient {
         error
     }
 
-    pub fn command(&mut self, command: &str) -> Result<String> {
+    pub(crate) fn command(&mut self, command: &str) -> Result<String> {
         self.command_with_timeout(command, self.timeout)
     }
 
     /// Send one whitelisted command and return OpenOCD's reply text.
-    pub fn command_with_timeout(&mut self, command: &str, timeout: Duration) -> Result<String> {
-        check_command(command, &self.ram)?;
+    pub(crate) fn command_with_timeout(
+        &mut self,
+        command: &str,
+        timeout: Duration,
+    ) -> Result<String> {
+        check_command(command, &self.memory)?;
         if let Some(error) = &self.broken {
             return Err(ProbeError::new(
                 code::DISCONNECTED,
@@ -369,6 +427,11 @@ impl TclClient {
     }
 
     /// `read_memory <address> <width> <count>`; values as OpenOCD reports them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::NOT_IN_RAM`] when the range is outside readable target memory,
+    /// [`code::READ_FAILED`] when OpenOCD cannot read the target, or connection/timeout errors.
     pub fn read_memory(&mut self, address: u32, width: Width, count: u32) -> Result<Vec<u64>> {
         let reply = self.command(&format!(
             "read_memory 0x{address:08x} {} {count}",
@@ -387,25 +450,50 @@ impl TclClient {
     }
 
     /// Read exactly `[address, address + len)` using the widest aligned accesses.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::NOT_IN_RAM`] when `[address, address + len)` lies outside readable
+    /// target memory, or propagates [`TclClient::read_memory`] errors.
     pub fn read_bytes(&mut self, address: u32, len: u32) -> Result<Vec<u8>> {
-        let end = u64::from(address) + u64::from(len);
+        let Some(end) = u64::from(address)
+            .checked_add(u64::from(len))
+            .filter(|end| *end <= ADDRESS_SPACE)
+        else {
+            return Err(ProbeError::new(
+                code::NOT_IN_RAM,
+                format!("读取范围从 0x{address:08x} 起 {len} 字节超出 32 位地址空间，已拒绝。"),
+            ));
+        };
+        if len > 0 && !self.memory.can_read(u64::from(address), u64::from(len)) {
+            return Err(ProbeError::new(
+                code::NOT_IN_RAM,
+                format!(
+                    "读取范围 0x{address:08x}..0x{end:08x} 不在可读取的 RAM/Flash 范围内，已拒绝。"
+                ),
+            ));
+        }
         let mut cursor = u64::from(address);
         let mut out = Vec::with_capacity(len as usize);
         while cursor < end {
             let remaining = end - cursor;
-            let at = cursor as u32;
+            let Ok(at) = u32::try_from(cursor) else {
+                break;
+            };
             if cursor.is_multiple_of(4) && remaining >= 4 {
-                let words = (remaining / 4).min(u64::from(MAX_READ_WORDS)) as u32;
+                let words = u32::try_from(remaining / 4)
+                    .unwrap_or(MAX_READ_WORDS)
+                    .min(MAX_READ_WORDS);
                 for value in self.read_memory(at, Width::W32, words)? {
-                    out.extend_from_slice(&(value as u32).to_le_bytes());
+                    out.extend_from_slice(&value.to_le_bytes()[..4]);
                 }
                 cursor += u64::from(words) * 4;
             } else if cursor.is_multiple_of(2) && remaining >= 2 {
                 let value = self.read_memory(at, Width::W16, 1)?[0];
-                out.extend_from_slice(&(value as u16).to_le_bytes());
+                out.extend_from_slice(&value.to_le_bytes()[..2]);
                 cursor += 2;
             } else {
-                out.push(self.read_memory(at, Width::W8, 1)?[0] as u8);
+                out.push(self.read_memory(at, Width::W8, 1)?[0].to_le_bytes()[0]);
                 cursor += 1;
             }
         }
@@ -413,6 +501,11 @@ impl TclClient {
     }
 
     /// `write_memory <address> <width> {values}`; the range must lie in RAM.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::NOT_IN_RAM`] outside RAM, [`code::WRITE_FAILED`] on target write
+    /// rejection, or connection/timeout errors.
     pub fn write_memory(&mut self, address: u32, width: Width, values: &[u64]) -> Result<()> {
         for (index, chunk) in values.chunks(MAX_WRITE_VALUES).enumerate() {
             let at =
@@ -437,6 +530,10 @@ impl TclClient {
     }
 
     /// Write `bytes` with one access when size and alignment allow (1, 2, 4 bytes), else words or bytes.
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`TclClient::write_memory`].
     pub fn write_bytes(&mut self, address: u32, bytes: &[u8]) -> Result<()> {
         let len = bytes.len();
         if len == 2 && address.is_multiple_of(2) {
@@ -462,13 +559,20 @@ impl TclClient {
         if reply.trim().is_empty() {
             Ok(())
         } else {
+            let excerpt = short(&reply);
             Err(ProbeError::new(
                 code::BAD_REPLY,
-                format!("OpenOCD 执行 {command} 失败：{}", short(&reply)),
-            ))
+                format!("OpenOCD 执行 {command} 失败：{excerpt}"),
+            )
+            .with_detail(serde_json::json!({"output": excerpt})))
         }
     }
 
+    /// Configure OpenOCD's RTT control-block search region inside RAM.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::NOT_IN_RAM`] when `search` lies outside RAM, or Tcl protocol errors.
     pub fn rtt_setup(&mut self, search: Region) -> Result<()> {
         let command = format!(
             "rtt setup 0x{:08x} {} \"{RTT_ID}\"",
@@ -478,6 +582,10 @@ impl TclClient {
     }
 
     /// `rtt start` (searches RAM for the control block), then `rtt channels`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::RTT_NOT_FOUND`] when OpenOCD finds no control block, or Tcl protocol errors.
     pub fn rtt_start(&mut self, timeout: Duration) -> Result<RttChannels> {
         self.command_with_timeout("rtt start", timeout)?;
         let reply = self.command("rtt channels")?;
@@ -490,21 +598,48 @@ impl TclClient {
         })
     }
 
+    /// Set OpenOCD's RTT polling interval in milliseconds (`1..=10_000`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::COMMAND_REJECTED`] if `ms` is out of bounds, or Tcl protocol errors.
     pub fn rtt_polling_interval(&mut self, ms: u32) -> Result<()> {
         self.command(&format!("rtt polling_interval {ms}"))
             .map(|_| ())
     }
 
+    /// Start OpenOCD's RTT TCP server for `channel` on `127.0.0.1:port`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::BAD_REPLY`] when OpenOCD cannot bind `port`, or Tcl protocol errors.
     pub fn rtt_server_start(&mut self, port: u16, channel: u32) -> Result<()> {
         self.expect_empty(&format!("rtt server start {port} {channel}"), self.timeout)
     }
 
+    /// Stop OpenOCD's RTT TCP server on `port`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`code::COMMAND_REJECTED`] for port `0`, or Tcl protocol errors.
     pub fn rtt_server_stop(&mut self, port: u16) -> Result<()> {
         self.command(&format!("rtt server stop {port}")).map(|_| ())
     }
 
+    /// Stop OpenOCD RTT polling.
+    ///
+    /// # Errors
+    ///
+    /// Propagates Tcl connection or timeout errors.
     pub fn rtt_stop(&mut self) -> Result<()> {
         self.command("rtt stop").map(|_| ())
+    }
+
+    /// Close the local TCP socket without sending Tcl commands or blocking on replies.
+    pub(crate) fn abort(&mut self) {
+        self.broken
+            .get_or_insert_with(|| ProbeError::new(code::DISCONNECTED, "会话已关闭。"));
+        let _ = self.stream.shutdown(Shutdown::Both);
     }
 
     /// Ask OpenOCD to exit. The reply may never come; errors are ignored.
@@ -512,8 +647,6 @@ impl TclClient {
         if self.broken.is_none() {
             let _ = self.command_with_timeout("shutdown", Duration::from_millis(800));
         }
-        self.broken
-            .get_or_insert_with(|| ProbeError::new(code::DISCONNECTED, "会话已关闭。"));
-        let _ = self.stream.shutdown(Shutdown::Both);
+        self.abort();
     }
 }

@@ -27,7 +27,12 @@ impl Glyph {
             && self.rows[y * self.stride() + x / 8] & (0x80 >> (x % 8)) != 0
     }
 
-    pub fn from_pixels(code: u32, advance: u8, bbx: (u8, u8, i8, i8), pixel: impl Fn(usize, usize) -> bool) -> Self {
+    pub fn from_pixels(
+        code: u32,
+        advance: u8,
+        bbx: (u8, u8, i8, i8),
+        pixel: impl Fn(usize, usize) -> bool,
+    ) -> Self {
         let (width, height, x_offset, y_offset) = bbx;
         let stride = usize::from(width).div_ceil(8);
         let mut rows = vec![0u8; stride * usize::from(height)];
@@ -38,7 +43,15 @@ impl Glyph {
                 }
             }
         }
-        Self { code, advance, width, height, x_offset, y_offset, rows }
+        Self {
+            code,
+            advance,
+            width,
+            height,
+            x_offset,
+            y_offset,
+            rows,
+        }
     }
 }
 
@@ -65,14 +78,25 @@ impl Font {
     }
 
     pub fn get(&self, code: u32) -> Option<&Glyph> {
-        self.glyphs.binary_search_by_key(&code, |g| g.code).ok().map(|i| &self.glyphs[i])
+        self.glyphs
+            .binary_search_by_key(&code, |g| g.code)
+            .ok()
+            .map(|i| &self.glyphs[i])
     }
 
     /// Glyphs whose code point lies in one of the inclusive ranges; the default glyph is kept.
     #[must_use]
     pub fn subset(&self, ranges: &[(u32, u32)]) -> Self {
-        let glyphs = self.glyphs.iter().filter(|g| ranges.iter().any(|&(a, b)| (a..=b).contains(&g.code))).cloned().collect();
-        Self { glyphs, ..self.clone() }
+        let glyphs = self
+            .glyphs
+            .iter()
+            .filter(|g| ranges.iter().any(|&(a, b)| (a..=b).contains(&g.code)))
+            .cloned()
+            .collect();
+        Self {
+            glyphs,
+            ..self.clone()
+        }
     }
 
     /// Renders a glyph into a cell of the font height, top row first.
@@ -80,19 +104,32 @@ impl Font {
         let height = usize::from(self.height());
         let x0 = i32::from(glyph.x_offset);
         let right = x0 + i32::from(glyph.width);
-        let width = i32::from(glyph.advance).max(right).clamp(0, 255) as usize;
+        let cell_width = u8::try_from(i32::from(glyph.advance).max(right).clamp(0, 255))
+            .expect("clamped to 0..=255");
+        let width = usize::from(cell_width);
         let top = i32::from(self.ascent) - i32::from(glyph.y_offset) - i32::from(glyph.height);
-        let mut cell = Cell { code: glyph.code, width: width as u8, advance: glyph.advance, height: self.height(), pixels: vec![false; width * height], clipped: false, placeholder: false };
-        for y in 0..usize::from(glyph.height) {
-            for x in 0..usize::from(glyph.width) {
-                if !glyph.pixel(x, y) {
+        let mut cell = Cell {
+            code: glyph.code,
+            width: cell_width,
+            advance: glyph.advance,
+            height: self.height(),
+            pixels: vec![false; width * height],
+            clipped: false,
+            placeholder: false,
+        };
+        for y in 0..glyph.height {
+            for x in 0..glyph.width {
+                if !glyph.pixel(usize::from(x), usize::from(y)) {
                     continue;
                 }
-                let (cx, cy) = (x0 + x as i32, top + y as i32);
-                if cx < 0 || cy < 0 || cx as usize >= width || cy as usize >= height {
-                    cell.clipped = true;
+                let (cx, cy) = (x0 + i32::from(x), top + i32::from(y));
+                if let (Ok(cx), Ok(cy)) = (usize::try_from(cx), usize::try_from(cy))
+                    && cx < width
+                    && cy < height
+                {
+                    cell.pixels[cy * width + cx] = true;
                 } else {
-                    cell.pixels[cy as usize * width + cx as usize] = true;
+                    cell.clipped = true;
                 }
             }
         }
@@ -101,22 +138,37 @@ impl Font {
 
     /// Cell drawn for a character the font lacks: the font's default glyph, else a hollow box.
     pub fn placeholder(&self, code: u32) -> Cell {
-        let mut cell = match &self.default_glyph {
-            Some(glyph) => self.cell(glyph),
-            None => {
-                let height = self.height();
-                let first_in = |a: u32, b: u32| self.glyphs.get(self.glyphs.partition_point(|g| g.code < a)).filter(|g| g.code <= b);
-                let width = first_in(0x4E00, 0x9FFF).or_else(|| first_in(0x3000, 0x303F)).or_else(|| first_in(0xFF01, 0xFF5E)).map_or(height, |g| g.advance).max(3);
-                let (w, h) = (usize::from(width), usize::from(height));
-                let mut pixels = vec![false; w * h];
-                if h >= 3 {
-                    for y in 1..h - 1 {
-                        for x in 0..w - 1 {
-                            pixels[y * w + x] = y == 1 || y == h - 2 || x == 0 || x == w - 2;
-                        }
+        let mut cell = if let Some(glyph) = &self.default_glyph {
+            self.cell(glyph)
+        } else {
+            let height = self.height();
+            let first_in = |a: u32, b: u32| {
+                self.glyphs
+                    .get(self.glyphs.partition_point(|g| g.code < a))
+                    .filter(|g| g.code <= b)
+            };
+            let width = first_in(0x4E00, 0x9FFF)
+                .or_else(|| first_in(0x3000, 0x303F))
+                .or_else(|| first_in(0xFF01, 0xFF5E))
+                .map_or(height, |g| g.advance)
+                .max(3);
+            let (w, h) = (usize::from(width), usize::from(height));
+            let mut pixels = vec![false; w * h];
+            if h >= 3 {
+                for y in 1..h - 1 {
+                    for x in 0..w - 1 {
+                        pixels[y * w + x] = y == 1 || y == h - 2 || x == 0 || x == w - 2;
                     }
                 }
-                Cell { code, width, advance: width, height, pixels, clipped: false, placeholder: true }
+            }
+            Cell {
+                code,
+                width,
+                advance: width,
+                height,
+                pixels,
+                clipped: false,
+                placeholder: true,
             }
         };
         cell.code = code;
@@ -140,7 +192,9 @@ pub struct Cell {
 
 impl Cell {
     pub fn pixel(&self, x: usize, y: usize) -> bool {
-        x < usize::from(self.width) && y < usize::from(self.height) && self.pixels[y * usize::from(self.width) + x]
+        x < usize::from(self.width)
+            && y < usize::from(self.height)
+            && self.pixels[y * usize::from(self.width) + x]
     }
 
     /// Text preview with `#` for set pixels, one line per row.

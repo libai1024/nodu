@@ -19,6 +19,13 @@ use sha2::{Digest, Sha256};
 /// Baud rate the board switches to once `repl.init(..., ide=True)` runs.
 pub const BAUD: u32 = 1_500_000;
 
+/// Whether on-board JPEG framebuffer streaming is enabled over the IDE link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FramebufferMode {
+    Enabled,
+    Disabled,
+}
+
 const CMD_HEADER: u8 = 0x30;
 const CMD_SCRIPT_EXEC: u8 = 0x05;
 const CMD_SCRIPT_STOP: u8 = 0x06;
@@ -35,7 +42,7 @@ const CMD_SCRIPT_RUNNING: u8 = 0x87;
 /// `SCRIPT_RUNNING` header is written mid-reply. The firmware finishes the
 /// pending payload first and appends this many reply bytes after it — the
 /// host write is what flushes the serial bridge's held tail.
-const SCRIPT_RUNNING_REPLY: usize = 4;
+const SCRIPT_RUNNING_REPLY: u8 = 4;
 const STALL_BUDGET: Duration = Duration::from_millis(1000);
 const CMD_FILE_SAVE_STATUS: u8 = 0x88;
 const CMD_QUERY_STATUS: u8 = 0x8d;
@@ -156,18 +163,25 @@ impl<'a> IdeSession<'a> {
     /// Issue a device→host command (bit 7 set) and read exactly `length`
     /// reply bytes. A zero-byte timeout is a protocol error here; only
     /// `query_status` treats it as "IDE mode not entered".
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if `cmd` does not have bit 7 set, `length` exceeds 2 MiB,
+    /// `check` cancels before the header is sent, or sending the header or reading `length`
+    /// reply bytes fails or times out.
     pub fn read_command(&mut self, cmd: u8, length: usize) -> Result<Vec<u8>, ReplError> {
         if cmd & 0x80 == 0 {
             return Err(ReplError::protocol(format!(
                 "Command 0x{cmd:02x} is host-to-device, not a reply command."
             )));
         }
-        if length > MAX_RESPONSE {
-            return Err(ReplError::protocol(format!(
-                "Reply length {length} exceeds the 2 MiB bound."
-            )));
-        }
-        self.send_header(cmd, length as u32)?;
+        let declared = u32::try_from(length)
+            .ok()
+            .filter(|_| length <= MAX_RESPONSE)
+            .ok_or_else(|| {
+                ReplError::protocol(format!("Reply length {length} exceeds the 2 MiB bound."))
+            })?;
+        self.send_header(cmd, declared)?;
         self.read_opt(length, self.timeout)?.ok_or_else(|| {
             ReplError::protocol(format!("Timed out reading {length} IDE bytes (got 0)."))
         })
@@ -176,6 +190,12 @@ impl<'a> IdeSession<'a> {
     /// Issue a command whose header declares `declared_length` and then send
     /// `payload` bytes. The declared length may differ from the payload size
     /// (firmware `FB_ENABLE` reads an i16 that is not counted in the header).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if `cmd` has bit 7 set, `declared_length` does not match the
+    /// expected header length for `cmd`, `check` cancels the operation, or writing the header
+    /// or `payload` chunks fails.
     pub fn write_command(
         &mut self,
         cmd: u8,
@@ -190,11 +210,11 @@ impl<'a> IdeSession<'a> {
         // FB_ENABLE declares 0 but still carries an i16 payload; every other
         // host command declares its exact payload length.
         let expected = if cmd == CMD_FB_ENABLE {
-            0
+            Some(0)
         } else {
-            payload.len() as u32
+            u32::try_from(payload.len()).ok()
         };
-        if declared_length != expected {
+        if Some(declared_length) != expected {
             return Err(ReplError::protocol(format!(
                 "Command 0x{cmd:02x} declares {declared_length} bytes but payload is {}.",
                 payload.len()
@@ -221,6 +241,11 @@ impl<'a> IdeSession<'a> {
     /// `false` means the board produced zero bytes inside the capped window
     /// (firmware did not enter IDE mode); any actual reply other than the
     /// exact ack — including four zero bytes — is a protocol error.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if sending the query header fails, a partial reply times out, or
+    /// the board replies with bytes other than `[0xAA, 0xBB, 0xEE, 0xFF]`.
     pub fn query_status(&mut self) -> Result<bool, ReplError> {
         self.send_header(CMD_QUERY_STATUS, 4)?;
         match self.read_opt(QUERY_ACK.len(), self.timeout.min(QUERY_TIMEOUT_CAP))? {
@@ -234,6 +259,10 @@ impl<'a> IdeSession<'a> {
 
     /// `USBDBG_FW_VERSION` (0x80): three LE u32 (major, minor, patch). Also
     /// causes the firmware to remove `/flash/ide_mode.conf`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if the `USBDBG_FW_VERSION` command fails or times out.
     pub fn version(&mut self) -> Result<[u32; 3], ReplError> {
         let buf = self.read_command(CMD_FW_VERSION, 12)?;
         Ok([
@@ -244,6 +273,10 @@ impl<'a> IdeSession<'a> {
     }
 
     /// `USBDBG_ARCH_STR` (0x83): 64-byte NUL-padded architecture string.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if the `USBDBG_ARCH_STR` command fails or times out.
     pub fn architecture(&mut self) -> Result<String, ReplError> {
         let buf = self.read_command(CMD_ARCH_STR, 64)?;
         let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
@@ -251,18 +284,32 @@ impl<'a> IdeSession<'a> {
     }
 
     /// `USBDBG_SCRIPT_STOP` (0x06).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if sending `USBDBG_SCRIPT_STOP` fails.
     pub fn stop(&mut self) -> Result<(), ReplError> {
         self.write_command(CMD_SCRIPT_STOP, 0, &[])
     }
 
     /// `USBDBG_SCRIPT_STOP` then poll `running` until the firmware reports
     /// stopped (bounded); error if the script is still running at deadline.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if [`Self::stop`] fails or [`Self::wait_stopped`] times out or
+    /// encounters a transport, cancellation, or protocol error.
     pub fn stop_and_wait(&mut self, timeout: Duration) -> Result<(), ReplError> {
         self.stop()?;
         self.wait_stopped(timeout)
     }
 
     /// Poll `USBDBG_SCRIPT_RUNNING` until false or `timeout` elapses.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if `check` cancels, polling [`Self::running`] fails, or the
+    /// script is still running when `timeout` expires.
     pub fn wait_stopped(&mut self, timeout: Duration) -> Result<(), ReplError> {
         let deadline = Instant::now() + timeout;
         loop {
@@ -280,22 +327,37 @@ impl<'a> IdeSession<'a> {
     }
 
     /// `USBDBG_SCRIPT_RUNNING` (0x87): u32 LE bool.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if the `USBDBG_SCRIPT_RUNNING` command fails or times out.
     pub fn running(&mut self) -> Result<bool, ReplError> {
         let buf = self.read_command(CMD_SCRIPT_RUNNING, 4)?;
         Ok(u32::from_le_bytes(take4(&buf, 0)?) != 0)
     }
 
     /// `USBDBG_SCRIPT_EXEC` (0x05): script source as UTF-8.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if `code` is empty or exceeds 256 KiB, or sending
+    /// `USBDBG_SCRIPT_EXEC` fails.
     pub fn execute(&mut self, code: &[u8]) -> Result<(), ReplError> {
         if code.is_empty() || code.len() > MAX_EXEC {
             return Err(ReplError::device(
                 "Script must be 1 byte to 256 KiB for IDE execution.",
             ));
         }
-        self.write_command(CMD_SCRIPT_EXEC, code.len() as u32, code)
+        let len = u32::try_from(code.len()).expect("script length bounded by MAX_EXEC");
+        self.write_command(CMD_SCRIPT_EXEC, len, code)
     }
 
     /// `USBDBG_TX_BUF_LEN` (0x8e) + `USBDBG_TX_BUF` (0x8f): pending stdout.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if querying `USBDBG_TX_BUF_LEN` fails, the reported length
+    /// exceeds 2 MiB, or reading `USBDBG_TX_BUF` fails.
     pub fn output(&mut self) -> Result<Vec<u8>, ReplError> {
         let len_buf = self.read_command(CMD_TX_LEN, 4)?;
         let len = u32::from_le_bytes(take4(&len_buf, 0)?) as usize;
@@ -312,9 +374,34 @@ impl<'a> IdeSession<'a> {
 
     /// `USBDBG_FB_ENABLE` (0x0d): header declares length 0 followed by an
     /// i16 LE payload (firmware `ide_dbg.c` reads it outside the length field).
-    pub fn framebuffer(&mut self, enabled: bool) -> Result<(), ReplError> {
-        let flag: i16 = i16::from(enabled);
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if sending `USBDBG_FB_ENABLE` fails.
+    pub fn framebuffer(&mut self, mode: FramebufferMode) -> Result<(), ReplError> {
+        let flag: i16 = match mode {
+            FramebufferMode::Enabled => 1,
+            FramebufferMode::Disabled => 0,
+        };
         self.write_command(CMD_FB_ENABLE, 0, &flag.to_le_bytes())
+    }
+
+    /// Enable JPEG framebuffer streaming (`USBDBG_FB_ENABLE` = 1).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if sending `USBDBG_FB_ENABLE` fails.
+    pub fn enable_framebuffer(&mut self) -> Result<(), ReplError> {
+        self.framebuffer(FramebufferMode::Enabled)
+    }
+
+    /// Disable JPEG framebuffer streaming (`USBDBG_FB_ENABLE` = 0).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if sending `USBDBG_FB_ENABLE` fails.
+    pub fn disable_framebuffer(&mut self) -> Result<(), ReplError> {
+        self.framebuffer(FramebufferMode::Disabled)
     }
 
     /// `USBDBG_FRAME_SIZE` (0x81) + `USBDBG_FRAME_DUMP` (0x82).
@@ -323,6 +410,11 @@ impl<'a> IdeSession<'a> {
     /// the other header fields stale; they are ignored per the original host.
     /// A valid frame locks the framebuffer until it is dumped (or FB is
     /// disabled); invalid headers disable FB to release that lock.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if header transmission fails, the reported frame dimensions or
+    /// JPEG payload are invalid, or an incomplete frame read cannot be resynchronized.
     pub fn frame(&mut self) -> Result<Option<Frame>, ReplError> {
         // Write failures still propagate directly: a dead TX side is an
         // unrecoverable desync no probe can fix.
@@ -338,7 +430,8 @@ impl<'a> IdeSession<'a> {
         };
         let width = u32::from_le_bytes(take4(&header, 0)?);
         let height = u32::from_le_bytes(take4(&header, 4)?);
-        let jpeg_len = u32::from_le_bytes(take4(&header, 8)?) as usize;
+        let jpeg_len_u32 = u32::from_le_bytes(take4(&header, 8)?);
+        let jpeg_len = jpeg_len_u32 as usize;
         if width == 0 {
             return Ok(None);
         }
@@ -349,7 +442,7 @@ impl<'a> IdeSession<'a> {
             && (4..=MAX_JPEG).contains(&jpeg_len);
         if !valid {
             // Release the framebuffer lock held by the bogus size report.
-            let _ = self.framebuffer(false);
+            let _ = self.disable_framebuffer();
             return Err(ReplError::protocol(format!(
                 "Invalid frame header: {width}x{height}, {jpeg_len} JPEG bytes."
             )));
@@ -358,7 +451,7 @@ impl<'a> IdeSession<'a> {
         // frame later; writing FB-disable now could desync the stream, so
         // any read failure first goes through `frame_resync`: a verified
         // clean channel drops this frame instead of killing the session.
-        self.send_header(CMD_FRAME_DUMP, jpeg_len as u32)?;
+        self.send_header(CMD_FRAME_DUMP, jpeg_len_u32)?;
         let jpeg = match self.read_opt(jpeg_len, self.timeout.min(FRAME_READ_BUDGET)) {
             Ok(Some(j)) => j,
             Ok(None) => {
@@ -374,7 +467,7 @@ impl<'a> IdeSession<'a> {
         if !jpeg_ok {
             // Payload consumed in full: stream stays synchronized, lock
             // release is safe to attempt.
-            let _ = self.framebuffer(false);
+            let _ = self.disable_framebuffer();
             return Err(ReplError::protocol(
                 "Frame payload is not a complete JPEG matching its header.",
             ));
@@ -389,6 +482,12 @@ impl<'a> IdeSession<'a> {
     /// `USBDBG_FILE_SAVE` (0x07) + status polling (0x88).
     ///
     /// Payload: `[sha256(following bytes)][filename NUL, padded to 4][data]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if `name` or `data` violates validation bounds, stopping running
+    /// scripts fails, uploading `USBDBG_FILE_SAVE` fails, or the board reports a save error
+    /// or times out.
     pub fn save_file(&mut self, name: &str, data: &[u8]) -> Result<(), ReplError> {
         if name.is_empty() {
             return Err(ReplError::device("File name must not be empty."));
@@ -416,7 +515,9 @@ impl<'a> IdeSession<'a> {
         payload.extend_from_slice(data);
         let digest = Sha256::digest(&payload[32..]);
         payload[..32].copy_from_slice(&digest);
-        self.write_command(CMD_FILE_SAVE, payload.len() as u32, &payload)?;
+        let payload_len =
+            u32::try_from(payload.len()).expect("FILE_SAVE payload bounded by ~2 MiB");
+        self.write_command(CMD_FILE_SAVE, payload_len, &payload)?;
 
         let deadline = Instant::now() + FILE_SAVE_TIMEOUT;
         loop {
@@ -443,6 +544,10 @@ impl<'a> IdeSession<'a> {
     }
 
     /// `USBDBG_SYS_RESET` (0x0c).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if sending `USBDBG_SYS_RESET` fails.
     pub fn reset(&mut self) -> Result<(), ReplError> {
         self.write_command(CMD_SYS_RESET, 0, &[])
     }
@@ -503,13 +608,13 @@ impl<'a> IdeSession<'a> {
                 // SCRIPT_RUNNING header write wakes the firmware's USB task
                 // so the held tail flushes; expect its 4-byte answer after
                 // the pending payload and restart the poke timer.
-                self.send_header(CMD_SCRIPT_RUNNING, SCRIPT_RUNNING_REPLY as u32)
+                self.send_header(CMD_SCRIPT_RUNNING, u32::from(SCRIPT_RUNNING_REPLY))
                     .map_err(|e| {
                         ReplError::protocol(format!(
                             "{DESYNC}: {e} (recovery write after {got}/{expected} IDE bytes)"
                         ))
                     })?;
-                expected += SCRIPT_RUNNING_REPLY;
+                expected += usize::from(SCRIPT_RUNNING_REPLY);
                 out.resize(expected, 0);
                 self.pokes += 1;
                 last_poke = Instant::now();
@@ -567,7 +672,7 @@ impl<'a> IdeSession<'a> {
     /// blocking `waitForReadyRead` loop makes.
     fn resync(&mut self) -> bool {
         let mut scratch = [0u8; 4096];
-        let mut tolerated = SCRIPT_RUNNING_REPLY;
+        let mut tolerated = usize::from(SCRIPT_RUNNING_REPLY);
         let drain_end = Instant::now() + Duration::from_millis(300);
         while Instant::now() < drain_end {
             match self.transport.read(&mut scratch) {
@@ -586,7 +691,7 @@ impl<'a> IdeSession<'a> {
         let mut header = [0u8; 6];
         header[0] = CMD_HEADER;
         header[1] = CMD_SCRIPT_RUNNING;
-        header[2..].copy_from_slice(&(SCRIPT_RUNNING_REPLY as u32).to_le_bytes());
+        header[2..].copy_from_slice(&u32::from(SCRIPT_RUNNING_REPLY).to_le_bytes());
         if self.transport.write_all(&header).is_err() || self.transport.flush().is_err() {
             return false;
         }
@@ -843,7 +948,7 @@ mod tests {
     #[test]
     fn fb_enable_declares_zero_and_sends_i16() {
         let mut t = MemoryTransport::new();
-        session(&mut t).framebuffer(true).unwrap();
+        session(&mut t).enable_framebuffer().unwrap();
         assert_eq!(written(&t), vec![0x30, 0x0d, 0, 0, 0, 0, 1, 0]);
     }
 
@@ -883,7 +988,7 @@ mod tests {
     fn no_frame_ignores_stale_fields() {
         let mut t = MemoryTransport::new();
         let mut hdr = Vec::new();
-        for v in [0u32, 240, 999999] {
+        for v in [0u32, 240, 999_999] {
             hdr.extend_from_slice(&v.to_le_bytes());
         }
         t.feed(&hdr);
@@ -908,7 +1013,7 @@ mod tests {
         let jpeg: &[u8] = include_bytes!("../tests/fixtures/frame-4x4.jpg");
         let mut t = MemoryTransport::new();
         let mut feed = Vec::new();
-        for v in [4u32, 4, jpeg.len() as u32] {
+        for v in [4u32, 4, u32::try_from(jpeg.len()).unwrap()] {
             feed.extend_from_slice(&v.to_le_bytes());
         }
         feed.extend_from_slice(jpeg);
@@ -925,7 +1030,7 @@ mod tests {
         // width set but height zero => invalid header.
         let mut t = MemoryTransport::new();
         let mut hdr = Vec::new();
-        for v in [4u32, 0, jpeg.len() as u32] {
+        for v in [4u32, 0, u32::try_from(jpeg.len()).unwrap()] {
             hdr.extend_from_slice(&v.to_le_bytes());
         }
         t.feed(&hdr);
@@ -934,7 +1039,7 @@ mod tests {
         // JPEG whose own metadata does not match the header dims is rejected.
         let mut t = MemoryTransport::new();
         let mut feed = Vec::new();
-        for v in [8u32, 8, jpeg.len() as u32] {
+        for v in [8u32, 8, u32::try_from(jpeg.len()).unwrap()] {
             feed.extend_from_slice(&v.to_le_bytes());
         }
         feed.extend_from_slice(jpeg);
@@ -990,7 +1095,7 @@ mod tests {
             for v in [0u32, 6, 3] {
                 feed.extend_from_slice(&v.to_le_bytes());
             }
-            for v in [4u32, 4, jpeg.len() as u32] {
+            for v in [4u32, 4, u32::try_from(jpeg.len()).unwrap()] {
                 feed.extend_from_slice(&v.to_le_bytes());
             }
             feed.extend_from_slice(jpeg);

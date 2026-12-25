@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 
 const ST_VID: u64 = 0x0483;
 /// Product IDs listed in OpenOCD 0.12 `interface/stlink.cfg`.
-const STLINK_PIDS: [u64; 9] = [0x3744, 0x3748, 0x374b, 0x374d, 0x374e, 0x374f, 0x3752, 0x3753, 0x3754];
+const STLINK_PIDS: [u64; 9] = [
+    0x3744, 0x3748, 0x374b, 0x374d, 0x374e, 0x374f, 0x3752, 0x3753, 0x3754,
+];
 
 fn model(pid: u64) -> &'static str {
     match pid {
@@ -27,13 +29,24 @@ fn probe(pid: u64, serial: &str, product: &str, driver: Value) -> Value {
 /// IOKit encodes the libusb bus in the high byte and hub ports in the remaining nibbles.
 fn usb_location(value: u32) -> Option<String> {
     let bus = value >> 24;
-    let ports: Vec<String> = (0..6).rev().map(|n| (value >> (n * 4)) & 15)
-        .take_while(|p| *p != 0).map(|p| p.to_string()).collect();
-    if ports.is_empty() { None } else { Some(format!("{bus}-{}", ports.join("."))) }
+    let ports: Vec<String> = (0..6)
+        .rev()
+        .map(|n| (value >> (n * 4)) & 15)
+        .take_while(|p| *p != 0)
+        .map(|p| p.to_string())
+        .collect();
+    if ports.is_empty() {
+        None
+    } else {
+        Some(format!("{bus}-{}", ports.join(".")))
+    }
 }
 
 pub fn selector(probe: &Value) -> &str {
-    probe["id"].as_str().or_else(|| probe["serial"].as_str()).unwrap_or_default()
+    probe["id"]
+        .as_str()
+        .or_else(|| probe["serial"].as_str())
+        .unwrap_or_default()
 }
 
 /// `ioreg -p IOUSB -l -w0` text: a `+-o` line starts each device.
@@ -43,18 +56,31 @@ pub fn parse_ioreg(text: &str) -> Vec<Value> {
     let mut out = Vec::new();
     let mut current: Vec<(String, String)> = Vec::new();
     let flush = |fields: &[(String, String)], out: &mut Vec<Value>| {
-        let get = |k: &str| fields.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
+        let get = |k: &str| {
+            fields
+                .iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.as_str())
+        };
         let vid = get("idVendor").and_then(|v| v.parse::<u64>().ok());
         let pid = get("idProduct").and_then(|v| v.parse::<u64>().ok());
-        if let (Some(ST_VID), Some(pid)) = (vid, pid) {
-            if STLINK_PIDS.contains(&pid) {
-                let mut value = probe(pid, get("USB Serial Number").unwrap_or(""), get("USB Product Name").unwrap_or("ST-LINK"), json!("ok"));
-                if let Some(location) = get("locationID").and_then(|s| s.parse::<u32>().ok()).and_then(usb_location) {
-                    value["id"] = json!(format!("usb:{location}"));
-                    value["location"] = json!(location);
-                }
-                out.push(value);
+        if let (Some(ST_VID), Some(pid)) = (vid, pid)
+            && STLINK_PIDS.contains(&pid)
+        {
+            let mut value = probe(
+                pid,
+                get("USB Serial Number").unwrap_or(""),
+                get("USB Product Name").unwrap_or("ST-LINK"),
+                json!("ok"),
+            );
+            if let Some(location) = get("locationID")
+                .and_then(|s| s.parse::<u32>().ok())
+                .and_then(usb_location)
+            {
+                value["id"] = json!(format!("usb:{location}"));
+                value["location"] = json!(location);
             }
+            out.push(value);
         }
     };
     for line in text.lines() {
@@ -63,7 +89,11 @@ pub fn parse_ioreg(text: &str) -> Vec<Value> {
             current.clear();
         }
         if let Some(c) = field.captures(line) {
-            let value = c.get(2).or(c.get(3)).map(|m| m.as_str().to_string()).unwrap_or_default();
+            let value = c
+                .get(2)
+                .or(c.get(3))
+                .map(|m| m.as_str().to_string())
+                .unwrap_or_default();
             current.push((c[1].to_string(), value));
         }
     }
@@ -83,8 +113,17 @@ pub fn parse_pnp(text: &str) -> Vec<Value> {
                 return None;
             }
             let status = parts.get(1).copied().unwrap_or("");
-            let driver = if status.eq_ignore_ascii_case("OK") { json!("ok") } else { json!("missing") };
-            Some(probe(pid, &c[2], parts.get(2).copied().unwrap_or("ST-LINK"), driver))
+            let driver = if status.eq_ignore_ascii_case("OK") {
+                json!("ok")
+            } else {
+                json!("missing")
+            };
+            Some(probe(
+                pid,
+                &c[2],
+                parts.get(2).copied().unwrap_or("ST-LINK"),
+                driver,
+            ))
         })
         .collect()
 }
@@ -117,9 +156,23 @@ pub fn list() -> Vec<Value> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         let mut out = Vec::new();
-        for entry in std::fs::read_dir("/sys/bus/usb/devices").into_iter().flatten().flatten() {
-            let read = |name: &str| std::fs::read_to_string(entry.path().join(name)).unwrap_or_default().trim().to_string();
-            let (Ok(vid), Ok(pid)) = (u64::from_str_radix(&read("idVendor"), 16), u64::from_str_radix(&read("idProduct"), 16)) else { continue };
+        for entry in std::fs::read_dir("/sys/bus/usb/devices")
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let read = |name: &str| {
+                std::fs::read_to_string(entry.path().join(name))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string()
+            };
+            let (Ok(vid), Ok(pid)) = (
+                u64::from_str_radix(&read("idVendor"), 16),
+                u64::from_str_radix(&read("idProduct"), 16),
+            ) else {
+                continue;
+            };
             if vid == ST_VID && STLINK_PIDS.contains(&pid) {
                 out.push(probe(pid, &read("serial"), &read("product"), json!("ok")));
             }
@@ -155,8 +208,8 @@ mod tests {
 
     #[test]
     fn mac_locations_distinguish_serialless_probes() {
-        assert_eq!(usb_location(0x03121000).as_deref(), Some("3-1.2.1"));
-        assert_eq!(usb_location(0x03124000).as_deref(), Some("3-1.2.4"));
+        assert_eq!(usb_location(0x0312_1000).as_deref(), Some("3-1.2.1"));
+        assert_eq!(usb_location(0x0312_4000).as_deref(), Some("3-1.2.4"));
         assert_eq!(usb_location(0), None);
         let text = "+-o STLink\n \"idVendor\" = 1155\n \"idProduct\" = 14152\n \"locationID\" = 51515392\n+-o STLink\n \"idVendor\" = 1155\n \"idProduct\" = 14152\n \"locationID\" = 51527680\n";
         let values = parse_ioreg(text);

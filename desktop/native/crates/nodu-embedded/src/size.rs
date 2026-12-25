@@ -42,9 +42,19 @@ pub fn parse_sections(text: &str) -> Vec<Section> {
         if let Some(c) = header.captures(line) {
             out.extend(pending.take());
             let hex = |i: usize| u64::from_str_radix(&c[i], 16).unwrap_or(0);
-            pending = Some(Section { name: c[1].to_string(), size: hex(2), vma: hex(3), lma: hex(4), flags: Vec::new() });
+            pending = Some(Section {
+                name: c[1].to_string(),
+                size: hex(2),
+                vma: hex(3),
+                lma: hex(4),
+                flags: Vec::new(),
+            });
         } else if let Some(mut section) = pending.take() {
-            section.flags = line.split(',').map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect();
+            section.flags = line
+                .split(',')
+                .map(|f| f.trim().to_string())
+                .filter(|f| !f.is_empty())
+                .collect();
             out.push(section);
         }
     }
@@ -85,14 +95,22 @@ pub fn parse_map(text: &str) -> (Vec<Region>, Vec<Input>) {
             break;
         }
         let parts: Vec<&str> = line.split_whitespace().collect();
-        if parts.len() >= 3 && parts[0] != "Name" && parts[0] != "*default*" {
-            if let (Some(origin), Some(length)) = (hex(parts[1]), hex(parts[2])) {
-                regions.push(Region { name: parts[0].to_string(), origin, length });
-            }
+        if parts.len() >= 3
+            && parts[0] != "Name"
+            && parts[0] != "*default*"
+            && let (Some(origin), Some(length)) = (hex(parts[1]), hex(parts[2]))
+        {
+            regions.push(Region {
+                name: parts[0].to_string(),
+                origin,
+                length,
+            });
         }
     }
-    let single = Regex::new(r"^ (\S+)\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)\s+(.*\S)\s*$").expect("regex");
-    let continued = Regex::new(r"^\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)\s+(.*\S)\s*$").expect("regex");
+    let single =
+        Regex::new(r"^ (\S+)\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)\s+(.*\S)\s*$").expect("regex");
+    let continued =
+        Regex::new(r"^\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)\s+(.*\S)\s*$").expect("regex");
     let fill = Regex::new(r"^ \*fill\*\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)").expect("regex");
     let mut inputs = Vec::new();
     let mut output: Option<String> = None;
@@ -105,15 +123,23 @@ pub fn parse_map(text: &str) -> (Vec<Region>, Vec<Input>) {
             wrapped = false;
             let name = line.split_whitespace().next().unwrap_or_default();
             let second = line.split_whitespace().nth(1);
-            output = (name.starts_with('.') || second.is_some_and(|s| s.starts_with("0x"))).then(|| name.to_string());
+            output = (name.starts_with('.') || second.is_some_and(|s| s.starts_with("0x")))
+                .then(|| name.to_string());
             continue;
         }
-        let Some(section) = output.clone() else { continue };
+        let Some(section) = output.clone() else {
+            continue;
+        };
         let push = |inputs: &mut Vec<Input>, address: &str, size: &str, file: Option<&str>| {
-            if let (Some(address), Some(size)) = (hex(address), hex(size)) {
-                if size > 0 {
-                    inputs.push(Input { output: section.clone(), address, size, file: file.map(str::to_string) });
-                }
+            if let (Some(address), Some(size)) = (hex(address), hex(size))
+                && size > 0
+            {
+                inputs.push(Input {
+                    output: section.clone(),
+                    address,
+                    size,
+                    file: file.map(str::to_string),
+                });
             }
         };
         if wrapped {
@@ -148,10 +174,18 @@ pub struct Symbol {
 
 pub fn parse_nm(text: &str) -> Vec<Symbol> {
     let line = Regex::new(r"^([0-9a-fA-F]+) ([0-9a-fA-F]+) (\S) (.+)$").expect("regex");
-    text.lines().filter_map(|l| {
-        let c = line.captures(l.trim_end())?;
-        Some(Symbol { address: hex(&c[1])?, size: hex(&c[2])?, kind: c[3].chars().next()?, name: c[4].to_string() })
-    }).filter(|s| s.size > 0).collect()
+    text.lines()
+        .filter_map(|l| {
+            let c = line.captures(l.trim_end())?;
+            Some(Symbol {
+                address: hex(&c[1])?,
+                size: hex(&c[2])?,
+                kind: c[3].chars().next()?,
+                name: c[4].to_string(),
+            })
+        })
+        .filter(|s| s.size > 0)
+        .collect()
 }
 
 /// `CMakeFiles/firmware.dir/Core/Src/main.c.obj` → `Core/Src/main.c`; SDK files from `Drivers/`; archive members as `libc_nano.a(x.o)`.
@@ -161,28 +195,41 @@ pub fn display_file(file: &str, root: &Path) -> String {
         let archive = normal[..open].rsplit('/').next().unwrap_or_default();
         return format!("{archive}{}", &normal[open..]);
     }
-    if let Some(at) = normal.find("CMakeFiles/") {
-        if let Some(dir) = normal[at..].find(".dir/") {
-            let rest = &normal[at + dir + 5..];
-            let rest = rest.strip_suffix(".obj").or_else(|| rest.strip_suffix(".o")).unwrap_or(rest);
-            if root.join(rest).is_file() {
-                return rest.to_string();
-            }
-            if let Some(drivers) = rest.find("/Drivers/") {
-                return rest[drivers + 1..].to_string();
-            }
+    if let Some(at) = normal.find("CMakeFiles/")
+        && let Some(dir) = normal[at..].find(".dir/")
+    {
+        let rest = &normal[at + dir + 5..];
+        let rest = rest
+            .strip_suffix(".obj")
+            .or_else(|| rest.strip_suffix(".o"))
+            .unwrap_or(rest);
+        if root.join(rest).is_file() {
             return rest.to_string();
         }
+        if let Some(drivers) = rest.find("/Drivers/") {
+            return rest[drivers + 1..].to_string();
+        }
+        return rest.to_string();
     }
     normal
 }
 
 /// Library group of an object file: `(name, kind, path)`.
 fn group(file: Option<&str>, libraries: &[Library]) -> (String, &'static str, Option<String>) {
-    let Some(file) = file else { return ("链接脚本".into(), "linker", None) };
+    let Some(file) = file else {
+        return ("链接脚本".into(), "linker", None);
+    };
     let normal = file.replace('\\', "/");
     if let Some(open) = normal.rfind('(').filter(|_| normal.ends_with(')')) {
-        return (normal[..open].rsplit('/').next().unwrap_or_default().to_string(), "toolchain", None);
+        return (
+            normal[..open]
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .to_string(),
+            "toolchain",
+            None,
+        );
     }
     let target = normal.find("CMakeFiles/").and_then(|at| {
         let rest = &normal[at + 11..];
@@ -193,12 +240,18 @@ fn group(file: Option<&str>, libraries: &[Library]) -> (String, &'static str, Op
         Some("nodu_hal") => ("HAL".into(), "hal", None),
         Some(t) if t.starts_with("nodu_lib_") => {
             let key = &t[9..];
-            libraries.iter().find(|l| l.key == key)
-                .map_or_else(|| (key.to_string(), "library", None), |l| (l.name.clone(), "library", Some(l.path.clone())))
+            libraries.iter().find(|l| l.key == key).map_or_else(
+                || (key.to_string(), "library", None),
+                |l| (l.name.clone(), "library", Some(l.path.clone())),
+            )
         }
         Some(t) => (t.to_string(), "target", None),
         None if normal == "linker stubs" => ("链接脚本".into(), "linker", None),
-        None => (normal.rsplit('/').next().unwrap_or_default().to_string(), "other", None),
+        None => (
+            normal.rsplit('/').next().unwrap_or_default().to_string(),
+            "other",
+            None,
+        ),
     }
 }
 
@@ -208,11 +261,16 @@ fn group(file: Option<&str>, libraries: &[Library]) -> (String, &'static str, Op
 fn effective_sizes<'a>(sections: &[Section], inputs: &'a [Input]) -> Vec<(&'a Input, u64)> {
     let mut by_section: BTreeMap<&str, Vec<&Input>> = BTreeMap::new();
     for input in inputs {
-        by_section.entry(input.output.as_str()).or_default().push(input);
+        by_section
+            .entry(input.output.as_str())
+            .or_default()
+            .push(input);
     }
     let mut out = Vec::new();
     for (name, mut list) in by_section {
-        let Some(section) = sections.iter().find(|s| s.name == name) else { continue };
+        let Some(section) = sections.iter().find(|s| s.name == name) else {
+            continue;
+        };
         let end = section.vma + section.size;
         list.sort_by_key(|i| i.address);
         let mut cursor = section.vma;
@@ -241,7 +299,11 @@ pub struct Facts<'a> {
 }
 
 fn percent(used: u64, size: u64) -> f64 {
-    if size == 0 { 0.0 } else { (used as f64 * 10_000.0 / size as f64).round() / 100.0 }
+    if size == 0 {
+        0.0
+    } else {
+        (used as f64 * 10_000.0 / size as f64).round() / 100.0
+    }
 }
 
 #[derive(Default)]
@@ -250,16 +312,30 @@ struct Usage {
     ram: u64,
 }
 
-pub fn summarize(sections: &[Section], regions: &[Region], inputs: &[Input], symbols: &[Symbol], facts: &Facts<'_>) -> Value {
-    let in_flash = |address: u64| address >= facts.flash_base && address < facts.flash_base + facts.flash_size;
-    let region_of = |address: u64, fallback: &str| regions.iter()
-        .find(|r| address >= r.origin && address < r.origin.saturating_add(r.length))
-        .map_or_else(|| fallback.to_string(), |r| r.name.clone());
+pub fn summarize(
+    sections: &[Section],
+    regions: &[Region],
+    inputs: &[Input],
+    symbols: &[Symbol],
+    facts: &Facts<'_>,
+) -> Value {
+    let in_flash =
+        |address: u64| address >= facts.flash_base && address < facts.flash_base + facts.flash_size;
+    let region_of = |address: u64, fallback: &str| {
+        regions
+            .iter()
+            .find(|r| address >= r.origin && address < r.origin.saturating_add(r.length))
+            .map_or_else(|| fallback.to_string(), |r| r.name.clone())
+    };
     let mut usage: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
     let mut listed = Vec::new();
     let mut accounted = Usage::default();
     for s in sections.iter().filter(|s| s.has("ALLOC") && s.size > 0) {
-        let flash = if s.has("LOAD") && s.has("CONTENTS") && in_flash(s.lma) { s.size } else { 0 };
+        let flash = if s.has("LOAD") && s.has("CONTENTS") && in_flash(s.lma) {
+            s.size
+        } else {
+            0
+        };
         let ram = if in_flash(s.vma) { 0 } else { s.size };
         accounted.flash += flash;
         accounted.ram += ram;
@@ -277,51 +353,90 @@ pub fn summarize(sections: &[Section], regions: &[Region], inputs: &[Input], sym
     let mut explained: BTreeMap<&str, u64> = BTreeMap::new();
     let mut add_group = |file: Option<&str>, flash: u64, ram: u64| {
         let (name, kind, path) = group(file, facts.libraries);
-        let entry = groups.entry(name).or_insert_with(|| (Usage::default(), kind, path));
+        let entry = groups
+            .entry(name)
+            .or_insert_with(|| (Usage::default(), kind, path));
         entry.0.flash += flash;
         entry.0.ram += ram;
     };
     for (input, size) in effective_sizes(sections, inputs) {
-        let Some((flash, ram)) = usage.get(input.output.as_str()).copied() else { continue };
-        let (flash, ram) = (if flash > 0 { size } else { 0 }, if ram > 0 { size } else { 0 });
+        let Some((flash, ram)) = usage.get(input.output.as_str()).copied() else {
+            continue;
+        };
+        let (flash, ram) = (
+            if flash > 0 { size } else { 0 },
+            if ram > 0 { size } else { 0 },
+        );
         *explained.entry(input.output.as_str()).or_default() += size;
         add_group(input.file.as_deref(), flash, ram);
         if let Some(file) = &input.file {
             let (group_name, _, _) = group(Some(file), facts.libraries);
-            let entry = files.entry(display_file(file, facts.root)).or_insert_with(|| (Usage::default(), group_name));
+            let entry = files
+                .entry(display_file(file, facts.root))
+                .or_insert_with(|| (Usage::default(), group_name));
             entry.0.flash += flash;
             entry.0.ram += ram;
         }
     }
     for s in sections {
         if let Some((flash, ram)) = usage.get(s.name.as_str()).copied() {
-            let rest = s.size.saturating_sub(explained.get(s.name.as_str()).copied().unwrap_or(0));
+            let rest = s
+                .size
+                .saturating_sub(explained.get(s.name.as_str()).copied().unwrap_or(0));
             if rest > 0 {
-                add_group(None, if flash > 0 { rest } else { 0 }, if ram > 0 { rest } else { 0 });
+                add_group(
+                    None,
+                    if flash > 0 { rest } else { 0 },
+                    if ram > 0 { rest } else { 0 },
+                );
             }
         }
     }
 
-    let mut ranges: Vec<(u64, u64, &str)> = inputs.iter().filter_map(|i| i.file.as_deref().map(|f| (i.address, i.address + i.size, f))).collect();
+    let mut ranges: Vec<(u64, u64, &str)> = inputs
+        .iter()
+        .filter_map(|i| {
+            i.file
+                .as_deref()
+                .map(|f| (i.address, i.address + i.size, f))
+        })
+        .collect();
     ranges.sort_unstable();
     let file_at = |address: u64| {
         let index = ranges.partition_point(|(start, _, _)| *start <= address);
-        index.checked_sub(1).map(|i| ranges[i]).filter(|(_, end, _)| address < *end).map(|(_, _, f)| f)
+        index
+            .checked_sub(1)
+            .map(|i| ranges[i])
+            .filter(|(_, end, _)| address < *end)
+            .map(|(_, _, f)| f)
     };
-    let section_at = |address: u64| sections.iter().filter(|s| usage.contains_key(s.name.as_str()))
-        .find(|s| address >= s.vma && address < s.vma + s.size).map(|s| s.name.clone());
+    let section_at = |address: u64| {
+        sections
+            .iter()
+            .filter(|s| usage.contains_key(s.name.as_str()))
+            .find(|s| address >= s.vma && address < s.vma + s.size)
+            .map(|s| s.name.clone())
+    };
     let mut sorted: Vec<&Symbol> = symbols.iter().collect();
     sorted.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
     let mut seen: Vec<(u64, u64)> = Vec::new();
     let mut top_symbols: Vec<Value> = Vec::new();
     for symbol in sorted {
-        let address = if matches!(symbol.kind, 't' | 'T' | 'W') { symbol.address & !1 } else { symbol.address };
-        let Some(section) = section_at(address) else { continue };
+        let address = if matches!(symbol.kind, 't' | 'T' | 'W') {
+            symbol.address & !1
+        } else {
+            symbol.address
+        };
+        let Some(section) = section_at(address) else {
+            continue;
+        };
         if seen.contains(&(address, symbol.size)) {
-            if let Some(entry) = top_symbols.iter_mut().find(|e| e["address"] == format!("0x{address:08x}") && e["bytes"] == symbol.size) {
-                if let Some(aliases) = entry["aliases"].as_array_mut() {
-                    aliases.push(json!(symbol.name));
-                }
+            if let Some(entry) = top_symbols
+                .iter_mut()
+                .find(|e| e["address"] == format!("0x{address:08x}") && e["bytes"] == symbol.size)
+                && let Some(aliases) = entry["aliases"].as_array_mut()
+            {
+                aliases.push(json!(symbol.name));
             }
             continue;
         }
@@ -339,23 +454,37 @@ pub fn summarize(sections: &[Section], regions: &[Region], inputs: &[Input], sym
         .map(|(file, (u, library))| json!({"file": file, "flash": u.flash, "ram": u.ram, "library": library})).collect();
     top_files.sort_by(|a, b| {
         let total = |v: &Value| v["flash"].as_u64().unwrap_or(0) + v["ram"].as_u64().unwrap_or(0);
-        total(b).cmp(&total(a)).then_with(|| a["file"].as_str().cmp(&b["file"].as_str()))
+        total(b)
+            .cmp(&total(a))
+            .then_with(|| a["file"].as_str().cmp(&b["file"].as_str()))
     });
     top_files.truncate(facts.top);
-    let mut libraries: Vec<Value> = groups.into_iter().map(|(name, (u, kind, path))| {
-        let mut entry = json!({"name": name, "kind": kind, "flash": u.flash, "ram": u.ram});
-        if let Some(path) = path {
-            entry["path"] = json!(path);
-        }
-        entry
-    }).collect();
+    let mut libraries: Vec<Value> = groups
+        .into_iter()
+        .map(|(name, (u, kind, path))| {
+            let mut entry = json!({"name": name, "kind": kind, "flash": u.flash, "ram": u.ram});
+            if let Some(path) = path {
+                entry["path"] = json!(path);
+            }
+            entry
+        })
+        .collect();
     libraries.sort_by(|a, b| {
         let total = |v: &Value| v["flash"].as_u64().unwrap_or(0) + v["ram"].as_u64().unwrap_or(0);
-        total(b).cmp(&total(a)).then_with(|| a["name"].as_str().cmp(&b["name"].as_str()))
+        total(b)
+            .cmp(&total(a))
+            .then_with(|| a["name"].as_str().cmp(&b["name"].as_str()))
     });
 
-    let capacity = facts.capacity.map(|c| crate::reserve::adjust_capacity(c, facts.reserved));
-    let field = |region: &str, key: &str| capacity.as_ref().and_then(|c| c.pointer(&format!("/{region}/{key}"))).and_then(Value::as_u64);
+    let capacity = facts
+        .capacity
+        .map(|c| crate::reserve::adjust_capacity(c, facts.reserved));
+    let field = |region: &str, key: &str| {
+        capacity
+            .as_ref()
+            .and_then(|c| c.pointer(&format!("/{region}/{key}")))
+            .and_then(Value::as_u64)
+    };
     let flash_total = field("FLASH", "total").unwrap_or(facts.flash_size);
     let flash_size = flash_total.saturating_sub(facts.reserved);
     let flash_used = field("FLASH", "used").unwrap_or(accounted.flash);
@@ -371,26 +500,54 @@ pub fn summarize(sections: &[Section], regions: &[Region], inputs: &[Input], sym
 }
 
 fn tool(toolkit: &Toolkit, name: &str, args: &[&str]) -> Outcome<String> {
-    let output = std::process::Command::new(toolkit.gcc_tool(name)).args(args)
-        .env_clear().envs(toolkit.child_env()).output()
+    let output = std::process::Command::new(toolkit.gcc_tool(name))
+        .args(args)
+        .env_clear()
+        .envs(toolkit.child_env())
+        .output()
         .map_err(|e| Failure::io(&format!("运行 {name}"), &e))?;
     if !output.status.success() {
-        return Err(Failure::new("sizeReport", format!("{name} 无法读取程序：{}", String::from_utf8_lossy(&output.stderr).trim())));
+        return Err(Failure::new(
+            "sizeReport",
+            format!(
+                "{name} 无法读取程序：{}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// Report for the artifacts in `dir` (`firmware.elf` and `firmware.map`).
-pub fn report(toolkit: &Toolkit, project: &Project, dir: &Path, capacity: Option<&Value>, top: usize) -> Outcome<Value> {
+///
+/// # Errors
+///
+/// Returns an error if `firmware.map` cannot be read (`io`) or running `objdump` or `nm` from
+/// `toolkit` on `firmware.elf` fails (`io` or `sizeReport`).
+pub fn report(
+    toolkit: &Toolkit,
+    project: &Project,
+    dir: &Path,
+    capacity: Option<&Value>,
+    top: usize,
+) -> Outcome<Value> {
     let elf = external_tool_path(&dir.join("firmware.elf"));
-    let map = fs::read_to_string(dir.join("firmware.map")).map_err(|e| Failure::io("读取 firmware.map", &e))?;
+    let map = fs::read_to_string(dir.join("firmware.map"))
+        .map_err(|e| Failure::io("读取 firmware.map", &e))?;
     let sections = parse_sections(&tool(toolkit, "objdump", &["-h", &elf])?);
     let symbols = parse_nm(&tool(toolkit, "nm", &["-S", "--size-sort", &elf])?);
     let (regions, inputs) = parse_map(&map);
-    let libraries = crate::manifest::libraries(&project.root, &project.manifest).unwrap_or_default();
+    let libraries =
+        crate::manifest::libraries(&project.root, &project.manifest).unwrap_or_default();
     let facts = Facts {
-        root: &project.root, flash_base: project.chip.flash_base(), flash_size: project.chip.flash_size(),
-        ram_size: project.chip.ram_size(), reserved: crate::reserve::bytes(project), capacity, libraries: &libraries, top,
+        root: &project.root,
+        flash_base: project.chip.flash_base(),
+        flash_size: project.chip.flash_size(),
+        ram_size: project.chip.ram_size(),
+        reserved: crate::reserve::bytes(project),
+        capacity,
+        libraries: &libraries,
+        top,
     };
     Ok(summarize(&sections, &regions, &inputs, &symbols, &facts))
 }
@@ -398,7 +555,8 @@ pub fn report(toolkit: &Toolkit, project: &Project, dir: &Path, capacity: Option
 fn artifact_dir(project: &Project, bundle: Option<&str>) -> Outcome<PathBuf> {
     let bundle = match bundle {
         Some(b) => b.to_string(),
-        None => read_json(&project.state_dir().join("current-build.json")).ok()
+        None => read_json(&project.state_dir().join("current-build.json"))
+            .ok()
             .and_then(|c| c["bundle"].as_str().map(str::to_string))
             .ok_or_else(|| Failure::new("noBuild", "还没有成功编译的程序。先编译。"))?,
     };
@@ -407,16 +565,35 @@ fn artifact_dir(project: &Project, bundle: Option<&str>) -> Outcome<PathBuf> {
     }
     let dir = project.state_dir().join("artifacts").join(bundle);
     if !dir.join("artifact.json").is_file() {
-        return Err(Failure::new("noBuild", "找不到这次编译的产物。重新编译后再查看体积。"));
+        return Err(Failure::new(
+            "noBuild",
+            "找不到这次编译的产物。重新编译后再查看体积。",
+        ));
     }
     Ok(dir)
 }
 
 /// `sizeReport {path, top?, bundle?}`: the current build unless a stored bundle is named.
-pub fn project_report(toolkit: &Toolkit, project: &Project, bundle: Option<&str>, top: usize) -> Outcome<Value> {
+///
+/// # Errors
+///
+/// Returns an error if `bundle` is malformed (`badRequest`), `project` has no matching stored
+/// build (`noBuild`), `artifact.json` cannot be read, or generating the size report fails.
+pub fn project_report(
+    toolkit: &Toolkit,
+    project: &Project,
+    bundle: Option<&str>,
+    top: usize,
+) -> Outcome<Value> {
     let dir = artifact_dir(project, bundle)?;
     let record = read_json(&dir.join("artifact.json"))?;
-    let mut value = report(toolkit, project, &dir, record.get("capacity").filter(|c| c.is_object()), top)?;
+    let mut value = report(
+        toolkit,
+        project,
+        &dir,
+        record.get("capacity").filter(|c| c.is_object()),
+        top,
+    )?;
     value["bundle"] = record["bundleSha256"].clone();
     value["buildId"] = record["buildId"].clone();
     Ok(value)
@@ -517,22 +694,68 @@ OUTPUT(firmware.elf elf32-littlearm)
 ";
 
     fn summary(top: usize, capacity: Option<&Value>) -> Value {
-        let libraries = vec![Library { key: "MQTTPacket".into(), name: "MQTTPacket".into(), path: "ThirdParty/MQTTPacket".into(), declared: false }];
-        let facts = Facts { root: Path::new("/nonexistent"), flash_base: 0x0800_0000, flash_size: 0x10000, ram_size: 0x5000,
-            reserved: 1024, capacity, libraries: &libraries, top };
+        let libraries = vec![Library {
+            key: "MQTTPacket".into(),
+            name: "MQTTPacket".into(),
+            path: "ThirdParty/MQTTPacket".into(),
+            declared: false,
+        }];
+        let facts = Facts {
+            root: Path::new("/nonexistent"),
+            flash_base: 0x0800_0000,
+            flash_size: 0x10000,
+            ram_size: 0x5000,
+            reserved: 1024,
+            capacity,
+            libraries: &libraries,
+            top,
+        };
         let (regions, inputs) = parse_map(MAP);
-        summarize(&parse_sections(OBJDUMP), &regions, &inputs, &parse_nm(NM), &facts)
+        summarize(
+            &parse_sections(OBJDUMP),
+            &regions,
+            &inputs,
+            &parse_nm(NM),
+            &facts,
+        )
     }
 
     #[test]
     fn map_parsing_handles_wrapped_names_fill_common_and_archives() {
         let (regions, inputs) = parse_map(MAP);
-        assert_eq!(regions, [Region { name: "FLASH".into(), origin: 0x0800_0000, length: 0x10000 }, Region { name: "RAM".into(), origin: 0x2000_0000, length: 0x5000 }]);
-        let text: Vec<(String, u64, Option<String>)> = inputs.iter().map(|i| (i.output.clone(), i.size, i.file.clone())).collect();
+        assert_eq!(
+            regions,
+            [
+                Region {
+                    name: "FLASH".into(),
+                    origin: 0x0800_0000,
+                    length: 0x10000
+                },
+                Region {
+                    name: "RAM".into(),
+                    origin: 0x2000_0000,
+                    length: 0x5000
+                }
+            ]
+        );
+        let text: Vec<(String, u64, Option<String>)> = inputs
+            .iter()
+            .map(|i| (i.output.clone(), i.size, i.file.clone()))
+            .collect();
         assert_eq!(text.len(), 11, "{text:#?}");
-        assert!(inputs.iter().any(|i| i.output == ".text" && i.size == 4 && i.file.is_none()));
-        assert!(inputs.iter().any(|i| i.output == ".bss" && i.size == 0x1c && i.file.as_deref() == Some("CMakeFiles/firmware.dir/Core/Src/main.c.obj")));
-        assert!(inputs.iter().any(|i| i.file.as_deref().is_some_and(|f| f.ends_with("libc_nano.a(libc_a-memcpy.o)"))));
+        assert!(
+            inputs
+                .iter()
+                .any(|i| i.output == ".text" && i.size == 4 && i.file.is_none())
+        );
+        assert!(inputs.iter().any(|i| i.output == ".bss"
+            && i.size == 0x1c
+            && i.file.as_deref() == Some("CMakeFiles/firmware.dir/Core/Src/main.c.obj")));
+        assert!(inputs.iter().any(|i| {
+            i.file
+                .as_deref()
+                .is_some_and(|f| f.ends_with("libc_nano.a(libc_a-memcpy.o)"))
+        }));
         assert_eq!(parse_sections(OBJDUMP).len(), 6);
         assert_eq!(parse_nm(NM).len(), 6);
     }
@@ -540,46 +763,150 @@ OUTPUT(firmware.elf elf32-littlearm)
     #[test]
     fn summary_counts_data_twice_and_groups_by_file_and_library() {
         let report = summary(3, None);
-        assert_eq!(report["accounted"], json!({"flash": 0x10c + 0x200 + 0x10, "ram": 0x10 + 0x20 + 0xa00}));
-        assert_eq!(report["flash"], json!({"used": 796, "size": 64512, "total": 65536, "reserved": 1024, "percent": 1.23}));
-        let data = report["sections"].as_array().unwrap().iter().find(|s| s["name"] == ".data").unwrap();
-        assert_eq!((data["flash"].as_u64(), data["ram"].as_u64(), data["region"].as_str(), data["loadRegion"].as_str()), (Some(16), Some(16), Some("RAM"), Some("FLASH")));
-        assert!(report["sections"].as_array().unwrap().iter().all(|s| s["name"] != ".debug_info"));
+        assert_eq!(
+            report["accounted"],
+            json!({"flash": 0x10c + 0x200 + 0x10, "ram": 0x10 + 0x20 + 0xa00})
+        );
+        assert_eq!(
+            report["flash"],
+            json!({"used": 796, "size": 64512, "total": 65536, "reserved": 1024, "percent": 1.23})
+        );
+        let data = report["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == ".data")
+            .unwrap();
+        assert_eq!(
+            (
+                data["flash"].as_u64(),
+                data["ram"].as_u64(),
+                data["region"].as_str(),
+                data["loadRegion"].as_str()
+            ),
+            (Some(16), Some(16), Some("RAM"), Some("FLASH"))
+        );
+        assert!(
+            report["sections"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|s| s["name"] != ".debug_info")
+        );
         let libraries = report["libraries"].as_array().unwrap();
-        let find = |name: &str| libraries.iter().find(|l| l["name"] == name).unwrap_or_else(|| panic!("{name}: {libraries:?}"));
-        assert_eq!((find("MQTTPacket")["flash"].as_u64(), find("MQTTPacket")["ram"].as_u64()), (Some(0x10c), Some(0xc)));
+        let find = |name: &str| {
+            libraries
+                .iter()
+                .find(|l| l["name"] == name)
+                .unwrap_or_else(|| panic!("{name}: {libraries:?}"))
+        };
+        assert_eq!(
+            (
+                find("MQTTPacket")["flash"].as_u64(),
+                find("MQTTPacket")["ram"].as_u64()
+            ),
+            (Some(0x10c), Some(0xc))
+        );
         assert_eq!(find("MQTTPacket")["path"], "ThirdParty/MQTTPacket");
-        assert_eq!((find("HAL")["flash"].as_u64(), find("HAL")["ram"].as_u64()), (Some(0x24), Some(4)));
+        assert_eq!(
+            (find("HAL")["flash"].as_u64(), find("HAL")["ram"].as_u64()),
+            (Some(0x24), Some(4))
+        );
         assert_eq!(find("libc_nano.a")["kind"], "toolchain");
-        assert_eq!((find("链接脚本")["flash"].as_u64(), find("链接脚本")["ram"].as_u64()), (Some(0x200 - 0x24 - 0x44 - 0x4 - 0x100 - 0x3a + 0x4), Some(0xa00)));
+        assert_eq!(
+            (
+                find("链接脚本")["flash"].as_u64(),
+                find("链接脚本")["ram"].as_u64()
+            ),
+            (
+                Some(0x200 - 0x24 - 0x44 - 0x4 - 0x100 - 0x3a + 0x4),
+                Some(0xa00)
+            )
+        );
         let flash: u64 = libraries.iter().map(|l| l["flash"].as_u64().unwrap()).sum();
         let ram: u64 = libraries.iter().map(|l| l["ram"].as_u64().unwrap()).sum();
-        assert_eq!((flash, ram), (796, 2608), "groups add up to the section totals");
+        assert_eq!(
+            (flash, ram),
+            (796, 2608),
+            "groups add up to the section totals"
+        );
         let files = report["topFiles"].as_array().unwrap();
         assert_eq!(files.len(), 3);
         assert_eq!(files[0]["file"], "Startup/startup_stm32f103xb.s");
-        assert_eq!(files[1]["file"], "ThirdParty/MQTTPacket/src/MQTTConnectClient.c");
+        assert_eq!(
+            files[1]["file"],
+            "ThirdParty/MQTTPacket/src/MQTTConnectClient.c"
+        );
         assert_eq!(files[2]["file"], "Core/Src/main.c");
-        assert_eq!((files[2]["flash"].as_u64(), files[2]["ram"].as_u64()), (Some(0x44), Some(0x1c)));
+        assert_eq!(
+            (files[2]["flash"].as_u64(), files[2]["ram"].as_u64()),
+            (Some(0x44), Some(0x1c))
+        );
         let symbols = report["topSymbols"].as_array().unwrap();
         assert_eq!(symbols[0]["name"], "MQTTSerialize_connect");
-        assert_eq!(symbols[0]["aliases"], json!(["MQTTSerialize_connect_alias"]));
-        assert_eq!(symbols[0]["file"], "ThirdParty/MQTTPacket/src/MQTTConnectClient.c");
+        assert_eq!(
+            symbols[0]["aliases"],
+            json!(["MQTTSerialize_connect_alias"])
+        );
+        assert_eq!(
+            symbols[0]["file"],
+            "ThirdParty/MQTTPacket/src/MQTTConnectClient.c"
+        );
         assert_eq!(symbols[1]["name"], "main");
-        assert_eq!((symbols[1]["file"].as_str(), symbols[1]["address"].as_str()), (Some("Core/Src/main.c"), Some("0x08000130")));
-        assert_eq!((symbols[2]["name"].as_str(), symbols[2]["section"].as_str(), symbols[2]["region"].as_str()), (Some("HAL_Init"), Some(".text"), Some("FLASH")));
+        assert_eq!(
+            (symbols[1]["file"].as_str(), symbols[1]["address"].as_str()),
+            (Some("Core/Src/main.c"), Some("0x08000130"))
+        );
+        assert_eq!(
+            (
+                symbols[2]["name"].as_str(),
+                symbols[2]["section"].as_str(),
+                symbols[2]["region"].as_str()
+            ),
+            (Some("HAL_Init"), Some(".text"), Some("FLASH"))
+        );
         assert_eq!(symbols.len(), 3);
         let all = summary(10, None);
-        let buffer = all["topSymbols"].as_array().unwrap().iter().find(|s| s["name"] == "g_buffer").unwrap();
-        assert_eq!((buffer["section"].as_str(), buffer["region"].as_str(), buffer["file"].as_str()), (Some(".bss"), Some("RAM"), Some("Core/Src/main.c")));
+        let buffer = all["topSymbols"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == "g_buffer")
+            .unwrap();
+        assert_eq!(
+            (
+                buffer["section"].as_str(),
+                buffer["region"].as_str(),
+                buffer["file"].as_str()
+            ),
+            (Some(".bss"), Some("RAM"), Some("Core/Src/main.c"))
+        );
     }
 
     #[test]
     fn merged_string_sections_are_not_counted_twice() {
-        let sections = vec![Section { name: ".text".into(), size: 0x40, vma: 0x0800_0000, lma: 0x0800_0000, flags: vec!["CONTENTS".into(), "ALLOC".into(), "LOAD".into()] }];
-        let input = |address, size, file: Option<&str>| Input { output: ".text".into(), address, size, file: file.map(str::to_string) };
-        let inputs = vec![input(0x0800_0000, 0x33, Some("a.o")), input(0x0800_0033, 0x22, Some("b.o")), input(0x0800_0033, 0x1, None)];
-        let sizes: Vec<u64> = effective_sizes(&sections, &inputs).iter().map(|(_, n)| *n).collect();
+        let sections = vec![Section {
+            name: ".text".into(),
+            size: 0x40,
+            vma: 0x0800_0000,
+            lma: 0x0800_0000,
+            flags: vec!["CONTENTS".into(), "ALLOC".into(), "LOAD".into()],
+        }];
+        let input = |address, size, file: Option<&str>| Input {
+            output: ".text".into(),
+            address,
+            size,
+            file: file.map(str::to_string),
+        };
+        let inputs = vec![
+            input(0x0800_0000, 0x33, Some("a.o")),
+            input(0x0800_0033, 0x22, Some("b.o")),
+            input(0x0800_0033, 0x1, None),
+        ];
+        let sizes: Vec<u64> = effective_sizes(&sections, &inputs)
+            .iter()
+            .map(|(_, n)| *n)
+            .collect();
         assert_eq!(sizes, [0x33, 0xd]);
     }
 
@@ -589,7 +916,10 @@ OUTPUT(firmware.elf elf32-littlearm)
         let report = summary(5, Some(&capacity));
         assert_eq!(report["flash"]["used"], 800);
         assert_eq!(report["padding"], json!({"flash": 4, "ram": 0}));
-        assert_eq!(report["ram"], json!({"used": 2608, "size": 20480, "percent": 12.73}));
+        assert_eq!(
+            report["ram"],
+            json!({"used": 2608, "size": 20480, "percent": 12.73})
+        );
     }
 
     #[test]
@@ -597,17 +927,34 @@ OUTPUT(firmware.elf elf32-littlearm)
         let temp = tempfile::tempdir().unwrap();
         fs::create_dir_all(temp.path().join("App")).unwrap();
         fs::write(temp.path().join("App/a.c"), "").unwrap();
-        assert_eq!(display_file("CMakeFiles/firmware.dir/App/a.c.obj", temp.path()), "App/a.c");
-        assert_eq!(display_file("CMakeFiles/nodu_hal.dir/C_/kit/sdk/cube-f4/Drivers/STM32F4xx_HAL_Driver/Src/x.c.obj", temp.path()), "Drivers/STM32F4xx_HAL_Driver/Src/x.c");
-        assert_eq!(display_file(r"C:\arm\lib\libgcc.a(_udivsi3.o)", temp.path()), "libgcc.a(_udivsi3.o)");
+        assert_eq!(
+            display_file("CMakeFiles/firmware.dir/App/a.c.obj", temp.path()),
+            "App/a.c"
+        );
+        assert_eq!(
+            display_file(
+                "CMakeFiles/nodu_hal.dir/C_/kit/sdk/cube-f4/Drivers/STM32F4xx_HAL_Driver/Src/x.c.obj",
+                temp.path()
+            ),
+            "Drivers/STM32F4xx_HAL_Driver/Src/x.c"
+        );
+        assert_eq!(
+            display_file(r"C:\arm\lib\libgcc.a(_udivsi3.o)", temp.path()),
+            "libgcc.a(_udivsi3.o)"
+        );
         assert_eq!(group(Some("CMakeFiles/nodu_lib_x.dir/a.c.obj"), &[]).0, "x");
-        assert_eq!(group(Some("CMakeFiles/demo.elf.dir/Core/Src/main.c.obj"), &[]).1, "target");
+        assert_eq!(
+            group(Some("CMakeFiles/demo.elf.dir/Core/Src/main.c.obj"), &[]).1,
+            "target"
+        );
     }
 
     #[test]
     fn current_build_bundle_is_validated_like_explicit_argument() {
         let temp = tempfile::tempdir().unwrap();
-        let catalog = crate::catalog::Catalog::new(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32"));
+        let catalog = crate::catalog::Catalog::new(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32"),
+        );
         let project = Project {
             root: temp.path().to_path_buf(),
             manifest: json!({}),
@@ -616,13 +963,35 @@ OUTPUT(firmware.elf elf32-littlearm)
         };
         assert_eq!(artifact_dir(&project, None).unwrap_err().code, "noBuild");
         fs::create_dir_all(project.state_dir()).unwrap();
-        for invalid in ["", "../escape", "../../../outside", &"z".repeat(64), &"a".repeat(63)] {
-            assert_eq!(artifact_dir(&project, Some(invalid)).unwrap_err().code, "badRequest", "{invalid}");
-            crate::util::write_json(&project.state_dir().join("current-build.json"), &json!({"bundle": invalid})).unwrap();
-            assert_eq!(artifact_dir(&project, None).unwrap_err().code, "badRequest", "{invalid}");
+        for invalid in [
+            "",
+            "../escape",
+            "../../../outside",
+            &"z".repeat(64),
+            &"a".repeat(63),
+        ] {
+            assert_eq!(
+                artifact_dir(&project, Some(invalid)).unwrap_err().code,
+                "badRequest",
+                "{invalid}"
+            );
+            crate::util::write_json(
+                &project.state_dir().join("current-build.json"),
+                &json!({"bundle": invalid}),
+            )
+            .unwrap();
+            assert_eq!(
+                artifact_dir(&project, None).unwrap_err().code,
+                "badRequest",
+                "{invalid}"
+            );
         }
         let valid = "a".repeat(64);
-        crate::util::write_json(&project.state_dir().join("current-build.json"), &json!({"bundle": valid})).unwrap();
+        crate::util::write_json(
+            &project.state_dir().join("current-build.json"),
+            &json!({"bundle": valid}),
+        )
+        .unwrap();
         assert_eq!(artifact_dir(&project, None).unwrap_err().code, "noBuild");
     }
 }

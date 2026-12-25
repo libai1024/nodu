@@ -23,6 +23,7 @@ export const EMBEDDED_METHODS = [
     'rttOpen', 'rttWrite', 'rttClose', 'rttStatus',
     'listComponents', 'addComponent', 'generateFonts', 'test',
     'cliStatus', 'cliInstall',
+    'aiListTools', 'aiCallTool', 'aiDebugSnapshot', 'aiCheckProvider',
 ] as const;
 export type EmbeddedMethod = typeof EMBEDDED_METHODS[number];
 

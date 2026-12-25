@@ -6,17 +6,110 @@
 //! JPEG pixels differ from the board's original sensor pixels. These results
 //! match the pinned IDE algorithm, not a promise of sensor-value equality.
 
+use std::fmt;
+
 use serde::Serialize;
 
 pub mod orb;
 
-const LAB: &[u8; 196608] = include_bytes!("../data/lab_table.bin");
-const YUV: &[u8; 196608] = include_bytes!("../data/yuv_table.bin");
+const LAB: &[u8; 196_608] = include_bytes!("../data/lab_table.bin");
+const YUV: &[u8; 196_608] = include_bytes!("../data/yuv_table.bin");
 const R5: &[u8; 256] = include_bytes!("../data/rb825_table.bin");
 const G6: &[u8; 256] = include_bytes!("../data/g826_table.bin");
 const R8: &[u8; 32] = include_bytes!("../data/rb528_table.bin");
 const G8: &[u8; 64] = include_bytes!("../data/g628_table.bin");
 const MAX_PIXELS: usize = 1_048_576;
+
+/// Structured error returned by imaging, AprilTag, and `.orb` operations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ImagingError {
+    InvalidDimensions,
+    InvalidRoi,
+    UnknownColorSpace(u8),
+    UnknownThresholdMode(u8),
+    InvalidThresholdBounds,
+    UnknownAprilTagFamily,
+    AprilTagIdOutOfBounds,
+    OrbSizeOutOfBounds {
+        len: usize,
+        max: usize,
+    },
+    OrbCountOverflow,
+    OrbSizeOverflow,
+    OrbLengthMismatch {
+        count: usize,
+        expected: usize,
+        actual: usize,
+    },
+    OrbTooManyPoints,
+    OrbOutputTooLarge {
+        size: usize,
+        max: usize,
+    },
+    OrbKeepTooMany {
+        keep_len: usize,
+        point_count: usize,
+    },
+    OrbKeepNotIncreasing,
+    OrbKeepOutOfBounds {
+        index: u32,
+    },
+    OrbKindMismatch {
+        expected: u32,
+        actual: u32,
+    },
+}
+
+impl fmt::Display for ImagingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidDimensions => {
+                f.write_str("Invalid RGBA dimensions (maximum 2048 per side / 1048576 pixels).")
+            }
+            Self::InvalidRoi => {
+                f.write_str("ROI must be empty or [x, y, width, height] inside the raster.")
+            }
+            Self::UnknownColorSpace(_) => f.write_str("Unknown color space."),
+            Self::UnknownThresholdMode(_) => f.write_str("Unknown threshold mode."),
+            Self::InvalidThresholdBounds => f.write_str("Invalid threshold bounds."),
+            Self::UnknownAprilTagFamily => f.write_str("Unknown AprilTag family."),
+            Self::AprilTagIdOutOfBounds => f.write_str("AprilTag ID is outside the family."),
+            Self::OrbSizeOutOfBounds { len, max } => write!(f, "orb size {len} outside 8..={max}"),
+            Self::OrbCountOverflow => f.write_str("orb count overflows"),
+            Self::OrbSizeOverflow => f.write_str("orb size overflows"),
+            Self::OrbLengthMismatch {
+                count,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "orb declares {count} points ({expected} bytes) but has {actual}"
+            ),
+            Self::OrbTooManyPoints => f.write_str("too many points"),
+            Self::OrbOutputTooLarge { size, max } => write!(f, "orb output {size} exceeds {max}"),
+            Self::OrbKeepTooMany {
+                keep_len,
+                point_count,
+            } => write!(f, "keep has {keep_len} indices for {point_count} points"),
+            Self::OrbKeepNotIncreasing => f.write_str("keep indices must be strictly increasing"),
+            Self::OrbKeepOutOfBounds { index } => write!(f, "keep index {index} out of bounds"),
+            Self::OrbKindMismatch { expected, actual } => {
+                write!(f, "orb kind mismatch: {expected} vs {actual}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ImagingError {}
+
+/// Whether pixels matching the threshold bounds become white (`Normal`) or
+/// black (`Inverted`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThresholdPolarity {
+    Normal,
+    Inverted,
+}
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Statistics {
@@ -57,22 +150,22 @@ pub fn rgb565_index(r: u8, g: u8, b: u8) -> usize {
 pub fn lab(r: u8, g: u8, b: u8) -> [i16; 3] {
     let i = rgb565_index(r, g, b) * 3;
     [
-        i16::from(LAB[i] as i8),
-        i16::from(LAB[i + 1] as i8),
-        i16::from(LAB[i + 2] as i8),
+        i16::from(LAB[i].cast_signed()),
+        i16::from(LAB[i + 1].cast_signed()),
+        i16::from(LAB[i + 2].cast_signed()),
     ]
 }
 
 pub fn yuv(r: u8, g: u8, b: u8) -> [i16; 3] {
     let i = rgb565_index(r, g, b) * 3;
     [
-        i16::from(YUV[i] as i8) + 128,
-        i16::from(YUV[i + 1] as i8),
-        i16::from(YUV[i + 2] as i8),
+        i16::from(YUV[i].cast_signed()) + 128,
+        i16::from(YUV[i + 1].cast_signed()),
+        i16::from(YUV[i + 2].cast_signed()),
     ]
 }
 
-fn raster(rgba: &[u8], width: u32, height: u32, roi: &[u32]) -> Result<[usize; 4], String> {
+fn raster(rgba: &[u8], width: u32, height: u32, roi: &[u32]) -> Result<[usize; 4], ImagingError> {
     let pixels = u64::from(width) * u64::from(height);
     if width == 0
         || height == 0
@@ -81,7 +174,7 @@ fn raster(rgba: &[u8], width: u32, height: u32, roi: &[u32]) -> Result<[usize; 4
         || pixels > MAX_PIXELS as u64
         || pixels * 4 != rgba.len() as u64
     {
-        return Err("Invalid RGBA dimensions (maximum 2048 per side / 1048576 pixels).".into());
+        return Err(ImagingError::InvalidDimensions);
     }
     let rect = match roi {
         [] => [0, 0, width, height],
@@ -95,7 +188,7 @@ fn raster(rgba: &[u8], width: u32, height: u32, roi: &[u32]) -> Result<[usize; 4
         {
             [*x, *y, *w, *h]
         }
-        _ => return Err("ROI must be empty or [x, y, width, height] inside the raster.".into()),
+        _ => return Err(ImagingError::InvalidRoi),
     };
     Ok(rect.map(|v| v as usize))
 }
@@ -133,8 +226,17 @@ fn stats(bins: &[u32], values: &[i32]) -> Statistics {
         }
     }
     // C++ round is halfway away from zero. StDev uses the rounded mean.
-    out.mean = (weighted as f64 / count as f64).round() as i32;
-    let ranks = [(count + 3) / 4, (count + 1) / 2, (count * 3 + 3) / 4];
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "channel values lie in -128..=255 and count > 0, so the rounded mean fits in i32"
+    )]
+    let mean = (weighted as f64 / count as f64).round() as i32;
+    out.mean = mean;
+    let ranks = [
+        count.div_ceil(4),
+        count.div_ceil(2),
+        (count * 3).div_ceil(4),
+    ];
     let mut quantiles = [0; 3];
     let mut cumulative = 0u64;
     let mut variance = 0u64;
@@ -145,16 +247,29 @@ fn stats(bins: &[u32], values: &[i32]) -> Statistics {
                 *target = v;
             }
         }
-        let delta = i64::from(v - out.mean);
-        variance += u64::from(n) * (delta * delta) as u64;
+        let delta = u64::from(v.abs_diff(out.mean));
+        variance += u64::from(n) * (delta * delta);
         cumulative = next;
     }
     [out.lq, out.median, out.uq] = quantiles;
-    out.stdev = (variance as f64 / count as f64).sqrt().round() as i32;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "channel spread is at most 383 and count > 0, so the rounded stdev fits in i32"
+    )]
+    let stdev = (variance as f64 / count as f64).sqrt().round() as i32;
+    out.stdev = stdev;
     out
 }
 
+/// Computes quantized channel histograms and summary statistics over `rgba` (or `roi`).
+///
 /// Space: 0 RGB (32/64/32 bins), 1 gray, 2 LAB, 3 YUV.
+///
+/// # Errors
+///
+/// Returns [`ImagingError::InvalidDimensions`] if `width`, `height`, or `rgba.len()` is
+/// out of bounds, [`ImagingError::InvalidRoi`] if `roi` is neither empty nor a valid
+/// `[x, y, w, h]` sub-rectangle, or [`ImagingError::UnknownColorSpace`] if `space > 3`.
 #[allow(clippy::many_single_char_names)] // x/y/w/h/r/g/b are pixel coordinates
 pub fn histogram(
     rgba: &[u8],
@@ -162,7 +277,7 @@ pub fn histogram(
     height: u32,
     roi: &[u32],
     space: u8,
-) -> Result<Histogram, String> {
+) -> Result<Histogram, ImagingError> {
     let [x, y, w, h] = raster(rgba, width, height, roi)?;
     let definitions: Vec<(&str, Vec<i32>)> = match space {
         0 => vec![
@@ -181,7 +296,7 @@ pub fn histogram(
             ("U", (-128..128).collect()),
             ("V", (-128..128).collect()),
         ],
-        _ => return Err("Unknown color space.".into()),
+        other => return Err(ImagingError::UnknownColorSpace(other)),
     };
     let mut channels: Vec<Channel> = definitions
         .into_iter()
@@ -207,11 +322,11 @@ pub fn histogram(
                 ],
                 2 => {
                     let c = lab(r, g, b);
-                    [c[0] as usize, (c[1] + 128) as usize, (c[2] + 128) as usize]
+                    [c[0], c[1] + 128, c[2] + 128].map(|v| usize::from(v.cast_unsigned()))
                 }
                 _ => {
                     let c = yuv(r, g, b);
-                    [c[0] as usize, (c[1] + 128) as usize, (c[2] + 128) as usize]
+                    [c[0], c[1] + 128, c[2] + 128].map(|v| usize::from(v.cast_unsigned()))
                 }
             };
             for (channel, bin) in channels.iter_mut().zip(bins) {
@@ -223,12 +338,18 @@ pub fn histogram(
         c.statistics = stats(&c.bins, &c.values);
     }
     Ok(Histogram {
-        count: (w * h) as u32,
+        count: u32::try_from(w * h).expect("ROI pixel count (<= 1_048_576) fits in u32"),
         channels,
     })
 }
 
-pub fn lab_raster(rgba: &[u8], width: u32, height: u32) -> Result<Vec<i16>, String> {
+/// Converts an RGBA raster into packed `[L, A, B]` triplets using the IDE lookup table.
+///
+/// # Errors
+///
+/// Returns [`ImagingError::InvalidDimensions`] if `width`, `height`, or `rgba.len()` is
+/// out of bounds.
+pub fn lab_raster(rgba: &[u8], width: u32, height: u32) -> Result<Vec<i16>, ImagingError> {
     raster(rgba, width, height, &[])?;
     Ok(rgba
         .as_chunks::<4>()
@@ -238,7 +359,16 @@ pub fn lab_raster(rgba: &[u8], width: u32, height: u32) -> Result<Vec<i16>, Stri
         .collect())
 }
 
+/// Produces a binary RGBA mask from `rgba` within `roi` for the given threshold bounds.
+///
 /// Threshold mode: 0 LAB (six bounds), 1 grayscale (two bounds).
+///
+/// # Errors
+///
+/// Returns [`ImagingError::InvalidDimensions`] or [`ImagingError::InvalidRoi`] if the
+/// raster or `roi` is invalid, [`ImagingError::UnknownThresholdMode`] if `mode > 1`, or
+/// [`ImagingError::InvalidThresholdBounds`] if `bounds` has the wrong length or values
+/// outside the channel domains.
 #[allow(clippy::many_single_char_names)] // x/y/w/h/r/g/b are pixel coordinates
 pub fn threshold(
     rgba: &[u8],
@@ -247,13 +377,13 @@ pub fn threshold(
     roi: &[u32],
     bounds: &[i16],
     mode: u8,
-    invert: bool,
-) -> Result<Vec<u8>, String> {
+    polarity: ThresholdPolarity,
+) -> Result<Vec<u8>, ImagingError> {
     let [x, y, w, h] = raster(rgba, width, height, roi)?;
     let domains: &[(i16, i16)] = match mode {
         0 => &[(0, 100), (-128, 127), (-128, 127)],
         1 => &[(0, 255)],
-        _ => return Err("Unknown threshold mode.".into()),
+        other => return Err(ImagingError::UnknownThresholdMode(other)),
     };
     if bounds.len() != domains.len() * 2
         || bounds
@@ -263,8 +393,9 @@ pub fn threshold(
             .zip(domains)
             .any(|(b, (lo, hi))| b.iter().any(|v| v < lo || v > hi))
     {
-        return Err("Invalid threshold bounds.".into());
+        return Err(ImagingError::InvalidThresholdBounds);
     }
+    let invert = polarity == ThresholdPolarity::Inverted;
     let mut output = vec![0; rgba.len()];
     for p in output.as_chunks_mut::<4>().0.iter_mut() {
         p[3] = 255;
@@ -293,7 +424,12 @@ pub fn threshold(
 
 /// Return a tiny grayscale AprilTag with white outside and black inside border.
 /// Code tables are BSD-2-Clause, Regents of the University of Michigan 2013-2016.
-pub fn apriltag(family: &str, id: u32) -> Result<(u32, Vec<u8>), String> {
+///
+/// # Errors
+///
+/// Returns [`ImagingError::UnknownAprilTagFamily`] if `family` is unrecognized or
+/// [`ImagingError::AprilTagIdOutOfBounds`] if `id` exceeds the family's tag table.
+pub fn apriltag(family: &str, id: u32) -> Result<(u32, Vec<u8>), ImagingError> {
     let (dimension, codes): (u32, &[u8]) = match family {
         "tag16h5" => (4, include_bytes!("../data/tag16h5.bin")),
         "tag25h7" => (5, include_bytes!("../data/tag25h7.bin")),
@@ -301,13 +437,13 @@ pub fn apriltag(family: &str, id: u32) -> Result<(u32, Vec<u8>), String> {
         "tag36h10" => (6, include_bytes!("../data/tag36h10.bin")),
         "tag36h11" => (6, include_bytes!("../data/tag36h11.bin")),
         "tag36artoolkit" => (6, include_bytes!("../data/tag36artoolkit.bin")),
-        _ => return Err("Unknown AprilTag family.".into()),
+        _ => return Err(ImagingError::UnknownAprilTagFamily),
     };
     let entry = codes
         .as_chunks::<8>()
         .0
         .get(id as usize)
-        .ok_or("AprilTag ID is outside the family.")?;
+        .ok_or(ImagingError::AprilTagIdOutOfBounds)?;
     let code = u64::from_le_bytes(*entry);
     let side = dimension + 4;
     let mut pixels = vec![0; (side * side) as usize];
@@ -331,8 +467,8 @@ pub fn apriltag(family: &str, id: u32) -> Result<(u32, Vec<u8>), String> {
 #[cfg(feature = "wasm")]
 mod wasm {
     use wasm_bindgen::prelude::*;
-    fn js(error: String) -> JsValue {
-        JsValue::from_str(&error)
+    fn js(error: impl std::fmt::Display) -> JsValue {
+        JsValue::from_str(&error.to_string())
     }
     #[wasm_bindgen]
     pub fn analyze_rgba(
@@ -343,7 +479,7 @@ mod wasm {
         space: u8,
     ) -> Result<String, JsValue> {
         serde_json::to_string(&super::histogram(rgba, width, height, roi, space).map_err(js)?)
-            .map_err(|e| js(e.to_string()))
+            .map_err(js)
     }
     #[wasm_bindgen]
     pub fn lab_rgba(rgba: &[u8], width: u32, height: u32) -> Result<Vec<i16>, JsValue> {
@@ -359,7 +495,12 @@ mod wasm {
         mode: u8,
         invert: bool,
     ) -> Result<Vec<u8>, JsValue> {
-        super::threshold(rgba, width, height, roi, bounds, mode, invert).map_err(js)
+        let polarity = if invert {
+            super::ThresholdPolarity::Inverted
+        } else {
+            super::ThresholdPolarity::Normal
+        };
+        super::threshold(rgba, width, height, roi, bounds, mode, polarity).map_err(js)
     }
     #[wasm_bindgen]
     pub fn tag_pixels(family: &str, id: u32) -> Result<Vec<u8>, JsValue> {
@@ -372,7 +513,7 @@ mod wasm {
             "kind": doc.kind,
             "points": doc.points.iter().map(|p| [p.x, p.y, p.score, p.octave, p.angle]).collect::<Vec<_>>()
         }))
-        .map_err(|e| js(e.to_string()))
+        .map_err(js)
     }
     #[wasm_bindgen]
     pub fn orb_edit(data: &[u8], keep: &[u32], merge: &[u8]) -> Result<Vec<u8>, JsValue> {
@@ -401,21 +542,33 @@ mod tests {
             [32, 64, 32]
         );
         assert!(h.channels.iter().all(|c| c.statistics.mean == 255));
-        assert!(histogram(&image, 2, 1, &[1, 0, 2, 1], 0).is_err());
+        assert_eq!(
+            histogram(&image, 2, 1, &[1, 0, 2, 1], 0).unwrap_err(),
+            ImagingError::InvalidRoi
+        );
     }
     #[test]
     fn threshold_inclusive_reversed_and_invert() {
         let image = [0, 0, 0, 255, 255, 255, 255, 255];
         assert_eq!(
-            threshold(&image, 2, 1, &[], &[100, 0, 127, -128, 127, -128], 0, false).unwrap(),
+            threshold(
+                &image,
+                2,
+                1,
+                &[],
+                &[100, 0, 127, -128, 127, -128],
+                0,
+                ThresholdPolarity::Normal,
+            )
+            .unwrap(),
             vec![255; 8]
         );
         assert_eq!(
-            threshold(&image, 2, 1, &[], &[0, 0], 1, false).unwrap(),
+            threshold(&image, 2, 1, &[], &[0, 0], 1, ThresholdPolarity::Normal).unwrap(),
             [255, 255, 255, 255, 0, 0, 0, 255]
         );
         assert_eq!(
-            threshold(&image, 2, 1, &[], &[0, 0], 1, true).unwrap(),
+            threshold(&image, 2, 1, &[], &[0, 0], 1, ThresholdPolarity::Inverted).unwrap(),
             [0, 0, 0, 255, 255, 255, 255, 255]
         );
     }
@@ -429,6 +582,17 @@ mod tests {
             .map(|i| u8::from(p[i] == 255))
             .collect();
         assert_eq!(bits, [0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 1, 1]);
-        assert!(apriltag("tag16h5", 30).is_err());
+        assert_eq!(
+            apriltag("tag16h5", 30).unwrap_err(),
+            ImagingError::AprilTagIdOutOfBounds
+        );
+    }
+
+    #[test]
+    fn imaging_error_implements_std_error_and_preserves_display() {
+        let err = apriltag("unknown", 0).unwrap_err();
+        let dyn_err: &dyn std::error::Error = &err;
+        assert_eq!(dyn_err.to_string(), "Unknown AprilTag family.");
+        assert!(dyn_err.source().is_none());
     }
 }

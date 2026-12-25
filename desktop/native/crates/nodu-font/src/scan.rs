@@ -84,10 +84,15 @@ impl Lexer {
 
     fn in_number(&self) -> bool {
         let mut start = self.i;
-        while start > 0 && (is_ident(self.s[start - 1].0) || matches!(self.s[start - 1].0, '.' | '\'')) {
+        while start > 0
+            && (is_ident(self.s[start - 1].0) || matches!(self.s[start - 1].0, '.' | '\''))
+        {
             start -= 1;
         }
-        start < self.i && (self.s[start].0.is_ascii_digit() || (self.s[start].0 == '.' && self.s.get(start + 1).is_some_and(|c| c.0.is_ascii_digit())))
+        start < self.i
+            && (self.s[start].0.is_ascii_digit()
+                || (self.s[start].0 == '.'
+                    && self.s.get(start + 1).is_some_and(|c| c.0.is_ascii_digit())))
     }
 
     fn digits(&mut self, radix: u32, max: usize) -> u32 {
@@ -113,7 +118,9 @@ impl Lexer {
         let mut emit = |lexer: &mut Self, value: Unit| match (wide, value) {
             (false, Unit::Char(c)) => {
                 let mut buf = [0u8; 4];
-                lexer.pending.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+                lexer
+                    .pending
+                    .extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
             }
             (false, Unit::Raw(v)) => {
                 if let Ok(byte) = u8::try_from(v) {
@@ -180,7 +187,10 @@ impl Lexer {
         let line = self.line();
         let start = self.i + 1;
         let mut j = start;
-        while j < self.s.len() && j - start <= 16 && !matches!(self.s[j].0, '(' | ')' | '\\' | '"' | ' ' | '\n') {
+        while j < self.s.len()
+            && j - start <= 16
+            && !matches!(self.s[j].0, '(' | ')' | '\\' | '"' | ' ' | '\n')
+        {
             j += 1;
         }
         if self.s.get(j).map(|c| c.0) != Some('(') {
@@ -190,7 +200,14 @@ impl Lexer {
         let delimiter: Vec<char> = self.s[start..j].iter().map(|c| c.0).collect();
         let mut k = j + 1;
         while k < self.s.len() {
-            if self.s[k].0 == ')' && self.s[k + 1..].iter().map(|c| c.0).take(delimiter.len()).eq(delimiter.iter().copied()) && self.s.get(k + 1 + delimiter.len()).map(|c| c.0) == Some('"') {
+            if self.s[k].0 == ')'
+                && self.s[k + 1..]
+                    .iter()
+                    .map(|c| c.0)
+                    .take(delimiter.len())
+                    .eq(delimiter.iter().copied())
+                && self.s.get(k + 1 + delimiter.len()).map(|c| c.0) == Some('"')
+            {
                 break;
             }
             let (c, l) = self.s[k];
@@ -222,7 +239,9 @@ impl Lexer {
             }
             if c == '"' {
                 let prefix = self.prefix();
-                if prefix.ends_with('R') && matches!(prefix.as_str(), "R" | "LR" | "uR" | "UR" | "u8R") {
+                if prefix.ends_with('R')
+                    && matches!(prefix.as_str(), "R" | "LR" | "uR" | "UR" | "u8R")
+                {
                     self.flush();
                     self.raw_string();
                 } else {
@@ -313,5 +332,12 @@ pub fn scan_source(text: &str) -> Vec<Found> {
         }
         i += 1;
     }
-    Lexer { s, i: 0, found: Vec::new(), pending: Vec::new(), pending_line: 1 }.run()
+    Lexer {
+        s,
+        i: 0,
+        found: Vec::new(),
+        pending: Vec::new(),
+        pending_line: 1,
+    }
+    .run()
 }

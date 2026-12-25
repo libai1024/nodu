@@ -14,6 +14,8 @@
 // for the separate, not-yet-hardware-validated loader candidate and source
 // boundaries.
 
+use std::fmt::Write as _;
+
 use crate::crc32::crc32;
 use crate::error::{FlashError, Result};
 
@@ -32,7 +34,11 @@ pub static SUPPORTED_IDS: &[([u8; 3], &str, u64)] = &[
     ([0xEF, 0x70, 0x18], "Winbond W25Q128 family", 16_777_216),
 ];
 
-/// `slip_encode`: frame a bounded payload between 0xC0 delimiters.
+/// `slip_encode`: frame a bounded payload between `0xC0` delimiters.
+///
+/// # Errors
+///
+/// Returns an error if `payload` is empty or exceeds `MAX_FRAME_BYTES`.
 pub fn slip_encode(payload: &[u8]) -> Result<Vec<u8>> {
     if payload.is_empty() || payload.len() > MAX_FRAME_BYTES {
         return Err(FlashError::protocol("Invalid or oversized SLIP payload."));
@@ -64,6 +70,11 @@ pub struct SlipDecoder {
 }
 
 impl SlipDecoder {
+    /// Create a bounded SLIP decoder accepting frames up to `maximum` bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `maximum` is outside `1..=MAX_FRAME_BYTES`.
     pub fn new(maximum: usize) -> Result<Self> {
         if !(1..=MAX_FRAME_BYTES).contains(&maximum) {
             return Err(FlashError::protocol("Invalid frame bound."));
@@ -77,6 +88,11 @@ impl SlipDecoder {
     }
 
     /// Feed a read chunk (at most 4096 bytes); returns every completed frame.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `data` exceeds 4096 bytes, contains a truncated or
+    /// invalid SLIP escape, or produces a frame exceeding the configured maximum.
     pub fn feed(&mut self, data: &[u8]) -> Result<Vec<Vec<u8>>> {
         if data.len() > 4096 {
             self.reset();
@@ -156,6 +172,10 @@ pub fn rom_nop_request() -> [u8; 14] {
 /// This is packet construction only; callers must separately authenticate
 /// the built image's source and hash before any hardware execution is
 /// considered.
+///
+/// # Errors
+///
+/// Returns an error if `image` is empty or exceeds `MAX_IMAGE_BYTES`.
 pub fn rom_upload_packets(image: &[u8]) -> Result<Vec<Vec<u8>>> {
     if image.is_empty() || image.len() > MAX_IMAGE_BYTES {
         return Err(FlashError::protocol(
@@ -166,9 +186,13 @@ pub fn rom_upload_packets(image: &[u8]) -> Result<Vec<Vec<u8>>> {
     let mut offset = 0usize;
     while offset < image.len() {
         let chunk = &image[offset..(offset + MAX_ROM_CHUNK).min(image.len())];
+        let offset_u32 = u32::try_from(offset)
+            .map_err(|_| FlashError::protocol("RAM image offset exceeds u32."))?;
+        let chunk_len_u32 = u32::try_from(chunk.len())
+            .map_err(|_| FlashError::protocol("RAM chunk length exceeds u32."))?;
         let mut body = Vec::with_capacity(8 + chunk.len());
-        body.extend_from_slice(&(RAM_ENTRY + offset as u32).to_le_bytes());
-        body.extend_from_slice(&(chunk.len() as u32).to_le_bytes());
+        body.extend_from_slice(&(RAM_ENTRY + offset_u32).to_le_bytes());
+        body.extend_from_slice(&chunk_len_u32.to_le_bytes());
         body.extend_from_slice(chunk);
         let mut packet = Vec::with_capacity(8 + body.len());
         packet.extend_from_slice(&0xC3u16.to_le_bytes());
@@ -194,7 +218,11 @@ pub fn rom_boot_request() -> Vec<u8> {
     packet
 }
 
-/// A stub command request: only 0xD2 (NOP), 0xD7 (flash init), 0xDE (ID).
+/// A stub command request: only `0xD2` (NOP), `0xD7` (flash init), `0xDE` (ID).
+///
+/// # Errors
+///
+/// Returns an error if `operation` is not in `STUB_OPERATIONS`.
 pub fn stub_request(operation: u8) -> Result<Vec<u8>> {
     if !STUB_OPERATIONS.contains(&operation) {
         return Err(FlashError::protocol(
@@ -212,6 +240,11 @@ pub fn stub_request(operation: u8) -> Result<Vec<u8>> {
 
 /// A ROM/stub acknowledgement is exactly `op,status`; ROM C2/C3 also allow
 /// status 0 (kflash `recv_debug` DEFAULT), stub replies must always be E0.
+///
+/// # Errors
+///
+/// Returns an error if `operation` is unsupported or `payload` does not match
+/// an allowed acknowledgement for `operation`.
 pub fn validate_ack(payload: &[u8], operation: u8) -> Result<()> {
     if !matches!(operation, 0xC2 | 0xC3 | 0xD2 | 0xD7) {
         return Err(FlashError::protocol(
@@ -239,11 +272,16 @@ pub fn validate_ack(payload: &[u8], operation: u8) -> Result<()> {
 
 /// Describe a CRC-checked, allowlisted DE response, without verified=True.
 ///
-/// The upstream DE response is exactly 27 bytes and retains data_len=0 in its
-/// 16-byte header, followed by JEDEC[3] + UID[8]. Its CRC covers all 19 bytes
+/// The upstream DE response is exactly 27 bytes and retains `data_len=0` in its
+/// 16-byte header, followed by `JEDEC[3] + UID[8]`. Its CRC covers all 19 bytes
 /// after offset 8. The UID is deliberately discarded and never returned.
 /// Internal 90h cross-checking belongs to the separately audited RAM
 /// program; this result does not claim that the host received raw 90h bytes.
+///
+/// # Errors
+///
+/// Returns an error if `payload` is not 27 bytes, has an invalid header or
+/// CRC-32 checksum, or reports an unsupported JEDEC ID.
 pub fn parse_jedec_response(payload: &[u8]) -> Result<serde_json::Value> {
     if payload.len() != 27 {
         // Report framing/status metadata only. Never expose an unexpected
@@ -291,8 +329,12 @@ pub fn parse_jedec_response(payload: &[u8]) -> Result<serde_json::Value> {
             "Unsupported physical JEDEC ID; capacity remains unverified.",
         ));
     };
+    let mut jedec_id = String::with_capacity(jedec.len() * 2);
+    for &b in jedec {
+        let _ = write!(jedec_id, "{b:02X}");
+    }
     Ok(serde_json::json!({
-        "jedecId": jedec.iter().map(|b| format!("{b:02X}")).collect::<String>(),
+        "jedecId": jedec_id,
         "family": family,
         "capacityBytes": capacity,
         "addressBytes": 3,

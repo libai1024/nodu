@@ -63,6 +63,7 @@ import { firmwareStatusText, fpsStatusText, serialPortStatusText } from '../comm
 import { BOARD_MENU, TOOLS_MENU_GROUPS } from '../common/nodu-tools-menu';
 import { ContextMenuRenderer } from '@theia/core/lib/browser/context-menu-renderer';
 import { isOSX, isWindows } from '@theia/core/lib/common/os';
+import type { NoduUpdateMain, NoduUpdateSnapshot } from '../common/nodu-update-protocol';
 import '@theia/core/lib/electron-common/electron-api';
 export { ScopeLayoutState } from './scope-layout-state';
 
@@ -123,6 +124,33 @@ export class ScopeToolbar extends ReactWidget {
     @inject(ApplicationShell) protected readonly shell!: ApplicationShell;
     @inject(NoduArduinoModel) protected readonly arduino!: NoduArduinoModel;
     private readonly selectedActions = new Map<string, MinimalAction>();
+    private updater?: NoduUpdateMain;
+    private updateSnapshot?: NoduUpdateSnapshot;
+
+    setUpdater(updater: NoduUpdateMain | undefined): void {
+        this.updater = updater;
+        if (updater) { void this.refreshUpdate(); }
+    }
+
+    async refreshUpdate(): Promise<void> {
+        if (!this.updater) { return; }
+        try {
+            this.updateSnapshot = await this.updater.getSnapshot();
+            this.update();
+        } catch { /* Update probe never blocks toolbar controls. */ }
+    }
+
+    private async checkUpdate(): Promise<void> {
+        if (!this.updater) { return; }
+        this.updateSnapshot = await this.updater.checkAndStage({ manual: true });
+        this.update();
+    }
+
+    private async applyUpdate(): Promise<void> {
+        if (!this.updater) { return; }
+        this.updateSnapshot = await this.updater.applyStaged();
+        this.update();
+    }
 
     @postConstruct()
     protected init(): void {
@@ -134,7 +162,12 @@ export class ScopeToolbar extends ReactWidget {
         this.toDispose.push(this.layoutState.onDidChange(() => this.update()));
         this.toDispose.push(this.themes.onDidColorThemeChange(() => this.update()));
         this.toDispose.push(this.preferences.onPreferenceChanged(() => this.update()));
-        this.toDispose.push(this.professionalSettings.onDidChange(() => this.update()));
+        this.toDispose.push(this.professionalSettings.onDidChange(() => {
+            if (this.professionalSettings.currentUpdateSnapshot) {
+                this.updateSnapshot = this.professionalSettings.currentUpdateSnapshot;
+            }
+            this.update();
+        }));
         // Hint and anchor changes fire often; the toolbar only shows whether a plan exists and the panel is open.
         this.toDispose.push(this.tutor.onDidChange(() => this.update()));
         const outside = (event: PointerEvent): void => {
@@ -234,9 +267,11 @@ export class ScopeToolbar extends ReactWidget {
 
     private renderPreferences(): React.ReactNode {
         if (this.layoutState.mode === 'pro') {
+            const updateReady = this.updateSnapshot?.phase === 'ready';
             return <button type="button" className="nodu-minimal-preferences-trigger" aria-label="设置" title="设置" aria-haspopup="dialog"
                 aria-expanded={this.professionalSettings.isOpen} onClick={event => this.professionalSettings.toggle('general', event.currentTarget)}>
                 <i className="codicon codicon-settings-gear" aria-hidden="true"/>
+                {updateReady && <span className="nodu-minimal-preferences-dot" aria-hidden="true"/>}
             </button>;
         }
         const scope = this.embedded.project?.path ?? this.layoutState.projectPath;
@@ -248,7 +283,14 @@ export class ScopeToolbar extends ReactWidget {
                     autoSave={this.preferences.get<string>('files.autoSave', 'afterDelay') !== 'off'} onAutoSave={value => preference('files.autoSave', value ? 'afterDelay' : 'off')}
                     wordWrap={this.preferences.get<string>('editor.wordWrap', 'off') !== 'off'} onWordWrap={value => preference('editor.wordWrap', value ? 'on' : 'off')}
                     tabSize={this.preferences.get<number>('editor.tabSize', 4)} onTabSize={value => preference('editor.tabSize', value)}
-                    onAllSettings={() => this.execute('preferences:open')} onOpen={() => this.layoutState.setDeviceOpen(false)} scopeKey={scope} />;
+                    onAllSettings={() => this.execute('preferences:open')}
+                    onOpen={() => { this.layoutState.setDeviceOpen(false); if (this.updater) { void this.refreshUpdate(); } }}
+                    {...(this.updater ? {
+                        updateSnapshot: this.updateSnapshot,
+                        onCheckUpdate: () => this.checkUpdate(),
+                        onApplyUpdate: () => this.applyUpdate(),
+                    } : {})}
+                    scopeKey={scope} />;
     }
 
     /** Use the same corner in both modes; native titlebars share the editor-area fallback. */

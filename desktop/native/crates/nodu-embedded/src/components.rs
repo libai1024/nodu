@@ -19,8 +19,8 @@ use crate::catalog::Catalog;
 use crate::project::Project;
 use crate::proto::{Failure, Outcome, arg_bool, arg_str};
 use crate::util::{
-    check_path_in_project, ensure_parent_in_project, read_json, sha256_hex,
-    write_in_project, write_json_in_project,
+    check_path_in_project, ensure_parent_in_project, read_json, sha256_hex, write_in_project,
+    write_json_in_project,
 };
 
 fn bad_manifest(message: impl Into<String>) -> Failure {
@@ -40,12 +40,22 @@ fn manifest(catalog: &Catalog) -> Outcome<Value> {
 }
 
 fn find<'a>(manifest: &'a Value, id: &str) -> Outcome<&'a Value> {
-    manifest["components"].as_array().into_iter().flatten().find(|c| c["id"] == id)
+    manifest["components"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|c| c["id"] == id)
         .ok_or_else(|| Failure::new("componentUnknown", format!("没有名为 {id} 的组件。")))
 }
 
 fn strings(value: &Value) -> Vec<String> {
-    value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
 }
 
 fn lock_path(project: &Project) -> PathBuf {
@@ -62,8 +72,18 @@ fn digest_of(path: &Path) -> Option<String> {
 
 /// Digests the lock file records for `target`: the template, then every component install.
 fn recorded(lock: &Value, target: &str) -> Vec<String> {
-    let mut out: Vec<String> = lock.pointer("/template/files").and_then(|f| f.get(target)).and_then(Value::as_str).map(str::to_string).into_iter().collect();
-    for component in lock["components"].as_object().into_iter().flat_map(Map::values) {
+    let mut out: Vec<String> = lock
+        .pointer("/template/files")
+        .and_then(|f| f.get(target))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .into_iter()
+        .collect();
+    for component in lock["components"]
+        .as_object()
+        .into_iter()
+        .flat_map(Map::values)
+    {
         if let Some(digest) = component["files"].get(target).and_then(Value::as_str) {
             out.push(digest.to_string());
         }
@@ -96,31 +116,65 @@ type Resolved = (Vec<(String, String)>, Map<String, Value>, BTreeSet<String>);
 
 fn resolve_options(component: &Value, given: &Map<String, Value>) -> Outcome<Resolved> {
     let options = component["options"].as_array().cloned().unwrap_or_default();
-    if let Some(unknown) = given.keys().find(|key| !options.iter().any(|o| o["id"] == key.as_str())) {
-        return Err(Failure::new("badRequest", format!("组件 {} 没有可选项 {unknown}。", component["id"].as_str().unwrap_or_default())));
+    if let Some(unknown) = given
+        .keys()
+        .find(|key| !options.iter().any(|o| o["id"] == key.as_str()))
+    {
+        return Err(Failure::new(
+            "badRequest",
+            format!(
+                "组件 {} 没有可选项 {unknown}。",
+                component["id"].as_str().unwrap_or_default()
+            ),
+        ));
     }
     let mut text = Vec::new();
     let mut values = Map::new();
     let mut requires: BTreeSet<String> = strings(&component["requires"]).into_iter().collect();
     for option in &options {
         let id = option["id"].as_str().unwrap_or_default();
-        let placeholder = option["placeholder"].as_str().ok_or_else(|| bad_manifest(format!("可选项 {id} 缺少 placeholder。")))?;
-        let value = given.get(id).cloned().unwrap_or_else(|| option["default"].clone());
+        let placeholder = option["placeholder"]
+            .as_str()
+            .ok_or_else(|| bad_manifest(format!("可选项 {id} 缺少 placeholder。")))?;
+        let value = given
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| option["default"].clone());
         let invalid = || Failure::new("badRequest", format!("可选项 {id} 的值 {value} 无效。"));
         let rendered = match option["type"].as_str() {
             Some("integer") => {
                 let n = value.as_i64().ok_or_else(invalid)?;
-                let (min, max) = (option["min"].as_i64().unwrap_or(i64::MIN), option["max"].as_i64().unwrap_or(i64::MAX));
+                let (min, max) = (
+                    option["min"].as_i64().unwrap_or(i64::MIN),
+                    option["max"].as_i64().unwrap_or(i64::MAX),
+                );
                 if !(min..=max).contains(&n) {
-                    return Err(Failure::new("badRequest", format!("可选项 {id} 应在 {min}–{max} 之间。")));
+                    return Err(Failure::new(
+                        "badRequest",
+                        format!("可选项 {id} 应在 {min}–{max} 之间。"),
+                    ));
                 }
                 n.to_string()
             }
-            Some("boolean") => if value.as_bool().ok_or_else(invalid)? { "1".into() } else { "0".into() },
+            Some("boolean") => {
+                if value.as_bool().ok_or_else(invalid)? {
+                    "1".into()
+                } else {
+                    "0".into()
+                }
+            }
             Some("enum") => {
-                let choice = option["values"].as_array().into_iter().flatten().find(|v| v["value"] == value).ok_or_else(invalid)?;
+                let choice = option["values"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|v| v["value"] == value)
+                    .ok_or_else(invalid)?;
                 requires.extend(strings(&choice["requires"]));
-                choice["text"].as_str().ok_or_else(|| bad_manifest(format!("可选项 {id} 的取值缺少 text。")))?.to_string()
+                choice["text"]
+                    .as_str()
+                    .ok_or_else(|| bad_manifest(format!("可选项 {id} 的取值缺少 text。")))?
+                    .to_string()
             }
             _ => return Err(bad_manifest(format!("可选项 {id} 的类型不受支持。"))),
         };
@@ -135,8 +189,14 @@ fn substitute(source: &str, text: &[(String, String)]) -> Outcome<String> {
     for (name, value) in text {
         out = out.replace(&format!("{{{{{name}}}}}"), value);
     }
-    if let Some(left) = Regex::new(r"\{\{[A-Z][A-Z0-9_]*\}\}").expect("regex").find(&out) {
-        return Err(bad_manifest(format!("组件文件替换后仍有占位符 {}。", left.as_str())));
+    if let Some(left) = Regex::new(r"\{\{[A-Z][A-Z0-9_]*\}\}")
+        .expect("regex")
+        .find(&out)
+    {
+        return Err(bad_manifest(format!(
+            "组件文件替换后仍有占位符 {}。",
+            left.as_str()
+        )));
     }
     Ok(out)
 }
@@ -148,9 +208,11 @@ fn merge_patch(target: &mut Value, patch: &Value) {
         return;
     };
     if !target.is_object() {
-        *target = json!({});
+        *target = Value::Object(Map::new());
     }
-    let map = target.as_object_mut().expect("object above");
+    let Value::Object(map) = target else {
+        return;
+    };
     for (key, value) in patch {
         if value.is_null() {
             map.remove(key);
@@ -160,6 +222,12 @@ fn merge_patch(target: &mut Value, patch: &Value) {
     }
 }
 
+/// Lists firmware components in `catalog` with installation and compatibility status for `project`.
+///
+/// # Errors
+///
+/// Returns an error if `components/manifest.json` cannot be read, is invalid JSON, or uses an
+/// unsupported schema version.
 pub fn list(catalog: &Catalog, project: &Project) -> Outcome<Value> {
     let manifest = manifest(catalog)?;
     let lock = read_lock(project);
@@ -212,14 +280,29 @@ struct Planned {
     content: String,
 }
 
+/// Previews (`apply: false`) or installs (`apply: true`) a firmware component into `project`.
+///
+/// # Errors
+///
+/// Returns an error if `args` or the component manifest is invalid, if the component is unknown
+/// or unsupported on `project.chip`, if required components are missing, if any target path or
+/// symlink escapes `project.root`, or if reading or writing project files fails.
 pub fn add(catalog: &Catalog, project: &Project, args: &Value) -> Outcome<Value> {
     let manifest = manifest(catalog)?;
     let id = arg_str(args, "id")?;
     let apply = arg_bool(args, "apply");
     let component = find(&manifest, id)?;
-    let version = component["version"].as_u64().ok_or_else(|| bad_manifest(format!("组件 {id} 缺少 version。")))?;
-    if !strings(&component["families"]).iter().any(|f| f == project.chip.family()) {
-        return Err(Failure::new("componentUnsupported", format!("组件 {id} 不支持 {}。", project.chip.name())));
+    let version = component["version"]
+        .as_u64()
+        .ok_or_else(|| bad_manifest(format!("组件 {id} 缺少 version。")))?;
+    if !strings(&component["families"])
+        .iter()
+        .any(|f| f == project.chip.family())
+    {
+        return Err(Failure::new(
+            "componentUnsupported",
+            format!("组件 {id} 不支持 {}。", project.chip.name()),
+        ));
     }
     let given = match args.get("options") {
         None | Some(Value::Null) => Map::new(),
@@ -231,21 +314,37 @@ pub fn add(catalog: &Catalog, project: &Project, args: &Value) -> Outcome<Value>
         .map_err(|e| Failure::io(&format!("检查工程路径 {}", project.root.display()), &e))?;
     let lock_file = real_root.join("nodu.lock.json");
     if fs::symlink_metadata(&lock_file).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(Failure::new("badPath", "nodu.lock.json 是符号链接，拒绝访问。"));
+        return Err(Failure::new(
+            "badPath",
+            "nodu.lock.json 是符号链接，拒绝访问。",
+        ));
     }
     let lock = read_json(&lock_file).unwrap_or_else(|_| json!({"schema": 1}));
-    let missing: Vec<String> = requires.iter().filter(|r| r.as_str() != id && lock.pointer(&format!("/components/{r}")).is_none()).cloned().collect();
+    let missing: Vec<String> = requires
+        .iter()
+        .filter(|r| r.as_str() != id && lock.pointer(&format!("/components/{r}")).is_none())
+        .cloned()
+        .collect();
     if !missing.is_empty() {
-        return Err(Failure::new("componentRequires", format!("组件 {id} 需要先加入：{}。", missing.join("、"))).with_detail(json!({"missing": missing})));
+        return Err(Failure::new(
+            "componentRequires",
+            format!("组件 {id} 需要先加入：{}。", missing.join("、")),
+        )
+        .with_detail(json!({"missing": missing})));
     }
 
     let mut planned = Vec::new();
     for file in component["files"].as_array().into_iter().flatten() {
-        let source = file["source"].as_str().filter(|s| s.starts_with(&format!("{id}/{version}/")) && !s.contains(".."))
+        let source = file["source"]
+            .as_str()
+            .filter(|s| s.starts_with(&format!("{id}/{version}/")) && !s.contains(".."))
             .ok_or_else(|| bad_manifest(format!("组件 {id} 的文件来源无效。")))?;
-        let target = file["target"].as_str().ok_or_else(|| bad_manifest(format!("组件 {id} 的文件缺少 target。")))?;
+        let target = file["target"]
+            .as_str()
+            .ok_or_else(|| bad_manifest(format!("组件 {id} 的文件缺少 target。")))?;
         safe_target(target)?;
-        let raw = fs::read_to_string(root(catalog).join(source)).map_err(|e| Failure::io(&format!("读取组件文件 {source}"), &e))?;
+        let raw = fs::read_to_string(root(catalog).join(source))
+            .map_err(|e| Failure::io(&format!("读取组件文件 {source}"), &e))?;
         let content = substitute(&raw, &text)?;
         let path = real_root.join(target);
         inside(&real_root, &path, target)?;
@@ -255,14 +354,23 @@ pub fn add(catalog: &Catalog, project: &Project, args: &Value) -> Outcome<Value>
             Ok(existing) if unmodified(&existing, &recorded(&lock, target)) => "replace",
             Ok(_) => "keepModified",
         };
-        planned.push(Planned { path: target.to_string(), action, content });
+        planned.push(Planned {
+            path: target.to_string(),
+            action,
+            content,
+        });
     }
 
     let mut edits = Vec::new();
     for edit in component["edits"].as_array().into_iter().flatten() {
-        let target = edit["target"].as_str().ok_or_else(|| bad_manifest(format!("组件 {id} 的修改缺少 target。")))?;
+        let target = edit["target"]
+            .as_str()
+            .ok_or_else(|| bad_manifest(format!("组件 {id} 的修改缺少 target。")))?;
         safe_target(target)?;
-        let (find, replace) = (edit["find"].as_str().unwrap_or_default(), edit["replace"].as_str().unwrap_or_default());
+        let (find, replace) = (
+            edit["find"].as_str().unwrap_or_default(),
+            edit["replace"].as_str().unwrap_or_default(),
+        );
         let present = edit["present"].as_str().unwrap_or(replace);
         let path = real_root.join(target);
         inside(&real_root, &path, target)?;
@@ -273,14 +381,24 @@ pub fn add(catalog: &Catalog, project: &Project, args: &Value) -> Outcome<Value>
             Some(text) if !find.is_empty() && text.matches(find).count() == 1 => {
                 let changed = text.replacen(find, replace, 1);
                 let crlf = raw.as_deref().is_some_and(|r| r.contains("\r\n"));
-                ("edit", Some(if crlf { changed.replace('\n', "\r\n") } else { changed }))
+                (
+                    "edit",
+                    Some(if crlf {
+                        changed.replace('\n', "\r\n")
+                    } else {
+                        changed
+                    }),
+                )
             }
             _ => ("manual", None),
         };
         edits.push((target.to_string(), action, after, edit["note"].clone()));
     }
 
-    let patch = component.get("manifest").filter(|m| m.as_object().is_some_and(|o| !o.is_empty())).cloned();
+    let patch = component
+        .get("manifest")
+        .filter(|m| m.as_object().is_some_and(|o| !o.is_empty()))
+        .cloned();
     let edited_manifest = patch.as_ref().map(|patch| {
         let mut manifest = project.manifest.clone();
         merge_patch(&mut manifest, patch);
@@ -290,13 +408,16 @@ pub fn add(catalog: &Catalog, project: &Project, args: &Value) -> Outcome<Value>
         crate::manifest::validate(manifest, &project.chip)?;
     }
 
-    let mut files: Vec<Value> = planned.iter().map(|p| {
-        let mut entry = json!({"path": p.path, "action": p.action});
-        if p.action == "keepModified" {
-            entry["proposal"] = json!(format!(".nodu/components/{id}/{}", p.path));
-        }
-        entry
-    }).collect();
+    let mut files: Vec<Value> = planned
+        .iter()
+        .map(|p| {
+            let mut entry = json!({"path": p.path, "action": p.action});
+            if p.action == "keepModified" {
+                entry["proposal"] = json!(format!(".nodu/components/{id}/{}", p.path));
+            }
+            entry
+        })
+        .collect();
     files.extend(edits.iter().map(|(path, action, _, note)| {
         let mut entry = json!({"path": path, "action": action});
         if *action == "manual" {
@@ -321,7 +442,11 @@ pub fn add(catalog: &Catalog, project: &Project, args: &Value) -> Outcome<Value>
     let mut digests = Map::new();
     for p in &planned {
         if p.action == "keepModified" {
-            let target = real_root.join(".nodu").join("components").join(id).join(&p.path);
+            let target = real_root
+                .join(".nodu")
+                .join("components")
+                .join(id)
+                .join(&p.path);
             let label = format!(".nodu/components/{id}/{}", p.path);
             write_in_project(&real_root, &target, &label, "badPath", p.content.as_bytes())?;
             if let Some(existing) = prev_files.get(&p.path) {
@@ -330,14 +455,26 @@ pub fn add(catalog: &Catalog, project: &Project, args: &Value) -> Outcome<Value>
         } else {
             if p.action != "current" {
                 let target = real_root.join(&p.path);
-                write_in_project(&real_root, &target, &p.path, "badPath", p.content.as_bytes())?;
+                write_in_project(
+                    &real_root,
+                    &target,
+                    &p.path,
+                    "badPath",
+                    p.content.as_bytes(),
+                )?;
             }
             digests.insert(p.path.clone(), json!(sha256_hex(p.content.as_bytes())));
         }
     }
     for (path, _, after, _) in &edits {
         if let Some(after) = after {
-            write_in_project(&real_root, &real_root.join(path), path, "badPath", after.as_bytes())?;
+            write_in_project(
+                &real_root,
+                &real_root.join(path),
+                path,
+                "badPath",
+                after.as_bytes(),
+            )?;
         }
     }
     if let Some(patch) = &patch {
@@ -346,7 +483,13 @@ pub fn add(catalog: &Catalog, project: &Project, args: &Value) -> Outcome<Value>
         let mut disk_manifest = read_json(&manifest_path)?;
         merge_patch(&mut disk_manifest, patch);
         crate::manifest::validate(&disk_manifest, &project.chip)?;
-        write_json_in_project(&real_root, &manifest_path, "nodu.json", "badPath", &disk_manifest)?;
+        write_json_in_project(
+            &real_root,
+            &manifest_path,
+            "nodu.json",
+            "badPath",
+            &disk_manifest,
+        )?;
     }
     let mut lock = lock;
     if !lock["components"].is_object() {
@@ -362,14 +505,21 @@ mod tests {
     use super::*;
 
     fn catalog() -> Catalog {
-        Catalog::new(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32"))
+        Catalog::new(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32"),
+        )
     }
 
     fn project(chip: &str, board: &str) -> (tempfile::TempDir, Project) {
         let temp = tempfile::tempdir().unwrap();
         let catalog = catalog();
         let root = temp.path().to_path_buf();
-        fs::write(root.join("nodu.json"), json!({"kind": "stm32-hal", "name": "t", "target": {"mcu": chip, "board": board}}).to_string()).unwrap();
+        fs::write(
+            root.join("nodu.json"),
+            json!({"kind": "stm32-hal", "name": "t", "target": {"mcu": chip, "board": board}})
+                .to_string(),
+        )
+        .unwrap();
         let project = Project::open(&root, &catalog).unwrap();
         (temp, project)
     }
@@ -377,44 +527,109 @@ mod tests {
     #[test]
     fn preview_writes_nothing_and_apply_records_the_lock() {
         let (_temp, p) = project("STM32F103C8Tx", "chip-f103c8@1");
-        let preview = add(&catalog(), &p, &json!({"id": "rtt", "options": {"upSize": 256}, "apply": false})).unwrap();
+        let preview = add(
+            &catalog(),
+            &p,
+            &json!({"id": "rtt", "options": {"upSize": 256}, "apply": false}),
+        )
+        .unwrap();
         assert_eq!(preview["applied"], false);
-        assert!(preview["files"].as_array().unwrap().iter().all(|f| f["action"] == "create"));
+        assert!(
+            preview["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|f| f["action"] == "create")
+        );
         assert!(!p.root.join("App/nodu_rtt.h").exists());
-        let applied = add(&catalog(), &p, &json!({"id": "rtt", "options": {"upSize": 256}, "apply": true})).unwrap();
+        let applied = add(
+            &catalog(),
+            &p,
+            &json!({"id": "rtt", "options": {"upSize": 256}, "apply": true}),
+        )
+        .unwrap();
         assert_eq!(applied["options"]["upSize"], 256);
         let header = fs::read_to_string(p.root.join("App/nodu_rtt.h")).unwrap();
         assert!(header.contains("256") && !header.contains("{{"));
         let lock = read_lock(&p);
         assert_eq!(lock["components"]["rtt"]["version"], 1);
-        assert_eq!(lock["components"]["rtt"]["files"]["App/nodu_rtt.h"], json!(sha256_hex(header.as_bytes())));
+        assert_eq!(
+            lock["components"]["rtt"]["files"]["App/nodu_rtt.h"],
+            json!(sha256_hex(header.as_bytes()))
+        );
         let listed = list(&catalog(), &p).unwrap();
-        let rtt = listed["components"].as_array().unwrap().iter().find(|c| c["id"] == "rtt").unwrap().clone();
-        assert_eq!((rtt["installed"].clone(), rtt["modified"].clone()), (json!(true), json!(false)));
+        let rtt = listed["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "rtt")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            (rtt["installed"].clone(), rtt["modified"].clone()),
+            (json!(true), json!(false))
+        );
         assert!(rtt["options"][0].get("placeholder").is_none());
         // Same options again: every file is current.
-        let again = add(&catalog(), &p, &json!({"id": "rtt", "options": {"upSize": 256}, "apply": true})).unwrap();
-        assert!(again["files"].as_array().unwrap().iter().all(|f| f["action"] == "current"));
+        let again = add(
+            &catalog(),
+            &p,
+            &json!({"id": "rtt", "options": {"upSize": 256}, "apply": true}),
+        )
+        .unwrap();
+        assert!(
+            again["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|f| f["action"] == "current")
+        );
         // Other options on unmodified files: replaced. A user edit on a file whose template
         // changes (`App/nodu_rtt.h` carries `NODU_RTT_UP_SIZE`) is kept with a proposal, and the
         // lock file keeps the previously installed digest instead of the unwritten proposal.
         let orig_h_digest = lock["components"]["rtt"]["files"]["App/nodu_rtt.h"].clone();
         fs::write(p.root.join("App/nodu_rtt.h"), "/* mine */\n").unwrap();
-        let changed = add(&catalog(), &p, &json!({"id": "rtt", "options": {"upSize": 512}, "apply": true})).unwrap();
-        let action = |path: &str| changed["files"].as_array().unwrap().iter().find(|f| f["path"] == path).unwrap()["action"].clone();
+        let changed = add(
+            &catalog(),
+            &p,
+            &json!({"id": "rtt", "options": {"upSize": 512}, "apply": true}),
+        )
+        .unwrap();
+        let action = |path: &str| {
+            changed["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["path"] == path)
+                .unwrap()["action"]
+                .clone()
+        };
         assert_eq!(action("App/nodu_rtt.h"), "keepModified");
         assert_eq!(action("App/nodu_rtt.c"), "current");
-        assert_eq!(fs::read_to_string(p.root.join("App/nodu_rtt.h")).unwrap(), "/* mine */\n");
+        assert_eq!(
+            fs::read_to_string(p.root.join("App/nodu_rtt.h")).unwrap(),
+            "/* mine */\n"
+        );
         let proposal_bytes = fs::read(p.root.join(".nodu/components/rtt/App/nodu_rtt.h")).unwrap();
         assert!(String::from_utf8_lossy(&proposal_bytes).contains("512"));
         let updated_lock = read_lock(&p);
         assert_eq!(
-            updated_lock["components"]["rtt"]["files"]["App/nodu_rtt.h"],
-            orig_h_digest,
+            updated_lock["components"]["rtt"]["files"]["App/nodu_rtt.h"], orig_h_digest,
             "keepModified must not overwrite nodu.lock.json with the unwritten template digest",
         );
-        assert_ne!(updated_lock["components"]["rtt"]["files"]["App/nodu_rtt.h"], json!(sha256_hex(&proposal_bytes)));
-        assert_eq!(list(&catalog(), &p).unwrap()["components"].as_array().unwrap().iter().find(|c| c["id"] == "rtt").unwrap()["modified"], true);
+        assert_ne!(
+            updated_lock["components"]["rtt"]["files"]["App/nodu_rtt.h"],
+            json!(sha256_hex(&proposal_bytes))
+        );
+        assert_eq!(
+            list(&catalog(), &p).unwrap()["components"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["id"] == "rtt")
+                .unwrap()["modified"],
+            true
+        );
     }
 
     #[cfg(unix)]
@@ -433,14 +648,32 @@ mod tests {
         fs::write(p1.root.join("App/nodu_rtt.c"), "// user edit\n").unwrap();
         symlink(&ext_nodu, p1.root.join(".nodu")).unwrap();
         assert_eq!(crate::build::lock_build(&p1).unwrap_err().code, "badPath");
-        assert_eq!(add(&catalog(), &p1, &json!({"id": "rtt", "apply": true})).unwrap_err().code, "badPath");
-        assert!(fs::read_dir(&ext_nodu).unwrap().next().is_none(), "nothing written outside the project");
+        assert_eq!(
+            add(&catalog(), &p1, &json!({"id": "rtt", "apply": true}))
+                .unwrap_err()
+                .code,
+            "badPath"
+        );
+        assert!(
+            fs::read_dir(&ext_nodu).unwrap().next().is_none(),
+            "nothing written outside the project"
+        );
 
         // Case 2: `App` directory symlink pointing outside the project is refused even in preview.
         let (_t2, p2) = project("STM32F103C8Tx", "chip-f103c8@1");
         symlink(&ext_app, p2.root.join("App")).unwrap();
-        assert_eq!(add(&catalog(), &p2, &json!({"id": "rtt", "apply": false})).unwrap_err().code, "badPath");
-        assert_eq!(add(&catalog(), &p2, &json!({"id": "rtt", "apply": true})).unwrap_err().code, "badPath");
+        assert_eq!(
+            add(&catalog(), &p2, &json!({"id": "rtt", "apply": false}))
+                .unwrap_err()
+                .code,
+            "badPath"
+        );
+        assert_eq!(
+            add(&catalog(), &p2, &json!({"id": "rtt", "apply": true}))
+                .unwrap_err()
+                .code,
+            "badPath"
+        );
         assert!(fs::read_dir(&ext_app).unwrap().next().is_none());
     }
 
@@ -450,17 +683,41 @@ mod tests {
         for (args, code) in [
             (json!({"id": "rtt", "options": {"upSize": 1}}), "badRequest"),
             (json!({"id": "rtt", "options": {"bogus": 1}}), "badRequest"),
-            (json!({"id": "rtt", "options": {"mode": "never"}}), "badRequest"),
-            (json!({"id": "rtt", "options": {"printf": "lite"}}), "componentRequires"),
+            (
+                json!({"id": "rtt", "options": {"mode": "never"}}),
+                "badRequest",
+            ),
+            (
+                json!({"id": "rtt", "options": {"printf": "lite"}}),
+                "componentRequires",
+            ),
             (json!({"id": "nope"}), "componentUnknown"),
         ] {
             assert_eq!(add(&catalog(), &p, &args).unwrap_err().code, code, "{args}");
         }
         add(&catalog(), &p, &json!({"id": "printf-lite", "apply": true})).unwrap();
-        add(&catalog(), &p, &json!({"id": "rtt", "options": {"printf": "lite"}, "apply": true})).unwrap();
+        add(
+            &catalog(),
+            &p,
+            &json!({"id": "rtt", "options": {"printf": "lite"}, "apply": true}),
+        )
+        .unwrap();
         let (_temp4, p4) = project("STM32F407ZGTx", "chip-f407zg@1");
-        assert_eq!(add(&catalog(), &p4, &json!({"id": "clock-hse72"})).unwrap_err().code, "componentUnsupported");
-        assert_eq!(list(&catalog(), &p4).unwrap()["components"].as_array().unwrap().iter().find(|c| c["id"] == "clock-hse72").unwrap()["available"], false);
+        assert_eq!(
+            add(&catalog(), &p4, &json!({"id": "clock-hse72"}))
+                .unwrap_err()
+                .code,
+            "componentUnsupported"
+        );
+        assert_eq!(
+            list(&catalog(), &p4).unwrap()["components"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["id"] == "clock-hse72")
+                .unwrap()["available"],
+            false
+        );
     }
 
     #[test]
@@ -470,17 +727,56 @@ mod tests {
         fs::create_dir_all(p.root.join("Core/Src")).unwrap();
         fs::write(p.root.join("Core/Src/stm32f1xx_it.c"), legacy).unwrap();
         let first = add(&catalog(), &p, &json!({"id": "clock-hse72", "apply": true})).unwrap();
-        let edit = first["files"].as_array().unwrap().iter().find(|f| f["path"] == "Core/Src/stm32f1xx_it.c").unwrap().clone();
+        let edit = first["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["path"] == "Core/Src/stm32f1xx_it.c")
+            .unwrap()
+            .clone();
         assert_eq!(edit["action"], "edit");
         let text = fs::read_to_string(p.root.join("Core/Src/stm32f1xx_it.c")).unwrap();
         assert!(text.contains("HAL_RCC_NMI_IRQHandler();\r\n") && !text.contains("while (1)"));
-        let second = add(&catalog(), &p, &json!({"id": "clock-hse72", "apply": false})).unwrap();
-        assert_eq!(second["files"].as_array().unwrap().iter().find(|f| f["path"] == "Core/Src/stm32f1xx_it.c").unwrap()["action"], "current");
-        fs::write(p.root.join("Core/Src/stm32f1xx_it.c"), "void NMI_Handler(void) { for (;;) {} }\n").unwrap();
-        let manual = add(&catalog(), &p, &json!({"id": "clock-hse72", "apply": false})).unwrap();
-        let entry = manual["files"].as_array().unwrap().iter().find(|f| f["path"] == "Core/Src/stm32f1xx_it.c").unwrap().clone();
+        let second = add(
+            &catalog(),
+            &p,
+            &json!({"id": "clock-hse72", "apply": false}),
+        )
+        .unwrap();
+        assert_eq!(
+            second["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["path"] == "Core/Src/stm32f1xx_it.c")
+                .unwrap()["action"],
+            "current"
+        );
+        fs::write(
+            p.root.join("Core/Src/stm32f1xx_it.c"),
+            "void NMI_Handler(void) { for (;;) {} }\n",
+        )
+        .unwrap();
+        let manual = add(
+            &catalog(),
+            &p,
+            &json!({"id": "clock-hse72", "apply": false}),
+        )
+        .unwrap();
+        let entry = manual["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["path"] == "Core/Src/stm32f1xx_it.c")
+            .unwrap()
+            .clone();
         assert_eq!(entry["action"], "manual");
-        assert!(entry["note"].as_str().unwrap().contains("HAL_RCC_NMI_IRQHandler"));
+        assert!(
+            entry["note"]
+                .as_str()
+                .unwrap()
+                .contains("HAL_RCC_NMI_IRQHandler")
+        );
     }
 
     #[test]

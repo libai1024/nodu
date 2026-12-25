@@ -360,6 +360,15 @@ fn framebuffer_symbol_from_real_image() {
             .code,
         code::BAD_FRAMEBUFFER
     );
+    let tiny_rgb = crate::FramebufferSpec::new(2, 2, crate::Format::Rgb565).unwrap();
+    assert_eq!(
+        session
+            .read_framebuffer(firmware.program(), "g_table", &tiny_rgb)
+            .unwrap_err()
+            .code,
+        code::NOT_IN_RAM,
+        "const Flash array g_table must be rejected as live framebuffer"
+    );
     assert!(matches!(
         firmware
             .types()

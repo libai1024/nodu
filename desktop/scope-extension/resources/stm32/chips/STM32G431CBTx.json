@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "id": "STM32G431CBTx",
+  "name": "STM32G431CBT6",
+  "vendor": "StMicroelectronics",
+  "family": "g4",
+  "series": "STM32G4xx",
+  "define": "STM32G431xx",
+  "core": "Cortex-M4F",
+  "cpuFlags": [
+    "-mcpu=cortex-m4",
+    "-mfpu=fpv4-sp-d16",
+    "-mfloat-abi=hard"
+  ],
+  "flash": {
+    "base": 134217728,
+    "size": 131072,
+    "eraseUnit": "2 KB 页",
+    "pageSize": 2048
+  },
+  "ram": {
+    "base": 536870912,
+    "size": 32768,
+    "ccm": {
+      "base": 268435456,
+      "size": 10240
+    }
+  },
+  "memoryRegions": [
+    {
+      "kind": "Flash",
+      "name": "FLASH",
+      "base": 134217728,
+      "size": 131072,
+      "capabilities": [
+        "read",
+        "execute"
+      ]
+    },
+    {
+      "kind": "MainRam",
+      "name": "SRAM",
+      "base": 536870912,
+      "size": 32768,
+      "capabilities": [
+        "read",
+        "write",
+        "execute",
+        "dma"
+      ]
+    },
+    {
+      "kind": "Ccm",
+      "name": "CCM",
+      "base": 268435456,
+      "size": 10240,
+      "capabilities": [
+        "read",
+        "write",
+        "execute"
+      ]
+    }
+  ],
+  "deviceId": 1128,
+  "registers": {
+    "idcode": 3758366720,
+    "flashSize": 536835552,
+    "uid": 536835472,
+    "rdp": {
+      "address": 1073881120,
+      "mask": 255,
+      "level0": 170
+    }
+  },
+  "openocdTarget": "target/stm32g4x.cfg",
+  "bootUart": {
+    "instance": "USART1",
+    "tx": "PA9",
+    "rx": "PA10"
+  },
+  "notes": "Category 2 单 Bank 128 KB Flash（64×2 KB 页）；32 KB 连续 SRAM 另在 0x10000000 暴露 10 KB CCM I-bus 映射。",
+  "gpioPorts": "ABCDF",
+  "elfCpu": "7E-M",
+  "ramKiB": 32
+}

@@ -103,8 +103,16 @@ fn missing_control_block_is_rtt_not_found() {
 /// A SEGGER-layout control block: `(buffer, size, write offset, read offset)` per channel.
 fn control_block(up: &[(u32, u32, u32, u32)], down: &[(u32, u32, u32, u32)]) -> Vec<u8> {
     let mut bytes = b"SEGGER RTT\0\0\0\0\0\0".to_vec();
-    bytes.extend((up.len() as u32).to_le_bytes());
-    bytes.extend((down.len() as u32).to_le_bytes());
+    bytes.extend(
+        u32::try_from(up.len())
+            .expect("up channel count fits in u32")
+            .to_le_bytes(),
+    );
+    bytes.extend(
+        u32::try_from(down.len())
+            .expect("down channel count fits in u32")
+            .to_le_bytes(),
+    );
     for (buffer, size, write, read) in up.iter().chain(down) {
         for word in [RAM + 0x7f0, *buffer, *size, *write, *read, 0] {
             bytes.extend(word.to_le_bytes());
@@ -258,4 +266,134 @@ fn bad_control_blocks_never_start_rtt() {
         code::RTT_NOT_FOUND
     );
     assert!(!mock.commands().iter().any(|c| c.starts_with("rtt")));
+}
+
+#[test]
+fn direction_checks_reject_down_only_and_forbid_writes_without_down_buffer() {
+    let opts = RttOptions::new(Region::new(RAM, 0x4000));
+    for (name, block) in [
+        (
+            "down only, no up",
+            control_block(&[], &[(RAM + 0xa00, 16, 0, 0)]),
+        ),
+        (
+            "up size zero, down active",
+            control_block(&[(RAM + 0x900, 0, 0, 0)], &[(RAM + 0xa00, 16, 0, 0)]),
+        ),
+    ] {
+        let mock = MockOpenOcd::start(regions_with(&block)).unwrap();
+        let mut session = attach(&mock);
+        let err_at = session.rtt_open_at(&opts, BLOCK).unwrap_err();
+        assert_eq!(err_at.code, code::RTT_NOT_FOUND, "{name}: {err_at}");
+        assert!(
+            !mock.commands().iter().any(|c| c.starts_with("rtt")),
+            "{name} rtt_open_at must stop before rtt setup: {:?}",
+            mock.commands()
+        );
+
+        let err_scan = session.rtt_open(&opts).unwrap_err();
+        assert_eq!(err_scan.code, code::RTT_NOT_FOUND, "{name}: {err_scan}");
+        assert!(
+            !mock
+                .commands()
+                .iter()
+                .any(|c| c.starts_with("rtt server start")),
+            "{name} rtt_open must not start rtt server: {:?}",
+            mock.commands()
+        );
+        assert!(
+            mock.commands().contains(&"rtt stop".to_string()),
+            "{name} rtt_open stops rtt polling after rejecting channel"
+        );
+        assert_whitelisted(&mock);
+    }
+
+    for (name, block) in [
+        (
+            "up only, no down",
+            control_block(&[(RAM + 0x900, 256, 0, 0)], &[]),
+        ),
+        (
+            "up active, down size zero",
+            control_block(&[(RAM + 0x900, 256, 0, 0)], &[(RAM + 0xa00, 0, 0, 0)]),
+        ),
+    ] {
+        let mock = MockOpenOcd::start(regions_with(&block)).unwrap();
+        let mut session = attach(&mock);
+        let mut ch = session.rtt_open_at(&opts, BLOCK).unwrap();
+        assert!(!ch.can_write(), "{name}");
+        mock.rtt_send(b"hello\n");
+        let mut buf = [0u8; 16];
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut got = Vec::new();
+        while got.len() < 6 && Instant::now() < deadline {
+            let n = ch.read(&mut buf, Duration::from_millis(50)).unwrap();
+            got.extend_from_slice(&buf[..n]);
+        }
+        assert_eq!(got, b"hello\n", "{name}");
+        let write_err = ch.write_all(b"cmd\n").unwrap_err();
+        assert_eq!(write_err.code, code::WRITE_FAILED, "{name}: {write_err}");
+        let mut cloned = ch.try_clone().unwrap();
+        assert!(!cloned.can_write(), "{name}");
+        assert_eq!(
+            cloned.write_all(b"cmd\n").unwrap_err().code,
+            code::WRITE_FAILED,
+            "{name}"
+        );
+        assert!(mock.rtt_received().is_empty(), "{name}");
+        session.rtt_close();
+        assert_whitelisted(&mock);
+    }
+}
+
+#[test]
+fn rtt_port_conflict_retries_boundedly_and_recovers() {
+    let held_a = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let held_b = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port_a = held_a.local_addr().unwrap().port();
+    let port_b = held_b.local_addr().unwrap().port();
+    let good_port = {
+        let tmp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        tmp.local_addr().unwrap().port()
+    };
+
+    let mock = MockOpenOcd::start(regions_with_control_block()).unwrap();
+    let mut session = attach(&mock);
+    let opts = RttOptions::new(Region::new(RAM, 0x1000));
+    let mut seq = [port_a, port_b, good_port].into_iter();
+    let mut channel = session
+        .rtt_open_with_ports(&opts, || Ok(seq.next().unwrap()))
+        .unwrap();
+    assert_eq!(channel.port(), good_port);
+    mock.rtt_send(b"ok");
+    let mut buf = [0u8; 8];
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut got = Vec::new();
+    while got.len() < 2 && Instant::now() < deadline {
+        let n = channel.read(&mut buf, Duration::from_millis(50)).unwrap();
+        got.extend_from_slice(&buf[..n]);
+    }
+    assert_eq!(got, b"ok");
+    let cmds = mock.commands();
+    assert!(cmds.contains(&format!("rtt server start {port_a} 0")));
+    assert!(cmds.contains(&format!("rtt server start {port_b} 0")));
+    assert!(cmds.contains(&format!("rtt server start {good_port} 0")));
+    session.rtt_close();
+
+    let mut attempts = 0usize;
+    let err = session
+        .rtt_open_with_ports(&opts, || {
+            attempts += 1;
+            Ok(port_a)
+        })
+        .unwrap_err();
+    assert_eq!(err.code, code::BAD_REPLY);
+    assert_eq!(attempts, 4, "bounded to 4 port bind attempts");
+    assert_eq!(
+        mock.commands().last().map(String::as_str),
+        Some("rtt stop"),
+        "stops RTT polling when port retries are exhausted"
+    );
+    drop((held_a, held_b));
+    assert_whitelisted(&mock);
 }
