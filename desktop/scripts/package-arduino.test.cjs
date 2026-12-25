@@ -75,8 +75,21 @@ test('complete bundle validates and copies only the immutable manifest payload w
     const resources = path.join(f.root, 'app-resources'); f.api.copyBundle(f.root, resources, 'darwin-arm64', ['darwin-x64', 'darwin-arm64']);
     const output = path.join(resources, 'arduino/offline/darwin-arm64');
     assert.equal(fs.existsSync(path.join(output, 'private-unlisted.txt')), false);
+    assert.equal(fs.existsSync(path.join(output, 'sources/source.tar.gz')), false);
+    assert.equal(fs.existsSync(path.join(output, 'sources/CORRESPONDING-SOURCES.json')), true);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(resources, 'arduino/offline/required.json'))).hosts, ['darwin-arm64', 'darwin-x64']);
-    assert.equal(f.api.validateBundle(output, 'darwin-arm64').files.length, f.manifest.files.length);
+    const copied = f.api.validateBundle(output, 'darwin-arm64');
+    assert.equal(copied.sourceDelivery, 'external-offer');
+    assert.equal(copied.externalSources.length, 1);
+});
+test('unopened ESP32 chip libraries and debuggers are excluded from package planning', t => {
+    const f = fixture(t);
+    f.indices.esp32.packages[0].platforms[0].toolsDependencies.push(
+        { packager: 'esp32', name: 'esp32p4-libs', version: '3.3.12' },
+        { packager: 'esp32', name: 'riscv32-esp-elf-gdb', version: '17.1' },
+    );
+    const planned = f.api.planPackages(f.indices, 'darwin-arm64');
+    assert.equal(planned.records.some(r => r.id.includes('esp32p4') || r.id.includes('gdb')), false);
 });
 test('source coverage reviewed for another host cannot authorize release', t => {
     const f = fixture(t);

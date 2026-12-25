@@ -143,6 +143,15 @@ dependency metadata and original license material. See its manifest and licenses
 directory; the original licenses remain in each ZIP. These licenses apply to the
 libraries independently of Nodu's MIT license.
 
+Bundled STM32 and ESP32/Arduino offline toolchains retain all upstream license
+and copyright notices in-package (`toolkits/stm32/<platform>/licenses/` and
+`arduino/offline/<host>/sources/`). To avoid multi-gigabyte installer downloads,
+end-user installers omit unmodified upstream compiler source tarballs and record
+their exact filenames, byte sizes, and SHA-256 digests in
+`CORRESPONDING-SOURCES.json`; the complete corresponding upstream source archives
+are available from the same distribution pages (`https://github.com/libai1024/nodu/releases`
+and `https://nodu.top`).
+
 Arduino Language Server 0.7.7-nodu.1 (AGPL-3.0) and LLVM clangd 21.1.8 (Apache-2.0 WITH
 LLVM-exception) run as separate processes. Their official versioned archive URLs
 and checksums are recorded in `resources/arduino/language/tools.json`; licenses

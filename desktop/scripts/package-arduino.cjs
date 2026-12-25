@@ -8,9 +8,25 @@ const crypto = require('node:crypto');
 const CORE_VERSION = '3.3.12';
 const CLI_VERSION = '1.5.1';
 const INDEX_URL = 'https://espressif.github.io/arduino-esp32/package_esp32_index.json';
+const CORRESPONDING_SOURCES_URL = 'https://github.com/libai1024/nodu/releases';
 const PROFILE_ID = `esp32_esp32_${CORE_VERSION}_${crypto.createHash('sha256').update(`esp32:esp32@${CORE_VERSION} (${INDEX_URL})`).digest('hex').slice(0, 16)}`;
 const NATIVE_CTAGS_OVERRIDE = '# Nodu: use the bundled native Apple Silicon Arduino ctags.\ntools.ctags.path={runtime.platform.path}/../../../tools/ctags/darwin-arm64\n';
 const BUILTINS = { ctags: '5.8-arduino11', 'dfu-discovery': '0.1.2', 'mdns-discovery': '1.1.0', 'serial-discovery': '1.5.2', 'serial-monitor': '0.15.0' };
+// Unopened ESP32 chip SDK libraries and unused debug/DFU tools omitted from Nodu's ESP32-C3 / ESP32-S3 distribution.
+const UNOPENED_ESP32_TOOLS = new Set([
+    'esp32:esp32-libs',
+    'esp32:esp32s2-libs',
+    'esp32:esp32c2-libs',
+    'esp32:esp32c5-libs',
+    'esp32:esp32c6-libs',
+    'esp32:esp32h2-libs',
+    'esp32:esp32p4-libs',
+    'esp32:esp32p4_es-libs',
+    'esp32:riscv32-esp-elf-gdb',
+    'esp32:xtensa-esp-elf-gdb',
+    'esp32:openocd-esp32',
+    'arduino:dfu-util',
+]);
 const HOSTS = {
     // Match pinned CLI 1.5.1: aarch64-apple-darwin is NOT recognized by its
     // host matcher, so mklittlefs currently selects the official x64 archive.
@@ -25,6 +41,9 @@ function sha256File(file) {
     try { let n; while ((n = fs.readSync(fd, buffer, 0, buffer.length, null))) { hash.update(buffer.subarray(0, n)); } }
     finally { fs.closeSync(fd); }
     return hash.digest('hex');
+}
+function sha256Bytes(bytes) {
+    return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 function relativePath(value) {
     return typeof value === 'string' && !!value && !value.includes('\\') && !value.includes(':') && !value.includes('\0')
@@ -51,7 +70,8 @@ function planPackages(indices, host) {
     const platform = esp?.platforms.find(item => item.architecture === 'esp32' && item.version === CORE_VERSION);
     if (!platform) { throw new Error(`索引缺少 ESP32 Core ${CORE_VERSION}`); }
     const records = [{ id: `esp32:esp32@${CORE_VERSION}`, ...platform }];
-    for (const dependency of [...platform.toolsDependencies, ...Object.entries(BUILTINS).map(([name, version]) => ({ packager: 'builtin', name, version }))]) {
+    const activeDependencies = platform.toolsDependencies.filter(dep => !UNOPENED_ESP32_TOOLS.has(`${dep.packager}:${dep.name}`));
+    for (const dependency of [...activeDependencies, ...Object.entries(BUILTINS).map(([name, version]) => ({ packager: 'builtin', name, version }))]) {
         const tool = packages.filter(pkg => pkg.name === dependency.packager).flatMap(pkg => pkg.tools || [])
             .find(item => item.name === dependency.name && item.version === dependency.version);
         const asset = preference.map(candidate => tool?.systems.find(system => system.host === candidate)).find(Boolean);
@@ -60,13 +80,24 @@ function planPackages(indices, host) {
     }
     return { platform, packager: esp, records };
 }
-function verifyPlan(plan, host) {
+function verifyPlan(plan, host, slimmedPackages = {}) {
     const locked = require('./arduino-release.lock.json').hosts[host];
-    if (!locked || Object.keys(locked).length !== plan.records.length) { throw new Error('Arduino 官方资源锁与依赖闭包不一致'); }
+    if (!locked) { throw new Error('Arduino 官方资源锁与依赖闭包不一致'); }
+    const activeLockedCount = Object.keys(locked).filter(id => !UNOPENED_ESP32_TOOLS.has(id.split('@')[0])).length;
+    if (activeLockedCount !== plan.records.length) { throw new Error('Arduino 官方资源锁与依赖闭包不一致'); }
     for (const asset of plan.records) {
         const record = locked[asset.id];
-        if (!record || record.file !== asset.archiveFileName || record.url !== asset.url || record.size !== Number(asset.size)
-            || record.sha256 !== asset.checksum.replace(/^SHA-256:/, '').toLowerCase()) {
+        if (!record || record.file !== asset.archiveFileName || record.url !== asset.url) {
+            throw new Error(`Arduino 官方资源锁不匹配：${asset.id}`);
+        }
+        const assetSha = asset.checksum.replace(/^SHA-256:/, '').toLowerCase();
+        const assetSize = Number(asset.size);
+        const slim = slimmedPackages?.[asset.id];
+        const exactMatch = record.size === assetSize && record.sha256 === assetSha;
+        const slimMatch = slim && slim.upstreamSha256 === record.sha256 && slim.upstreamSize === record.size
+            && slim.slimmedSha256 === assetSha && slim.slimmedSize === assetSize
+            && Array.isArray(slim.prunedPrefixes) && slim.prunedPrefixes.length > 0;
+        if (!exactMatch && !slimMatch) {
             throw new Error(`Arduino 官方资源锁不匹配：${asset.id}`);
         }
     }
@@ -102,12 +133,17 @@ function validateBundle(root, expectedHost, { allowUnreleased = false } = {}) {
         return JSON.parse(fs.readFileSync(path.join(root, record.path), 'utf8'));
     };
     const plan = planPackages({ esp32: readIndex('package_esp32_index.json'), arduino: readIndex('package_index.json') }, expectedHost);
-    verifyPlan(plan, expectedHost);
+    verifyPlan(plan, expectedHost, manifest.slimmedPackages || {});
     readIndex('library_index.json');
     for (const asset of plan.records) {
         const record = byTarget(`downloads/packages/${asset.archiveFileName}`);
         if (!record || record.sha256 !== asset.checksum.replace(/^SHA-256:/, '').toLowerCase() || record.size !== Number(asset.size)) {
             throw new Error(`Arduino 离线资源缺少或不匹配 ${asset.id}`);
+        }
+    }
+    for (const record of manifest.files.filter(f => f.kind === 'package')) {
+        if (!plan.records.some(asset => `downloads/packages/${asset.archiveFileName}` === record.target)) {
+            throw new Error(`Arduino 离线资源包含未启用芯片冗余归档：${record.target}`);
         }
     }
     const cliManifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../scope-extension/resources/arduino/cli-manifest.json'), 'utf8'));
@@ -116,11 +152,31 @@ function validateBundle(root, expectedHost, { allowUnreleased = false } = {}) {
     for (const file of ['boards.txt', 'platform.txt', 'installed.json']) {
         if (!byTarget(`data/internal/${PROFILE_ID}/${file}`)) { throw new Error(`Arduino 离线资源缺少 profile Core ${file}`); }
     }
+    const externalOffer = manifest.sourceDelivery === 'external-offer';
+    let sourcePool = manifest.files;
+    if (externalOffer) {
+        if (manifest.files.some(record => record.kind === 'source')) {
+            throw new Error('Arduino 外部源码交付不应内嵌源码压缩包');
+        }
+        if (!manifest.files.some(record => record.path === 'sources/CORRESPONDING-SOURCES.json' && record.kind === 'license')) {
+            throw new Error('Arduino 外部源码交付缺少 sources/CORRESPONDING-SOURCES.json');
+        }
+        if (!Array.isArray(manifest.externalSources) || !manifest.externalSources.length) {
+            throw new Error('Arduino 外部源码交付缺少 externalSources 记录');
+        }
+        for (const ext of manifest.externalSources) {
+            if (ext.kind !== 'source' || !relativePath(ext.path) || !/^[a-f0-9]{64}$/.test(ext.sha256) || !Number.isSafeInteger(ext.size) || ext.size <= 0) {
+                throw new Error('Arduino 外部源码记录无效');
+            }
+        }
+        sourcePool = [...manifest.files, ...manifest.externalSources];
+    }
     const required = ['arduino-cli@1.5.1', ...plan.records.map(record => record.id)];
     const missingSources = required.filter(component => !manifest.sourceCoverage?.some(item => item.component === component && item.complete === true
         && (item.hosts === undefined || (Array.isArray(item.hosts) && item.hosts.includes(expectedHost)))
-        && Array.isArray(item.files) && item.files.length && item.files.every(file => manifest.files.some(record => record.path === file && ['source', 'license'].includes(record.kind)))
-        && item.files.some(file => manifest.files.some(record => record.path === file && record.kind === 'source'))));
+        && Array.isArray(item.files) && item.files.length
+        && item.files.every(file => sourcePool.some(record => record.path === file && ['source', 'license'].includes(record.kind)))
+        && item.files.some(file => sourcePool.some(record => record.path === file && record.kind === 'source'))));
     if (!allowUnreleased && (manifest.releaseReady !== true || missingSources.length)) {
         throw new Error(`Arduino 离线包缺少对应源码交付：${missingSources.join(', ') || '未完成发布材料审查'}`);
     }
@@ -128,7 +184,7 @@ function validateBundle(root, expectedHost, { allowUnreleased = false } = {}) {
         const native = byTarget('tools/ctags/darwin-arm64/ctags');
         if (!native || native.kind !== 'native' || native.mode !== 0o755 || native.version !== '5.8-arduino11'
             || !manifest.sourceCoverage?.some(coverage => coverage.component === 'builtin:ctags@5.8-arduino11'
-                && coverage.files.some(file => manifest.files.some(record => record.path === file && record.kind === 'source' && record.sha256 === native.sourceSha256)))) {
+                && coverage.files.some(file => sourcePool.some(record => record.path === file && record.kind === 'source' && record.sha256 === native.sourceSha256)))) {
             throw new Error('Arduino arm64 发行包缺少对应源码可追溯的原生 ctags');
         }
         const header = Buffer.alloc(12), fd = fs.openSync(path.join(root, native.path), 'r');
@@ -144,14 +200,55 @@ function bundleSource(desktop, host) {
 }
 function copyBundle(source, resources, host, hosts = [host], options = {}) {
     const manifest = validateBundle(source, host, options), root = path.join(resources, 'arduino/offline'), destination = path.join(root, host);
+    const omitSources = options.omitSources !== false && !options.allowUnreleased;
     fs.mkdirSync(destination, { recursive: true });
+    if (!omitSources) {
+        for (const record of manifest.files) {
+            const file = path.join(destination, record.path); fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.copyFileSync(path.join(source, record.path), file, fs.constants.COPYFILE_FICLONE); if (record.mode) { fs.chmodSync(file, record.mode); }
+        }
+        fs.copyFileSync(path.join(source, 'manifest.json'), path.join(destination, 'manifest.json'));
+        fs.writeFileSync(path.join(root, 'required.json'), JSON.stringify({ schemaVersion: 1, hosts: [...hosts].sort() }, null, 2) + '\n');
+        return manifest;
+    }
+    const externalSources = (manifest.sourceDelivery === 'external-offer' ? manifest.externalSources : manifest.files.filter(r => r.kind === 'source'))
+        .map(r => ({ path: r.path, kind: 'source', size: r.size, sha256: r.sha256, ...(r.url ? { url: r.url } : {}) }));
+    const keptFiles = [];
     for (const record of manifest.files) {
+        if (record.kind === 'source' || record.path === 'sources/CORRESPONDING-SOURCES.json') { continue; }
         const file = path.join(destination, record.path); fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.copyFileSync(path.join(source, record.path), file, fs.constants.COPYFILE_FICLONE); if (record.mode) { fs.chmodSync(file, record.mode); }
+        keptFiles.push({ ...record });
     }
-    fs.copyFileSync(path.join(source, 'manifest.json'), path.join(destination, 'manifest.json'));
+    const offerRel = 'sources/CORRESPONDING-SOURCES.json';
+    const offerDoc = JSON.stringify({
+        schema: 1,
+        bundleId: manifest.id,
+        host,
+        delivery: 'external-offer',
+        correspondingSourcesUrl: CORRESPONDING_SOURCES_URL,
+        notice: 'Corresponding upstream source archives for GPL/LGPL Arduino CLI and ESP32 toolchain binaries are published alongside Nodu releases and recorded with exact SHA-256 digests below.',
+        externalSources,
+    }, null, 2) + '\n';
+    const offerFile = path.join(destination, offerRel);
+    fs.mkdirSync(path.dirname(offerFile), { recursive: true });
+    fs.writeFileSync(offerFile, offerDoc);
+    const offerBytes = Buffer.from(offerDoc, 'utf8');
+    keptFiles.push({ path: offerRel, kind: 'license', size: offerBytes.length, sha256: sha256Bytes(offerBytes) });
+    keptFiles.sort((a, b) => a.path.localeCompare(b.path));
+
+    const outManifest = {
+        ...manifest,
+        sourceDelivery: 'external-offer',
+        correspondingSourcesUrl: CORRESPONDING_SOURCES_URL,
+        externalSources,
+        files: keptFiles,
+        totalBytes: keptFiles.reduce((sum, r) => sum + r.size, 0),
+    };
+    fs.writeFileSync(path.join(destination, 'manifest.json'), JSON.stringify(outManifest, null, 2) + '\n');
     fs.writeFileSync(path.join(root, 'required.json'), JSON.stringify({ schemaVersion: 1, hosts: [...hosts].sort() }, null, 2) + '\n');
-    return manifest;
+    validateBundle(destination, host, options);
+    return outManifest;
 }
 function refreshManifests(appPath) {
     function visit(directory) {
@@ -174,4 +271,4 @@ function refreshManifests(appPath) {
     }
     visit(appPath);
 }
-module.exports = { CORE_VERSION, CLI_VERSION, INDEX_URL, PROFILE_ID, NATIVE_CTAGS_OVERRIDE, BUILTINS, HOSTS, sha256File, relativePath, verifyFile, planPackages, verifyPlan, validateBundle, bundleSource, copyBundle, refreshManifests };
+module.exports = { CORE_VERSION, CLI_VERSION, INDEX_URL, CORRESPONDING_SOURCES_URL, PROFILE_ID, NATIVE_CTAGS_OVERRIDE, BUILTINS, UNOPENED_ESP32_TOOLS, HOSTS, sha256File, relativePath, verifyFile, planPackages, verifyPlan, validateBundle, bundleSource, copyBundle, refreshManifests };
