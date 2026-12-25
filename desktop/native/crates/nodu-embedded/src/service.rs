@@ -591,7 +591,7 @@ impl Inner {
         summary["inputDigest"] = json!(input_digest);
         summary["toolkit"] = match toolkit {
             Ok(t) => {
-                json!({"ok": true, "version": t.version(), "root": t.root.display().to_string()})
+                json!({"ok": true, "version": t.version(), "root": crate::util::external_tool_path(&t.root)})
             }
             Err(f) => {
                 json!({"ok": false, "code": f.code, "message": f.message, "detail": f.detail})
@@ -1119,16 +1119,16 @@ impl Inner {
                 let toolkit = self.toolkit()?;
                 let project = self.project(args)?;
                 Ok(json!({
-                    "command": toolkit.clangd().display().to_string(),
+                    "command": crate::util::external_tool_path(&toolkit.clangd()),
                     "args": [
-                        format!("--compile-commands-dir={}", project.build_dir().display()),
-                        format!("--query-driver={}", toolkit.gcc_tool("gcc").display()),
+                        format!("--compile-commands-dir={}", crate::util::external_tool_path(&project.build_dir())),
+                        format!("--query-driver={}", crate::util::external_tool_path(&toolkit.gcc_tool("gcc"))),
                         "--header-insertion=never", "--background-index", "--clang-tidy=false",
                         "--log=error", "-j=2", "--pch-storage=memory",
                     ],
-                    "cwd": project.root.display().to_string(),
+                    "cwd": crate::util::external_tool_path(&project.root),
                     "env": toolkit.child_env(),
-                    "sdk": toolkit.sdk(project.chip.sdk_dir()).display().to_string(),
+                    "sdk": crate::util::external_tool_path(&toolkit.sdk(project.chip.sdk_dir())),
                 }))
             }
             "aiListTools" => crate::ai::list_tools(&self.ai_bus, args),
@@ -1207,7 +1207,7 @@ impl Inner {
                 let build_id = new_id("b");
                 self.out.event(
                     "build.started",
-                    json!({"buildId": build_id, "path": project.root.display().to_string()}),
+                    json!({"buildId": build_id, "path": crate::util::external_tool_path(&project.root)}),
                 );
                 let request = build::BuildRequest {
                     clean: arg_bool(args, "clean"),
@@ -1826,7 +1826,7 @@ impl Inner {
         } else {
             reserve::erase_plan(project, image.bytes)
         };
-        self.out.event("flash.started", json!({"runId": run_id, "path": project.root.display().to_string(), "method": method_name, "restore": method == "restore",
+        self.out.event("flash.started", json!({"runId": run_id, "path": crate::util::external_tool_path(&project.root), "method": method_name, "restore": method == "restore",
             "bytes": image.bytes, "erase": erase}));
         let restores_reserve = method == "restore" && reserve::bytes(project) > 0;
         if restores_reserve {

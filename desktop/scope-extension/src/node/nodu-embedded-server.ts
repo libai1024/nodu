@@ -34,15 +34,16 @@ function resolveHostPath(): string | undefined {
         cachedLoginShellPath = loginShellPath() ?? null;
     }
     if (!cachedLoginShellPath) return raw;
-    const envParts = (raw ?? '').split(delimiter).filter(Boolean);
-    const shellParts = cachedLoginShellPath.split(delimiter).filter(Boolean);
+    const darwinDelimiter = ':';
+    const envParts = (raw ?? '').split(darwinDelimiter).filter(Boolean);
+    const shellParts = cachedLoginShellPath.split(darwinDelimiter).filter(Boolean);
     const seen = new Set<string>();
     const merged: string[] = [];
     const push = (item: string): void => { if (item && !seen.has(item)) { seen.add(item); merged.push(item); } };
     for (const item of envParts) if (!DEFAULT_DARWIN_DIRS.has(item)) push(item);
     for (const item of shellParts) push(item);
     for (const item of envParts) push(item);
-    return merged.join(delimiter) || undefined;
+    return merged.join(darwinDelimiter) || undefined;
 }
 
 const MAX_REQUEST = 1024 * 1024;

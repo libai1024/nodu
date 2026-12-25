@@ -18,8 +18,8 @@ use crate::delta::{
 use crate::error::UpdateError;
 use crate::manifest::{
     LatestIndex, MANIFEST_SCHEMA_VERSION, ManifestEntry, ReleaseManifest, RemovedEntry,
-    ScannedFile, SemVer, TreeDiff, classify_apply_strategy, detect_executable_mode,
-    diff_tree_against_manifest, scan_app_tree, sha256_file, sha256_hex,
+    ScannedFile, SemVer, TreeDiff, classify_apply_strategy, diff_tree_against_manifest,
+    scan_app_tree, sha256_file, sha256_hex,
 };
 use crate::paths::{
     ApplyStrategy, ExecutableMode, PayloadLayer, UPDATE_STATE_DIR_NAME, VersionPolicy,
@@ -624,6 +624,7 @@ fn write_and_verify_staged_file(
     }
     #[cfg(unix)]
     {
+        use crate::manifest::detect_executable_mode;
         let meta = fs::metadata(&staged_file_path).map_err(|err| {
             UpdateError::from_io("verifying staged file permissions", &staged_file_path, err)
         })?;

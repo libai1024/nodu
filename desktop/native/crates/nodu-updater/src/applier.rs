@@ -1343,9 +1343,12 @@ fn is_process_alive(pid: u32) -> bool {
     }
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let filter = format!("PID eq {pid}");
         let Ok(output) = Command::new("tasklist")
             .args(["/FI", &filter, "/NH", "/FO", "CSV"])
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
         else {
             return false;

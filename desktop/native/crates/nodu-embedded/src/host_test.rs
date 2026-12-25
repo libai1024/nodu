@@ -17,7 +17,7 @@ use crate::build::Env;
 use crate::process::{self, Control};
 use crate::project::Project;
 use crate::proto::{Failure, Outcome, arg_opt_str};
-use crate::util::new_id;
+use crate::util::{external_tool_path, new_id};
 
 const CONFIGURE_TIMEOUT: Duration = Duration::from_secs(180);
 const BUILD_TIMEOUT: Duration = Duration::from_secs(300);
@@ -168,7 +168,7 @@ pub fn run(env: &Env<'_>, project: &Project, args: &Value) -> Outcome<Value> {
         ));
     }
     let test_id = new_id("t");
-    let path = project.root.display().to_string();
+    let path = external_tool_path(&project.root);
     let build = project.root.join("build").join("host-test");
     let mut child_env: BTreeMap<String, String> = env.toolkit.child_env();
     child_env.remove("NODU_STM32_TOOLKIT");

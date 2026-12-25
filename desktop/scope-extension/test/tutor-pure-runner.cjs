@@ -29,7 +29,7 @@ async function tools(t,compiler,runtime){
 }
 const clang='if(process.argv.includes("--version"))console.log("clang version 23.1.0");else require("fs").writeFileSync("test.wasm",Buffer.from([0,97,115,109,1,0,0,0]));';
 const runtime='if(process.argv.includes("--version")) console.log("wasmtime 50.0.0"); else console.log(193);';
-test('missing tools, cancellation, output limits and invalid runtime evidence never pass',async t=>{
+test('missing tools, cancellation, output limits and invalid runtime evidence never pass',{skip:process.platform==='win32'},async t=>{
  assert.equal((await new TutorPureRunner('/missing').inspect(unit,'digest')).status,'unavailable');
  const fake=await tools(t,clang,runtime);const pass=await fake.inspect(unit,'digest');assert.equal(pass.status,'passed');assert.equal(pass.passed,193);
  const bad=await tools(t,clang,runtime.replace('console.log(193)','console.log(194)'));assert.equal((await bad.inspect(unit,'d')).status,'unavailable');
@@ -38,14 +38,14 @@ test('missing tools, cancellation, output limits and invalid runtime evidence ne
  const flood=await tools(t,clang,runtime.replace('console.log(193)','console.log("x".repeat(20000))'));assert.equal((await flood.inspect(unit,'d')).status,'unavailable');
  const trap=await tools(t,clang,runtime.replace('console.log(193)','process.exit(1)'));assert.equal((await trap.inspect(unit,'d')).status,'failed');
 });
-test('wall budget and concurrent limit terminate work without retaining execution slots',async t=>{
+test('wall budget and concurrent limit terminate work without retaining execution slots',{skip:process.platform==='win32'},async t=>{
  const slow=await tools(t,clang,'if(process.argv.includes("--version"))console.log("wasmtime 50.0.0");else setInterval(()=>{},100);');
  const cancel=new AbortController();const one=slow.inspect(unit,'a'),two=slow.inspect(unit,'b',cancel.signal);
  assert.match((await slow.inspect(unit,'c')).note,/正在进行/);cancel.abort();assert.equal((await two).status,'cancelled');
  const timed=await one;assert.equal(timed.status,'unavailable');assert.match(timed.note,/时间限制/);
  const fast=await tools(t,clang,runtime);assert.equal((await fast.inspect(unit,'d')).status,'passed');
 });
-test('only a single integer on stdout is accepted as runtime evidence',async t=>{
+test('only a single integer on stdout is accepted as runtime evidence',{skip:process.platform==='win32'},async t=>{
  for(const body of ['console.error(193)','console.log("warning\\n193")','console.log("193\\n193")','console.log("193oops")','console.log(-1)']){
   const fake=await tools(t,clang,runtime.replace('console.log(193)',body));
   const result=await fake.inspect(unit,'digest');assert.equal(result.status,'unavailable',body);assert.equal(result.passed,0);

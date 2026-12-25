@@ -383,7 +383,7 @@ pub(crate) struct ListenerWaker {
     #[cfg(unix)]
     address: PathBuf,
     #[cfg(windows)]
-    mio_waker: Arc<mio::Waker>,
+    shutdown_notify: Arc<tokio::sync::Notify>,
 }
 
 impl ListenerWaker {
@@ -396,7 +396,7 @@ impl ListenerWaker {
         }
         #[cfg(windows)]
         {
-            let _ = self.mio_waker.wake();
+            self.shutdown_notify.notify_waiters();
         }
     }
 
@@ -406,7 +406,7 @@ impl ListenerWaker {
     }
 }
 
-/// Bound local IPC listener (`UnixListener` with `0600` mode on Unix; `mio` named pipe on Windows).
+/// Bound local IPC listener (`UnixListener` with `0600` mode on Unix; multi-instance `tokio` named pipe on Windows).
 #[derive(Debug)]
 pub(crate) struct EndpointListener {
     address: String,
@@ -414,11 +414,11 @@ pub(crate) struct EndpointListener {
     #[cfg(unix)]
     inner: std::os::unix::net::UnixListener,
     #[cfg(windows)]
-    poll: mio::Poll,
+    rt: Arc<tokio::runtime::Runtime>,
     #[cfg(windows)]
-    pipe: Option<mio::windows::NamedPipe>,
+    pipe: Option<tokio::net::windows::named_pipe::NamedPipeServer>,
     #[cfg(windows)]
-    mio_waker: Arc<mio::Waker>,
+    shutdown_notify: Arc<tokio::sync::Notify>,
 }
 
 impl EndpointListener {
@@ -491,10 +491,24 @@ impl EndpointListener {
         address: &str,
         startup_lock: &mut StartupLock,
     ) -> Result<BindOutcome, CoordinatorError> {
-        let poll = mio::Poll::new().map_err(|e| CoordinatorError::io("create mio poll", e))?;
-        let waker = mio::Waker::new(poll.registry(), mio::Token(0))
-            .map_err(|e| CoordinatorError::io("create mio waker", e))?;
-        let mut pipe = match mio::windows::NamedPipe::new(address) {
+        use tokio::net::windows::named_pipe::ServerOptions;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_io()
+            .enable_time()
+            .thread_name("nodu-coord-ipc")
+            .build()
+            .map_err(|e| CoordinatorError::io("create windows pipe runtime", e))?;
+        let first_pipe = {
+            let _enter = rt.enter();
+            ServerOptions::new()
+                .first_pipe_instance(true)
+                .in_buffer_size(65_536)
+                .out_buffer_size(65_536)
+                .create(address)
+        };
+        let pipe = match first_pipe {
             Ok(p) => p,
             Err(err)
                 if matches!(
@@ -510,20 +524,13 @@ impl EndpointListener {
                 return Err(CoordinatorError::io("create windows named pipe", err));
             }
         };
-        poll.registry()
-            .register(
-                &mut pipe,
-                mio::Token(1),
-                mio::Interest::READABLE | mio::Interest::WRITABLE,
-            )
-            .map_err(|e| CoordinatorError::io("register windows named pipe", e))?;
         startup_lock.release();
         Ok(BindOutcome::Bound(Self {
             address: address.to_owned(),
             shutting_down: Arc::new(AtomicBool::new(false)),
-            poll,
+            rt: Arc::new(rt),
             pipe: Some(pipe),
-            mio_waker: Arc::new(waker),
+            shutdown_notify: Arc::new(tokio::sync::Notify::new()),
         }))
     }
 
@@ -541,7 +548,7 @@ impl EndpointListener {
             #[cfg(unix)]
             address: PathBuf::from(&self.address),
             #[cfg(windows)]
-            mio_waker: Arc::clone(&self.mio_waker),
+            shutdown_notify: Arc::clone(&self.shutdown_notify),
         }
     }
 
@@ -574,29 +581,63 @@ impl EndpointListener {
         }
         #[cfg(windows)]
         {
+            use tokio::net::windows::named_pipe::ServerOptions;
+
             let Some(pipe) = self.pipe.take() else {
                 return Ok(None);
             };
-            let mut events = mio::Events::with_capacity(8);
-            loop {
-                if self.shutting_down.load(Ordering::Acquire) {
+            let shutting_down = Arc::clone(&self.shutting_down);
+            let notify = Arc::clone(&self.shutdown_notify);
+            let connected = self.rt.block_on(async move {
+                let notified = notify.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                if shutting_down.load(Ordering::Acquire) {
                     return Ok(None);
                 }
-                match pipe.connect() {
-                    Ok(()) => break,
-                    Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                        self.poll
-                            .poll(&mut events, Some(std::time::Duration::from_millis(100)))
-                            .map_err(|e| CoordinatorError::io("poll windows pipe", e))?;
-                    }
-                    Err(err) => return Err(CoordinatorError::io("connect windows pipe", err)),
+                tokio::select! {
+                    biased;
+                    () = &mut notified => Ok(None),
+                    res = pipe.connect() => match res {
+                        Ok(()) => Ok(Some(pipe)),
+                        Err(e) => Err(e),
+                    },
                 }
+            });
+            let connected_pipe = match connected {
+                Ok(Some(p)) => p,
+                Ok(None) => return Ok(None),
+                Err(err) => {
+                    if !self.shutting_down.load(Ordering::Acquire) {
+                        let _enter = self.rt.enter();
+                        if let Ok(replacement) = ServerOptions::new()
+                            .first_pipe_instance(false)
+                            .in_buffer_size(65_536)
+                            .out_buffer_size(65_536)
+                            .create(&self.address)
+                        {
+                            self.pipe = Some(replacement);
+                        }
+                    }
+                    return Err(CoordinatorError::io("connect windows pipe", err));
+                }
+            };
+            if self.shutting_down.load(Ordering::Acquire) {
+                return Ok(None);
             }
-            let shared = Arc::new(pipe);
-            Ok(Some(AcceptedClient {
-                reader: BufReader::new(Box::new(SharedPipe(Arc::clone(&shared)))),
-                writer: Arc::new(Mutex::new(Box::new(SharedPipe(shared)))),
-            }))
+            let next_pipe = {
+                let _enter = self.rt.enter();
+                ServerOptions::new()
+                    .first_pipe_instance(false)
+                    .in_buffer_size(65_536)
+                    .out_buffer_size(65_536)
+                    .create(&self.address)
+                    .map_err(|e| {
+                        CoordinatorError::io("create next windows named pipe instance", e)
+                    })?
+            };
+            self.pipe = Some(next_pipe);
+            Ok(Some(spawn_windows_pipe_bridge(&self.rt, connected_pipe)))
         }
     }
 }
@@ -610,22 +651,160 @@ impl Drop for EndpointListener {
 }
 
 #[cfg(windows)]
-struct SharedPipe(Arc<mio::windows::NamedPipe>);
+enum PipeWriteCmd {
+    Write(Vec<u8>, std::sync::mpsc::SyncSender<io::Result<()>>),
+    Flush(std::sync::mpsc::SyncSender<io::Result<()>>),
+}
 
 #[cfg(windows)]
-impl Read for SharedPipe {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        (&*self.0).read(buf)
+struct WindowsPipeReader {
+    _rt: Arc<tokio::runtime::Runtime>,
+    rx: std::sync::mpsc::Receiver<io::Result<Vec<u8>>>,
+    _stop_tx: tokio::sync::oneshot::Sender<()>,
+    buf: Vec<u8>,
+    pos: usize,
+    eof: bool,
+}
+
+#[cfg(windows)]
+impl Read for WindowsPipeReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.eof || out.is_empty() {
+            return Ok(0);
+        }
+        while self.pos >= self.buf.len() {
+            match self.rx.recv() {
+                Ok(Ok(chunk)) => {
+                    if chunk.is_empty() {
+                        self.eof = true;
+                        return Ok(0);
+                    }
+                    self.buf = chunk;
+                    self.pos = 0;
+                }
+                Ok(Err(err)) => return Err(err),
+                Err(_) => {
+                    self.eof = true;
+                    return Ok(0);
+                }
+            }
+        }
+        let available = self.buf.len() - self.pos;
+        let to_copy = available.min(out.len());
+        out[..to_copy].copy_from_slice(&self.buf[self.pos..self.pos + to_copy]);
+        self.pos += to_copy;
+        Ok(to_copy)
     }
 }
 
 #[cfg(windows)]
-impl Write for SharedPipe {
+struct WindowsPipeWriter {
+    _rt: Arc<tokio::runtime::Runtime>,
+    tx: tokio::sync::mpsc::Sender<PipeWriteCmd>,
+}
+
+#[cfg(windows)]
+impl Write for WindowsPipeWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        (&*self.0).write(buf)
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let (ack_tx, ack_rx) = std::sync::mpsc::sync_channel(1);
+        self.tx
+            .blocking_send(PipeWriteCmd::Write(buf.to_vec(), ack_tx))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "windows pipe writer closed"))?;
+        ack_rx.recv().map_err(|_| {
+            io::Error::new(io::ErrorKind::BrokenPipe, "windows pipe writer dropped")
+        })??;
+        Ok(buf.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        (&*self.0).flush()
+        let (ack_tx, ack_rx) = std::sync::mpsc::sync_channel(1);
+        self.tx
+            .blocking_send(PipeWriteCmd::Flush(ack_tx))
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "windows pipe writer closed"))?;
+        ack_rx
+            .recv()
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "windows pipe writer dropped"))?
+    }
+}
+
+#[cfg(windows)]
+fn spawn_windows_pipe_bridge(
+    rt: &Arc<tokio::runtime::Runtime>,
+    pipe: tokio::net::windows::named_pipe::NamedPipeServer,
+) -> AcceptedClient {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let (mut read_half, mut write_half) = tokio::io::split(pipe);
+    let (read_tx, read_rx) = std::sync::mpsc::sync_channel::<io::Result<Vec<u8>>>(64);
+    let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
+    rt.spawn(async move {
+        let mut chunk = [0u8; 8192];
+        loop {
+            let read_res = tokio::select! {
+                biased;
+                _ = &mut stop_rx => break,
+                r = read_half.read(&mut chunk) => r,
+            };
+            match read_res {
+                Ok(0) => {
+                    let _ = read_tx.send(Ok(Vec::new()));
+                    break;
+                }
+                Ok(n) => {
+                    if read_tx.send(Ok(chunk[..n].to_vec())).is_err() {
+                        break;
+                    }
+                }
+                Err(err) => {
+                    let _ = read_tx.send(Err(err));
+                    break;
+                }
+            }
+        }
+    });
+
+    let (write_tx, mut write_rx) = tokio::sync::mpsc::channel::<PipeWriteCmd>(64);
+    rt.spawn(async move {
+        while let Some(cmd) = write_rx.recv().await {
+            match cmd {
+                PipeWriteCmd::Write(bytes, ack) => {
+                    let res = write_half.write_all(&bytes).await;
+                    let failed = res.is_err();
+                    let _ = ack.send(res);
+                    if failed {
+                        break;
+                    }
+                }
+                PipeWriteCmd::Flush(ack) => {
+                    let res = write_half.flush().await;
+                    let failed = res.is_err();
+                    let _ = ack.send(res);
+                    if failed {
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = write_half.shutdown().await;
+    });
+
+    let reader = WindowsPipeReader {
+        _rt: Arc::clone(rt),
+        rx: read_rx,
+        _stop_tx: stop_tx,
+        buf: Vec::new(),
+        pos: 0,
+        eof: false,
+    };
+    let writer = WindowsPipeWriter {
+        _rt: Arc::clone(rt),
+        tx: write_tx,
+    };
+    AcceptedClient {
+        reader: BufReader::new(Box::new(reader)),
+        writer: Arc::new(Mutex::new(Box::new(writer))),
     }
 }

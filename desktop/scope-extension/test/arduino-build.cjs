@@ -52,7 +52,8 @@ test('generated Arduino projects resolve the pinned profile; IDF and ambiguous p
     await fs.appendFile(path.join(f.root, 'sketch.yaml'), '\ndefault_profile: another\n');
     await assert.rejects(readArduinoProject(f.root), /格式错误/);
 });
-test('compile uses profile and isolated config, never a shell or the user Arduino environment', async t => {
+const shebangSkip = { skip: process.platform === 'win32' ? 'scripted fake CLI uses a shebang' : false };
+test('compile uses profile and isolated config, never a shell or the user Arduino environment', shebangSkip, async t => {
     const f = await fixture(t), events = []; f.server.addClient({ onArduinoOutput: e => events.push(e) });
     const result = await f.server.compile(f.request);
     assert.equal(result.ok, true); assert.equal(result.stale, false);
@@ -64,31 +65,31 @@ test('compile uses profile and isolated config, never a shell or the user Arduin
     assert.equal(compile.args.includes('--build-path'), false, 'a custom build path disables CLI core caching');
     assert.ok(events.some(e => e.line === 'Compiling sketch' && e.operationId === f.request.operationId));
 });
-test('failed compilation returns original sketch positions for the Problems panel', async t => {
+test('failed compilation returns original sketch positions for the Problems panel', shebangSkip, async t => {
     const f = await fixture(t, '\n// BROKEN\n'); const result = await f.server.compile(f.request);
     assert.equal(result.ok, false); assert.equal(result.buildPath, undefined);
     assert.equal(result.diagnostics.length, 1); assert.equal(result.diagnostics[0].absolute, path.join(f.root, 'hello-c3.ino'));
     assert.equal(result.diagnostics[0].line, 4); assert.equal(result.diagnostics[0].column, 7);
 });
-test('prepare requires a fresh compilation database and cannot reuse a prior successful result', async t => {
+test('prepare requires a fresh compilation database and cannot reuse a prior successful result', shebangSkip, async t => {
     const f = await fixture(t);
     assert.equal((await f.server.prepare({ ...f.request, operationId: 'prepare-ok' })).ok, true);
     await fs.appendFile(path.join(f.root, 'hello-c3.ino'), '\n// MISSING_DATABASE\n');
     const missing = await f.server.prepare({ ...f.request, operationId: 'prepare-missing' });
     assert.equal(missing.ok, false); assert.ok(missing.error);
 });
-test('a zero-exit CLI initialization error fails prepare and compile without issuing a build token', async t => {
+test('a zero-exit CLI initialization error fails prepare and compile without issuing a build token', shebangSkip, async t => {
     const f = await fixture(t, '\n// INIT_BROKEN\n');
     const prepared = await f.server.prepare({ ...f.request, operationId: 'prepare-init-error' });
     assert.equal(prepared.ok, false); assert.ok(prepared.error);
     const compiled = await f.server.compile(f.request);
     assert.equal(compiled.ok, false); assert.ok(compiled.error); assert.equal(compiled.buildToken, undefined);
 });
-test('a successful process cannot validate a build after input changes', async t => {
+test('a successful process cannot validate a build after input changes', shebangSkip, async t => {
     const f = await fixture(t, '\n// MUTATE\n'); const result = await f.server.compile(f.request);
     assert.equal(result.ok, false); assert.equal(result.stale, true);
 });
-test('one operation owns the compiler; unrelated cancellation cannot kill it', async t => {
+test('one operation owns the compiler; unrelated cancellation cannot kill it', shebangSkip, async t => {
     const f = await fixture(t, '\n// SLOW\n');
     let started; const ready = new Promise(resolve => { started = resolve; });
     f.server.addClient({ onArduinoOutput: e => { if (e.line === 'Compiling sketch') { started(); } } });
@@ -119,7 +120,7 @@ test('custom platform indexes cannot replace the official ESP32 compiler recipe'
     assert.equal((await f.server.compile(f.request)).ok, false);
     await assert.rejects(fs.access(path.join(f.dir, 'isolated/calls.jsonl')));
 });
-test('disconnect cancels owned work; stale or foreign request IDs do not cancel a new build', async t => {
+test('disconnect cancels owned work; stale or foreign request IDs do not cancel a new build', shebangSkip, async t => {
     const f = await fixture(t, '\n// SLOW\n');
     let started; const ready = new Promise(resolve => { started = resolve; });
     const connection = arduinoConnection(f.server, { onArduinoOutput: e => {
@@ -133,7 +134,7 @@ test('disconnect cancels owned work; stale or foreign request IDs do not cancel 
     await assert.rejects(connection.service.compile(f.request), /连接已关闭/);
     other.dispose();
 });
-test('disconnect terminates the owned first-open initialization child and permits a fresh retry', async t => {
+test('disconnect terminates the owned first-open initialization child and permits a fresh retry', shebangSkip, async t => {
     const f = await bootstrapFixture(t), started = gate(), originalRun = f.server.run.bind(f.server);
     await fs.writeFile(path.join(f.dir, 'fake-cli'), `#!${process.execPath}\nsetInterval(() => {}, 1000);\n`, { mode: 0o755 });
     f.server.run = (...args) => { const pending = originalRun(...args); started.resolve(); return pending; };
@@ -152,7 +153,7 @@ test('disconnect terminates the owned first-open initialization child and permit
     const retry = arduinoConnection(f.server, { onArduinoOutput() {} });
     assert.equal((await retry.service.inspect(f.root)).chip, 'esp32c3'); retry.dispose();
 });
-test('an inspect disconnected while queued behind a compile cannot start initialization later', async t => {
+test('an inspect disconnected while queued behind a compile cannot start initialization later', shebangSkip, async t => {
     const f = await bootstrapFixture(t, '\n// SLOW\n'), compiling = gate(), queued = gate();
     const originalRun = f.server.run.bind(f.server), initialize = f.server.initializeBundledEnvironment.bind(f.server); let bootstrapRuns = 0;
     f.server.run = (...args) => {
@@ -202,7 +203,7 @@ test('board options come from the pinned core and serial settings do not change 
     assert.notEqual(await arduinoInputDigest(f.root), before);
     await assert.rejects(f.server.configure({ path: f.root, options: { CDCOnBoot: 'wrong' } }), /无效的开发板参数/);
 });
-test('upload refuses stale source or modified artifacts before borrowing any serial port', async t => {
+test('upload refuses stale source or modified artifacts before borrowing any serial port', shebangSkip, async t => {
     const f = await fixture(t); let leases = 0;
     f.server.embedded = { acquireArduinoPort: async () => { leases++; throw new Error('must not borrow'); } };
     const first = await f.server.compile(f.request); assert.ok(first.buildToken);

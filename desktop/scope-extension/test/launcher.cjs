@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { FileUri } = require('@theia/core/lib/common/file-uri');
 const util = require('../lib/common/nodu-launcher-util');
 const viewUtil = require('../lib/common/nodu-launcher-view-utils');
 const { NoduProjectsServer } = require('../lib/node/nodu-projects-server');
@@ -45,8 +46,8 @@ test('launcher keyboard navigation stays within the visible project list', () =>
 
 test('desktop starts at workbench, explicit paths and browser default are retained', () => {
     assert.equal(resolveLaunchWorkspace('electron', undefined, '/tmp'), undefined);
-    assert.equal(resolveLaunchWorkspace('electron', 'my-project', '/tmp'), '/tmp/my-project');
-    assert.ok(resolveLaunchWorkspace('browser', undefined, '/tmp').endsWith('examples/green-tracker'));
+    assert.equal(resolveLaunchWorkspace('electron', 'my-project', '/tmp'), path.resolve('/tmp', 'my-project'));
+    assert.ok(resolveLaunchWorkspace('browser', undefined, '/tmp').endsWith('examples/green-tracker') || resolveLaunchWorkspace('browser', undefined, '/tmp').endsWith('examples\\green-tracker'));
 });
 test('launcher URL never becomes a recent project; malformed fragments are rejected', () => {
     assert.equal(util.projectFromWindowUrl('file:///index.html?noduLauncher=1#/tmp/x', 'noduLauncher'), undefined);
@@ -75,7 +76,7 @@ test('recent store serializes simultaneous windows, handles missing folders and 
     await Promise.all([service.touch(a),service.touch(b)]);
     const rows=await service.recent();
     assert.equal(rows.length,2);assert.equal(rows[0].missing,true);assert.equal(rows[1].tag,'STM32F103');
-    await service.remove(b); assert.equal((await service.recent()).length,1);assert.equal(removed,pathToFileURL(b).href);
+    await service.remove(b); assert.equal((await service.recent()).length,1);assert.equal(removed,FileUri.create(b).toString());
     assert.throws(()=>service.touch('../relative'));
 });
 test('example copies are isolated under concurrent creation and omit symlinks and build state', async t => {

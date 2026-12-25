@@ -282,10 +282,30 @@ function checkDirectoryWritable(dirPath: string): { writable: boolean; code?: st
         if (!stat.isDirectory()) {
             return { writable: false, code: 'ENOTDIR' };
         }
-        if (process.platform !== 'win32' && (stat.mode & 0o222) === 0) {
+        if ((stat.mode & 0o222) === 0) {
             return { writable: false, code: 'EACCES' };
         }
         fs.accessSync(dirPath, fs.constants.W_OK);
+        if (process.platform === 'win32') {
+            const probe = path.join(
+                dirPath,
+                `.nodu-write-probe-${process.pid}-${crypto.randomBytes(6).toString('hex')}`,
+            );
+            const fd = fs.openSync(
+                probe,
+                fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY,
+                0o600,
+            );
+            try {
+                fs.closeSync(fd);
+            } finally {
+                try {
+                    fs.unlinkSync(probe);
+                } catch {
+                    // Best-effort probe cleanup.
+                }
+            }
+        }
         return { writable: true };
     } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;

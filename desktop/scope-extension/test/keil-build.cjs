@@ -68,7 +68,7 @@ test('two desktop windows cannot concurrently maintain/build the same Keil proje
 });
 test('Keil compiler errors map source paths and lines to project diagnostics',()=>{
  const rows=keilDiagnostics('../App/gas.c(17): error: missing type\n../Core/main.c(23,4): warning: unused','/project/MDK-ARM/Nodu.uvprojx');
- assert.equal(rows[0].absolute,'/project/App/gas.c');assert.equal(rows[0].line,17);assert.equal(rows[1].column,4);assert.equal(rows[1].severity,'warning');
+ assert.equal(rows[0].absolute,p.resolve('/project/App/gas.c'));assert.equal(rows[0].line,17);assert.equal(rows[1].column,4);assert.equal(rows[1].severity,'warning');
 });
 if(process.platform!=='win32')test('the real child runner requires a fresh successful log, accepts warnings and stops on cancellation',async t=>{
  const root=await fs.mkdtemp(p.join(os.tmpdir(),'nodu-keil-child-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));

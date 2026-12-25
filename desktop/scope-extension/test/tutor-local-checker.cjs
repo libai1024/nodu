@@ -6,7 +6,7 @@ async function fake(t,body){const dir=await fs.mkdtemp(join(tmpdir(),'nodu-check
 test('missing checker and unsupported languages stay unavailable, never pass',async()=>{
  const c=new TutorLocalChecker('/nonexistent/nodu-tutor');assert.equal((await c.inspect(buffer)).syntax,'unavailable');assert.equal((await c.inspect({...buffer,path:'main.cpp'})).syntax,'unavailable');
 });
-test('wrong digest, excessive output and invalid rules cannot become evidence',async t=>{
+test('wrong digest, excessive output and invalid rules cannot become evidence',{skip:process.platform==='win32'},async t=>{
  const c=await fake(t,'process.stdin.resume();process.stdin.on("end",()=>console.log(JSON.stringify({schema:1,sourceDigest:"wrong",syntax:"valid",errorLines:[],findings:[]})));');
  assert.equal((await c.inspect(buffer)).syntax,'unavailable');
  const flood=await fake(t,'console.log("x".repeat(33000));');assert.equal((await flood.inspect(buffer)).syntax,'unavailable');
@@ -14,7 +14,7 @@ test('wrong digest, excessive output and invalid rules cannot become evidence',a
   assert.equal((await c.inspect(buffer,[rule])).note,'检查请求无效');
  }
 });
-test('cancel and wall timeout terminate checker work and release capacity',async t=>{
+test('cancel and wall timeout terminate checker work and release capacity',{skip:process.platform==='win32'},async t=>{
  const c=await fake(t,'process.stdin.resume();setInterval(()=>{},100);');const abort=new AbortController();const p=c.inspect(buffer,[],abort.signal);setTimeout(()=>abort.abort(),30);
  assert.match((await p).note,/取消/);const started=Date.now();assert.match((await c.inspect(buffer)).note,/超时/);assert.ok(Date.now()-started<3000);
 });

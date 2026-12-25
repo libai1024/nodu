@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "cargoLockSha256": "61d38d4d03ee3485a02d4006703770af2b716f16e6f44a22fc48e61a9b731275",
+  "cargoLockSha256": "f4915b44f7c698bc477f53cd70bdb8b4c08697291d9f65c708047b6be72bdf81",
   "rustToolchainSha256": "a7a23801522d469e93021507fc88e9f5651056fce0e6aa22b3d3157c5f3dc6fe",
   "rustVersion": "1.98.1",
   "coverage": "Fixed Cargo.lock source superset and pinned Rust distribution notices. Portable material input; no Rust installation or network access is needed during packaging.",

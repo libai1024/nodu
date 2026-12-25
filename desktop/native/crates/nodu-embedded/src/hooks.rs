@@ -20,6 +20,7 @@ use crate::manifest::{self, Hook};
 use crate::process::{self, Control};
 use crate::project::Project;
 use crate::proto::{Failure, Outcome};
+use crate::util::external_tool_path;
 
 /// A hook that failed: the build stops in phase `hook`.
 #[derive(Debug)]
@@ -123,20 +124,17 @@ pub fn run(
             child_env.insert("PATH".into(), joined.to_string_lossy().into_owned());
         }
     }
-    child_env.insert(
-        "NODU_PROJECT_DIR".into(),
-        project.root.display().to_string(),
-    );
+    child_env.insert("NODU_PROJECT_DIR".into(), external_tool_path(&project.root));
     child_env.insert(
         "NODU_BUILD_DIR".into(),
-        project.build_dir().display().to_string(),
+        external_tool_path(&project.build_dir()),
     );
     child_env.insert("NODU_PRESET".into(), project.preset().to_string());
     std::fs::create_dir_all(project.build_dir()).map_err(|e| Failure::io("创建构建目录", &e))?;
     for hook in &hooks {
         let started = Instant::now();
         let resolved = resolve(&hook.run[0], &project.root, &search);
-        let program_text = resolved.as_ref().map(|p| p.display().to_string());
+        let program_text = resolved.as_ref().map(|p| external_tool_path(p));
         let mut start_event = json!({"buildId": build_id, "name": hook.name, "state": "started"});
         if let Some(program) = &program_text {
             start_event["program"] = json!(program);

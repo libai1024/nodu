@@ -1,13 +1,62 @@
 // SPDX-License-Identifier: MIT
+import { existsSync, mkdirSync, readFileSync } from 'fs';
+import { dirname, join, resolve } from 'path';
 import { checkPositionals, formatOptions, GLOBAL_OPTIONS, parseArgs, ParsedArgs } from './args';
 import { CliIO, CommandContext, CommandSpec } from './command';
 import { COMMANDS, findCommand } from './commands';
 import { CliError, EXIT, toCliError } from './errors';
 import { failureDetailLines } from './human';
 import { Output } from './output';
-import { cliVersion } from './paths';
+import { cliVersion, extensionRoot } from './paths';
 
 export type { CliIO } from './command';
+
+const PORTABLE_DATA_DIRS: Readonly<Record<string, string>> = {
+    NODU_PROFILE_DIR: 'profile',
+    NODU_EMBEDDED_HOME: 'embedded',
+    NODU_DACIR_HOME: 'shared-embedded',
+    NODU_RESOURCES_HOME: 'resources',
+    NODU_ARDUINO_HOME: 'arduino',
+    NODU_PROJECTS_DIR: 'Projects',
+    APPDATA: 'appdata',
+    LOCALAPPDATA: 'localappdata',
+    TEMP: 'temp',
+    TMP: 'temp',
+};
+
+/**
+ * Mirrors `portable-profile.cjs` for standalone `nodu.cmd` invocations inside a
+ * marked Windows portable installation (`NoduPortable.json`), without overriding
+ * any caller-supplied `NODU_*` test or automation environment variables.
+ */
+export function applyPortableCliDefaults(
+    env: NodeJS.ProcessEnv = process.env,
+    options: { platform?: NodeJS.Platform; execPath?: string; extRoot?: string } = {},
+): string | undefined {
+    const platform = options.platform ?? process.platform;
+    if (platform !== 'win32' || env.NODU_PROFILE_DIR) { return undefined; }
+    const execDir = dirname(options.execPath ?? process.execPath);
+    const extRoot = options.extRoot ?? extensionRoot();
+    const candidates = [execDir, resolve(extRoot, '..', '..', '..', '..', '..')];
+    for (const root of candidates) {
+        const marker = join(root, 'NoduPortable.json');
+        if (!existsSync(marker)) { continue; }
+        let parsed: { schema?: unknown; dataDirectory?: unknown };
+        try { parsed = JSON.parse(readFileSync(marker, 'utf8')) as { schema?: unknown; dataDirectory?: unknown }; }
+        catch { continue; }
+        if (parsed.schema !== 1 || parsed.dataDirectory !== 'Data') { continue; }
+        const dataRoot = join(root, 'Data');
+        for (const [key, subdir] of Object.entries(PORTABLE_DATA_DIRS)) {
+            if (!env[key]) {
+                const target = join(dataRoot, subdir);
+                mkdirSync(target, { recursive: true });
+                env[key] = target;
+            }
+        }
+        return dataRoot;
+    }
+    return undefined;
+}
 
 function generalHelp(): string {
     const width = Math.max(...COMMANDS.map(command => command.name.length)) + 2;
@@ -102,6 +151,7 @@ export async function runCli(io: CliIO): Promise<number> {
 
 /** Process entry: real streams, Ctrl-C handling, stdout protected in machine modes. */
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<never> {
+    applyPortableCliDefaults(process.env);
     const machine = argv.includes('--json') || argv[0] === 'mcp' || argv.includes('mcp');
     if (machine) {
         const toStderr = (...values: unknown[]): void => { process.stderr.write(values.map(value => typeof value === 'string' ? value : JSON.stringify(value)).join(' ') + '\n'); };

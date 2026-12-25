@@ -52,7 +52,7 @@ function frozenExtension(root) {
 
 test('nodu build --json builds a new F103 project through the shared service and real sidecar', { skip: missing, timeout: 300_000 }, async t => {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-cli-e2e-')));
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    t.after(() => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { if (process.platform !== 'win32' || e.code !== 'EPERM') throw e; } });
     const frozen = fs.existsSync(bundle) ? frozenExtension(root) : { ext: extension, entry };
     const env = { ...process.env, NODU_DACIR_HOME: path.join(root, 'shared'), NODU_EMBEDDED_HOME: path.join(root, 'embedded'), NODU_EMBEDDED_BIN: frozenBinary(root, binary), NODU_STM32_TOOLKIT: toolkit };
     const create = path.join(root, 'create.cjs');

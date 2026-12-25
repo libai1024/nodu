@@ -478,3 +478,38 @@ test('MCP exposes read-only nodu_debug_context by default without --allow-device
     assert.equal(body.value.c_source_health.files_scanned, 1);
     assert.deepEqual(backend.last('aiDebugSnapshot').args, { path: project, sourceSubdir: 'Core/Src' });
 });
+
+test('Windows portable CLI defaults share Data directory with Nodu.exe without overriding explicit env', t => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const os = require('node:os');
+    const { applyPortableCliDefaults } = require('../lib/node/cli/main');
+    const installRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-win-portable-'));
+    t.after(() => fs.rmSync(installRoot, { recursive: true, force: true }));
+    const extRoot = path.join(installRoot, 'resources', 'app', 'node_modules', '@scope', 'studio-extension');
+    fs.mkdirSync(extRoot, { recursive: true });
+    fs.writeFileSync(path.join(installRoot, 'NoduPortable.json'), JSON.stringify({ schema: 1, profile: 'full', dataDirectory: 'Data' }));
+
+    const env = {};
+    const dataRoot = applyPortableCliDefaults(env, {
+        platform: 'win32',
+        execPath: path.join(installRoot, 'Nodu.exe'),
+        extRoot,
+    });
+    assert.equal(dataRoot, path.join(installRoot, 'Data'));
+    assert.equal(env.NODU_DACIR_HOME, path.join(installRoot, 'Data', 'shared-embedded'));
+    assert.equal(env.NODU_EMBEDDED_HOME, path.join(installRoot, 'Data', 'embedded'));
+    assert.equal(env.NODU_PROFILE_DIR, path.join(installRoot, 'Data', 'profile'));
+
+    // Fallback via extRoot when invoked under external node.exe without overriding explicit NODU_DACIR_HOME.
+    const customDacir = path.join(installRoot, 'custom-dacir');
+    const envWithOverride = { NODU_DACIR_HOME: customDacir };
+    const fallbackData = applyPortableCliDefaults(envWithOverride, {
+        platform: 'win32',
+        execPath: path.join(os.tmpdir(), 'external-node', 'node.exe'),
+        extRoot,
+    });
+    assert.equal(fallbackData, path.join(installRoot, 'Data'));
+    assert.equal(envWithOverride.NODU_DACIR_HOME, customDacir);
+    assert.equal(envWithOverride.NODU_EMBEDDED_HOME, path.join(installRoot, 'Data', 'embedded'));
+});

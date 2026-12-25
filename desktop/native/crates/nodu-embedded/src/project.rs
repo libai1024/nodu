@@ -13,7 +13,9 @@ use sha2::{Digest, Sha256};
 use crate::catalog::{Board, Catalog, Chip};
 use crate::proto::{Failure, Outcome};
 use crate::toolkit::Toolkit;
-use crate::util::{hex, iso_now, read_json, sha256_file, str_field, write_json};
+use crate::util::{
+    external_tool_path, hex, iso_now, read_json, sha256_file, str_field, write_json,
+};
 
 /// Create a source/header pair without overwriting either file or following `App` outside the project.
 ///
@@ -73,7 +75,7 @@ pub fn create_module(project: &Project, name: &str) -> Outcome<Value> {
             let _ = fs::remove_file(&h);
             return Err(Failure::io("写入模块", &e));
         }
-        Ok(json!({"source": c, "header": h}))
+        Ok(json!({"source": external_tool_path(&c), "header": external_tool_path(&h)}))
     })();
     if result.is_err() {
         drop(source);
@@ -181,7 +183,7 @@ impl Project {
 
     pub fn summary(&self) -> Value {
         json!({
-            "path": self.root.display().to_string(),
+            "path": external_tool_path(&self.root),
             "name": self.name(),
             "manifest": self.manifest,
             "chip": self.chip.raw(),

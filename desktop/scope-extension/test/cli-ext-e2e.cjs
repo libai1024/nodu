@@ -46,7 +46,7 @@ function ndjson(result) {
 /** Frozen extension root (resources may change under other work), private sidecar copy, temporary homes. */
 async function chain(t, options = {}) {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-cli-ext-')));
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    t.after(() => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { if (process.platform !== 'win32' || e.code !== 'EPERM') throw e; } });
     const ext = path.join(root, 'ext');
     for (const dir of ['stm32', 'embedded-core', 'fonts']) {
         if (fs.existsSync(path.join(extension, 'resources', dir))) fs.cpSync(path.join(extension, 'resources', dir), path.join(ext, 'resources', dir), { recursive: true });

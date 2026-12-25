@@ -25,7 +25,7 @@ class Client extends EventEmitter {
     for (let attempt = 0; attempt < 40; attempt++) {
       try { socket = await new Promise((resolve, reject) => { const s = net.createConnection(address); s.once('error', reject); s.once('connect', () => { s.removeListener('error', reject); resolve(s); }); }); break; }
       catch (error) {
-        if (!['ENOENT', 'ECONNREFUSED', 'EPIPE'].includes(error.code)) throw error;
+        if (!['ENOENT', 'ECONNREFUSED', 'EPIPE', 'EBUSY'].includes(error.code)) throw error;
         if (attempt % 10 === 0 && this.config.autostart !== false) {
           const child = spawn(process.execPath, [path.join(__dirname, 'service.cjs'), Buffer.from(JSON.stringify(this.config)).toString('base64')], { detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
           child.on('error', () => {}); child.unref();

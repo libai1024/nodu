@@ -320,7 +320,7 @@ pub fn configure(env: &Env<'_>, project: &Project, request: &ConfigureRequest) -
         "configure",
     )?;
     let ok = ran.as_ref().is_none_or(process::Finished::ok);
-    let mut result = json!({"ok": ok, "ran": ran.is_some(), "compileCommands": project.build_dir().join("compile_commands.json").display().to_string(),
+    let mut result = json!({"ok": ok, "ran": ran.is_some(), "compileCommands": external_tool_path(&project.build_dir().join("compile_commands.json")),
               "diagnostics": parser.finish(), "inputDigest": project.input_digest(env.toolkit)});
     if prepare {
         result["hooks"] = json!(prepared.hooks);
