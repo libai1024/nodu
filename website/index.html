@@ -25,10 +25,10 @@
   <link rel="preload" href="./assets/fonts/plex-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./assets/fonts/plex-mono.woff2" as="font" type="font/woff2" crossorigin>
 
-  <link rel="stylesheet" href="./styles/tokens.css?v=20261208a">
-  <link rel="stylesheet" href="./styles/base.css?v=20261208a">
-  <link rel="stylesheet" href="./styles/components.css?v=20261208a">
-  <link rel="stylesheet" href="./styles/motion.css?v=20261208a">
+  <link rel="stylesheet" href="./styles/tokens.css?v=20261226a">
+  <link rel="stylesheet" href="./styles/base.css?v=20261226a">
+  <link rel="stylesheet" href="./styles/components.css?v=20261226a">
+  <link rel="stylesheet" href="./styles/motion.css?v=20261226a">
 </head>
 <body>
   <a class="skip-link" href="#main-content">跳至主要内容</a>
@@ -1188,12 +1188,23 @@
                 </div>
                 <span class="dl-box__arch" id="dl-badge-windows">Windows 10 / 11 · x64</span>
               </div>
-              <p>适用于 64 位 Windows 10 / 11，内置全套离线编译与烧录工具链及驱动指引，支持与本机已有 Keil MDK <code>.uvprojx</code> 工程并存协同。</p>
+              <p>适用于 64 位 Windows 10 / 11。请将站内直连 <code>setup.exe</code> 与全部三个分卷（<code>.001</code>–<code>.003</code>）下载至同一目录后运行安装器，全程零联网依赖，支持与本机 Keil MDK <code>.uvprojx</code> 协同。</p>
             </div>
 
-            <div class="dl-box__actions">
-              <a class="btn btn--ghost" id="dl-btn-windows" data-download="windows" href="https://github.com/libai1024/nodu/releases" target="_blank" rel="noopener noreferrer">前往 Releases 下载 Windows 版</a>
-              <span style="font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted);">Setup .exe / .zip</span>
+            <div class="dl-box__stack">
+              <div class="dl-box__actions">
+                <a class="btn btn--ghost" id="dl-btn-windows" data-download="windows" href="/dl/nodu/installers/Nodu-2.0.0-win32-x64-setup.exe">直接下载安装器 (.exe)</a>
+                <div style="display: inline-flex; align-items: center; gap: 12px;">
+                  <a class="inline-link" data-download-sha256="windows" href="/dl/nodu/installers/Nodu-2.0.0-win32-x64-setup.sha256" target="_blank" rel="noopener noreferrer" style="font-family: var(--font-mono); font-size: 12px;">SHA-256</a>
+                  <a class="inline-link" data-download-release="windows" href="https://github.com/libai1024/nodu/releases/tag/v2.0.0" target="_blank" rel="noopener noreferrer" style="font-family: var(--font-mono); font-size: 12px;">GitHub 备用 →</a>
+                </div>
+              </div>
+              <div class="dl-box__parts" aria-label="Windows 离线安装包必需分卷">
+                <span style="font-size: 12px; color: var(--fg-muted);">同目录必下分卷：</span>
+                <a class="dl-part-chip" data-download-part="windows:0" href="/dl/nodu/installers/Nodu-2.0.0-win32-x64.zip.001">分卷 .001</a>
+                <a class="dl-part-chip" data-download-part="windows:1" href="/dl/nodu/installers/Nodu-2.0.0-win32-x64.zip.002">分卷 .002</a>
+                <a class="dl-part-chip" data-download-part="windows:2" href="/dl/nodu/installers/Nodu-2.0.0-win32-x64.zip.003">分卷 .003</a>
+              </div>
             </div>
           </article>
         </div>
@@ -1207,7 +1218,7 @@
           <span class="toolkit-chip">OpenOCD 0.12.0</span>
           <span class="toolkit-chip">clangd 23.1.0</span>
           <span class="toolkit-chip">STM32CubeF1 1.8.7 / F4 1.28.3</span>
-          <span class="toolkit-chip">ESP32 Arduino 3.3.8 + 11 库</span>
+          <span class="toolkit-chip">ESP32 Arduino 3.3.12 + 11 库</span>
           <span class="toolkit-chip">Ed25519 KB 级增量热更新</span>
         </div>
 
@@ -1300,6 +1311,6 @@
     <a class="btn btn--primary" href="#download">下载 Nodu 2.0 桌面版</a>
   </div>
 
-  <script type="module" src="./scripts/main.js?v=20261208a"></script>
+  <script type="module" src="./scripts/main.js?v=20261226a"></script>
 </body>
 </html>

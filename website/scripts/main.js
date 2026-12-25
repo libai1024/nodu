@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Nodu · 见微 2.0 旗舰 IDE 官网交互脚本（零外部依赖，原生 ES Module）
 
-import { SITE_CONFIG } from '../config/site.js?v=20261208a';
+import { SITE_CONFIG } from '../config/site.js?v=20261226a';
 
 const ACTION_ICONS = {
   build: `
@@ -79,6 +79,19 @@ function hydrateSiteConfig() {
     if (cfg.sha256Url) {
       document.querySelectorAll(`[data-download-sha256="${platformKey}"]`).forEach((a) => {
         a.setAttribute('href', cfg.sha256Url);
+      });
+    }
+    if (Array.isArray(cfg.parts)) {
+      cfg.parts.forEach((part, idx) => {
+        document.querySelectorAll(`[data-download-part="${platformKey}:${idx}"]`).forEach((a) => {
+          a.setAttribute('href', part.url);
+          a.textContent = part.label;
+        });
+      });
+    }
+    if (cfg.releaseUrl) {
+      document.querySelectorAll(`[data-download-release="${platformKey}"]`).forEach((a) => {
+        a.setAttribute('href', cfg.releaseUrl);
       });
     }
   });

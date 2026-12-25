@@ -37,7 +37,7 @@ ESP32 常用库包含 ArduinoJson、ArduinoMqttClient、SSD1306/GFX/BusIO、NeoP
 | 平台 | 下载 | 安装方式 |
 | --- | --- | --- |
 | macOS 15+ / Apple Silicon | [2.0.0 STM32 离线包 DMG](https://nodu.top/dl/nodu/installers/Nodu-2.0.0-stm32-mac-arm64.dmg) · [SHA-256](https://nodu.top/dl/nodu/installers/Nodu-2.0.0-stm32-mac-arm64.sha256) | 打开 DMG，将 `Nodu.app` 移入“应用程序”；内含 `nodu` CLI 与 `Ed25519` 增量自动更新引擎 |
-| Windows 10/11 x64 | [v2.0.0 完整离线包](https://github.com/libai1024/nodu/releases/tag/v2.0.0) | 下载 setup.exe 与全部三个 `.zip.001`–`.zip.003` 分卷，放在同一目录，再运行安装器 |
+| Windows 10/11 x64 | [官网站内直连](https://nodu.top/#download) · [GitHub v2.0.0](https://github.com/libai1024/nodu/releases/tag/v2.0.0) · [SHA-256](https://nodu.top/dl/nodu/installers/Nodu-2.0.0-win32-x64-setup.sha256) | 下载 setup.exe 与全部三个 `.zip.001`–`.zip.003` 分卷，放在同一目录，再运行安装器 |
 
 Windows 安装器逐卷校验 SHA-256，再本地合并、解压；默认目录 `D:\Nodu`，不能选择 C 盘。工程、设置、工具解包和缓存保存在同目录 `Data`，卸载保留该目录。首次打开 ESP 工程会解包本地环境，后续复用；这一过程不下载。ST-LINK 与 CH343 驱动随包提供，驱动目录由 Windows 管理。
 

@@ -24,9 +24,16 @@ export const SITE_CONFIG = {
       direct: true,
     },
     windows: {
-      url: 'https://github.com/libai1024/nodu/releases',
-      label: '前往 Releases 下载 Windows 版',
-      direct: false,
+      url: '/dl/nodu/installers/Nodu-2.0.0-win32-x64-setup.exe',
+      sha256Url: '/dl/nodu/installers/Nodu-2.0.0-win32-x64-setup.sha256',
+      parts: [
+        { label: '分卷 .001', url: '/dl/nodu/installers/Nodu-2.0.0-win32-x64.zip.001' },
+        { label: '分卷 .002', url: '/dl/nodu/installers/Nodu-2.0.0-win32-x64.zip.002' },
+        { label: '分卷 .003', url: '/dl/nodu/installers/Nodu-2.0.0-win32-x64.zip.003' },
+      ],
+      releaseUrl: 'https://github.com/libai1024/nodu/releases/tag/v2.0.0',
+      label: '直接下载安装器 (.exe)',
+      direct: true,
     },
   },
   // 备案号与公开联系邮箱：留空时不渲染对应页脚项，不在页面暴露占位文本
