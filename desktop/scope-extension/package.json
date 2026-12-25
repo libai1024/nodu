@@ -1,6 +1,6 @@
 {
   "name": "@scope/studio-extension",
-  "version": "0.2.3",
+  "version": "2.0.0",
   "private": true,
   "license": "MIT",
   "description": "见微 SCOPE vision workspace for Eclipse Theia",
@@ -23,10 +23,11 @@
     "@theia/output": "1.76.0",
     "@theia/terminal": "1.76.0",
     "@theia/workspace": "1.76.0",
+    "@xmldom/xmldom": "0.9.12",
     "color-convert": "2.0.1",
     "iconv-lite": "0.6.3",
-    "yaml": "2.9.1",
-    "@xmldom/xmldom": "0.9.12"
+    "mqtt": "5.16.1",
+    "yaml": "2.9.1"
   },
   "scripts": {
     "compile": "tsc -p tsconfig.json",
@@ -34,7 +35,7 @@
     "test:tutor-native": "npm run compile && node --test test/tutor-local-native.cjs",
     "test:launcher": "npm run compile && node --test test/launcher.cjs test/launcher-view.cjs",
     "test:tutor-wasi": "npm run compile && node --test test/tutor-pure-native.cjs",
-    "test:workbench": "node --test test/minimal-workbench.cjs test/workbench-layout.cjs test/project-search.cjs test/settings-host.cjs test/minimal-preferences.cjs test/tutor-sidebar.cjs test/tutor-task-window.cjs test/professional-workbench.cjs test/professional-settings.cjs test/ai-provider-panel.cjs test/brand-theme.cjs test/framebuffer-platform.cjs test/problems.cjs test/problems-panel.cjs",
+    "test:workbench": "node --test test/minimal-workbench.cjs test/workbench-layout.cjs test/project-search.cjs test/settings-host.cjs test/minimal-preferences.cjs test/tutor-sidebar.cjs test/tutor-task-window.cjs test/professional-workbench.cjs test/professional-settings.cjs test/ai-provider-panel.cjs test/brand-theme.cjs test/framebuffer-platform.cjs test/problems.cjs test/problems-panel.cjs test/gui-size-settings.cjs test/gui-observe.cjs test/gui-tools-rtt.cjs",
     "test:serial": "npm run compile && node --test ../scripts/monitor-send.test.cjs ../scripts/monitor-controls.test.cjs ../scripts/monitor-decoder.test.cjs ../scripts/functional-gaps.test.cjs ../scripts/serial-panel.test.cjs",
     "test:arduino": "npm run compile && node --test test/arduino-*.cjs test/launcher-view.cjs ../scripts/project-generator.test.cjs ../scripts/arduino-language-adapter.test.cjs ../scripts/arduino-language-grammar.test.cjs"
   },

@@ -1,0 +1,169 @@
+/* SPDX-License-Identifier: MIT */
+/* Capacity reserve, size list, RTT monitor states, live observation, project tools. Colours are theme variables only. */
+
+/* ---------- capacity and size ---------- */
+.nodu-c-meter-bar > .nodu-c-meter-reserved {
+    inset: 0 0 0 auto;
+    background: repeating-linear-gradient(135deg, var(--theia-descriptionForeground) 0 2px, transparent 2px 4px);
+    opacity: .7;
+}
+.nodu-c-meter-kept { color: var(--theia-descriptionForeground); white-space: nowrap; }
+.nodu-size-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; }
+.nodu-size-head > .nodu-c-capacity { margin-right: 0; }
+.nodu-size-toggle { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
+.nodu-size { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px 28px; margin: 2px 2px 12px; font-size: 12px; }
+.nodu-size h4 { margin: 4px 0 4px; font-size: 12px; font-weight: 600; color: var(--theia-descriptionForeground); }
+.nodu-size p { margin: 0; }
+.nodu-size-list { list-style: none; margin: 0; padding: 0; }
+.nodu-size-list > li { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto auto; align-items: baseline; gap: 8px; min-height: 20px; }
+.nodu-size-bytes { text-align: right; font-variant-numeric: tabular-nums; color: var(--theia-descriptionForeground); }
+.nodu-size-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--theia-code-font-family); }
+.nodu-size-list .nodu-size-file { justify-self: start; min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.nodu-size-detail { color: var(--theia-descriptionForeground); white-space: nowrap; }
+.nodu-size-tag { padding: 0 4px; border: 1px solid var(--theia-panel-border); border-radius: 3px; font-size: 10.5px; color: var(--theia-descriptionForeground); }
+
+/* ---------- monitor source states ---------- */
+.nodu-c-monitor-connecting .scope-status-dot { background: var(--theia-scope-busy); }
+.nodu-c-monitor-suspended .scope-status-dot { background: var(--theia-scope-warn); }
+
+/* ---------- device popover ---------- */
+.nodu-c-manifest-error { margin-top: 8px; }
+.scope-text-button.nodu-c-upgrade-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 12px; }
+
+/* ---------- live observation ---------- */
+.nodu-workbench .nodu-observe-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 22px 0 10px; }
+.nodu-workbench .nodu-observe-bar h2 { margin: 0 6px 0 0; }
+.nodu-observe-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.nodu-observe-state .scope-status-dot { background: var(--theia-scope-idle); }
+.nodu-observe-running .scope-status-dot { background: var(--theia-scope-ok); }
+.nodu-observe-connecting .scope-status-dot { background: var(--theia-scope-busy); animation: nodu-observe-pulse 1.2s ease-in-out infinite; }
+.nodu-observe-suspended .scope-status-dot { background: var(--theia-scope-warn); }
+@keyframes nodu-observe-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .nodu-observe-connecting .scope-status-dot { animation: none; } }
+.nodu-observe-verified { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.nodu-observe-verified.nodu-c-ok-text { display: inline-flex; }
+.nodu-observe-warn, .nodu-c-warn-text { color: var(--theia-scope-warn); }
+.nodu-observe-spacer { flex: 1 1 auto; }
+.nodu-workbench label.nodu-observe-inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--theia-descriptionForeground); }
+.nodu-workbench button.nodu-primary { display: inline-flex; align-items: center; gap: 6px; border-color: transparent; background: var(--theia-button-background); color: var(--theia-button-foreground); }
+.nodu-workbench button.nodu-primary:hover:not(:disabled) { background: var(--theia-button-hoverBackground); }
+.nodu-workbench .nodu-observe-icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; background: transparent; border-color: transparent; }
+.nodu-workbench .nodu-observe-icon[aria-pressed="true"] { background: var(--theia-toolbar-hoverBackground); border-color: var(--theia-focusBorder); }
+.nodu-workbench .nodu-observe-hint { margin: 0 0 12px; color: var(--theia-descriptionForeground); font-size: 12px; }
+.nodu-observe-grid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 32px; }
+.nodu-observe-variables { flex: 1 1 360px; min-width: 0; }
+.nodu-observe-frames { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.nodu-observe-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 30px; }
+.nodu-workbench .nodu-observe-section-head h3 { margin: 6px 0; }
+.nodu-observe-section-head .nodu-c-muted { font-size: 12px; }
+.nodu-observe-section-head .nodu-observe-inline { margin-left: auto; }
+.nodu-observe-tree, .nodu-observe-tree ul { list-style: none; margin: 0; padding: 0; }
+.nodu-observe-tree { border-top: 1px solid var(--theia-panel-border); border-bottom: 1px solid var(--theia-panel-border); padding: 4px 0; }
+.nodu-observe-row { display: flex; align-items: center; gap: 6px; min-height: 24px; padding-right: 4px; font-family: var(--theia-code-font-family); font-size: 12px; }
+.nodu-observe-row:hover, .nodu-observe-row:focus-within { background: var(--theia-list-hoverBackground); }
+.nodu-workbench .nodu-observe-twisty { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 18px; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--theia-foreground); }
+.nodu-observe-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nodu-observe-name::after { content: ':'; color: var(--theia-descriptionForeground); }
+.nodu-observe-value { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nodu-observe-changed { color: var(--theia-textLink-foreground); }
+.nodu-observe-error { color: var(--theia-errorForeground); font-family: var(--theia-ui-font-family); }
+.nodu-observe-type { flex: 0 0 auto; margin-left: auto; color: var(--theia-descriptionForeground); }
+.nodu-workbench .nodu-observe-remove { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 22px; width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--theia-descriptionForeground); opacity: .55; }
+.nodu-observe-row:hover .nodu-observe-remove, .nodu-workbench .nodu-observe-remove:focus-visible { opacity: 1; }
+.nodu-observe-type + .nodu-observe-remove, .nodu-observe-value + .nodu-observe-remove { margin-left: auto; }
+.nodu-observe-type + .nodu-observe-remove { margin-left: 0; }
+.nodu-observe-more { padding: 2px 0; color: var(--theia-descriptionForeground); font-size: 12px; }
+.nodu-observe-empty { font-size: 12px; }
+.nodu-observe-add { display: flex; gap: 8px; margin: 10px 0 4px; }
+.nodu-workbench .nodu-observe-add input { flex: 1 1 auto; font-family: var(--theia-code-font-family); }
+.nodu-observe-write { margin-top: 16px; }
+.nodu-observe-write form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.nodu-workbench .nodu-observe-write label { flex: 1 1 160px; margin: 0; }
+.nodu-observe-write input { font-family: var(--theia-code-font-family); }
+.nodu-observe-frame { margin: 0 0 18px; max-width: 100%; }
+.nodu-observe-canvas { display: flex; align-items: center; justify-content: center; box-sizing: content-box; max-width: 100%; border: 1px solid var(--theia-panel-border); background: var(--theia-editorWidget-background); }
+.nodu-observe-canvas img { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+.nodu-observe-frame figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 8px; font-size: 12px; }
+.nodu-observe-frame-actions { display: inline-flex; gap: 6px; }
+.nodu-workbench .nodu-observe-frame-actions button { padding: 4px 10px; }
+
+/* ---------- project settings, upgrade, components, CLI ---------- */
+.dialogOverlay.nodu-project-dialog.nodu-project-dialog-wide .dialogBlock { width: min(780px, calc(100vw - 32px)); }
+.nodu-settings-body { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 0 20px; min-height: 340px; }
+.nodu-settings-nav { display: flex; flex-direction: column; gap: 2px; padding-right: 12px; border-right: 1px solid var(--theia-editorWidget-border); }
+.nodu-settings-nav > button { padding: 6px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--theia-foreground); font: inherit; text-align: left; cursor: pointer; }
+.nodu-settings-nav > button:hover { background: var(--theia-list-hoverBackground); }
+.nodu-settings-nav > button[aria-selected="true"] { background: var(--theia-list-activeSelectionBackground); color: var(--theia-list-activeSelectionForeground); }
+.nodu-settings-nav > button:focus-visible { outline: 1px solid var(--theia-focusBorder); outline-offset: -1px; }
+.nodu-settings-page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.nodu-settings-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.nodu-settings-section h4, .nodu-upgrade-group h4, .nodu-component-detail h4 { margin: 0; font-size: 12px; font-weight: 600; }
+.nodu-settings-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.nodu-settings-section > p, .nodu-settings-reserve { margin: 0; font-size: 12px; }
+.nodu-settings-reserve { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-left: 122px; }
+.nodu-settings-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.nodu-settings-table th, .nodu-settings-table td { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--theia-editorWidget-border); text-align: left; font-weight: 400; }
+.nodu-settings-table thead th { color: var(--theia-descriptionForeground); }
+.nodu-settings-table tbody th { overflow-wrap: anywhere; }
+.nodu-settings-table .nodu-select { min-width: 92px; }
+.nodu-settings-facts { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: 12px; line-height: 1.6; }
+.nodu-settings-facts dt { color: var(--theia-descriptionForeground); }
+.nodu-settings-facts dd { margin: 0; min-width: 0; }
+.nodu-settings-facts dd p { margin: 2px 0 0; }
+.nodu-settings-verified { margin-left: 8px; font-size: 11px; }
+.nodu-settings-verified.nodu-c-ok-text { display: inline; }
+.nodu-settings-sources { margin: 0; padding: 0; list-style: none; }
+.nodu-settings-sources .scope-text-button { padding: 0; text-align: left; white-space: normal; }
+.nodu-settings-hooks { margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.nodu-settings-hooks > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 4px 0; border-bottom: 1px solid var(--theia-editorWidget-border); }
+.nodu-settings-hooks code, .nodu-file-list code, .nodu-cli-command code, .nodu-cli-facts code { font-family: var(--theia-code-font-family); font-size: 12px; overflow-wrap: anywhere; }
+.nodu-file-list { margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.nodu-file-list > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 3px 0; }
+.nodu-file-action { padding: 0 5px; border: 1px solid var(--theia-editorWidget-border); border-radius: 3px; color: var(--theia-descriptionForeground); font-size: 11px; }
+.nodu-file-note { flex-basis: 100%; }
+.nodu-file-buttons { display: inline-flex; gap: 10px; }
+.nodu-upgrade-version { margin: 0; font-size: 12px; }
+.nodu-upgrade-group { display: flex; flex-direction: column; gap: 4px; }
+.nodu-upgrade-notes { margin: 0; padding: 8px 10px; list-style: none; border: 1px solid var(--theia-scope-warn); border-radius: 4px; font-size: 12px; line-height: 1.6; }
+.nodu-upgrade-notes li { display: flex; gap: 6px; }
+.nodu-upgrade-notes .codicon { flex: 0 0 auto; margin-top: 3px; color: var(--theia-scope-warn); }
+.nodu-components-body { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 16px; min-height: 280px; }
+.nodu-component-list { margin: 0; padding: 0 12px 0 0; list-style: none; border-right: 1px solid var(--theia-editorWidget-border); }
+.nodu-component-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 6px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--theia-foreground); font: inherit; text-align: left; cursor: pointer; }
+.nodu-component-list button:hover:not(:disabled) { background: var(--theia-list-hoverBackground); }
+.nodu-component-list button.nodu-component-on { background: var(--theia-list-activeSelectionBackground); color: var(--theia-list-activeSelectionForeground); }
+.nodu-component-list button:focus-visible { outline: 1px solid var(--theia-focusBorder); outline-offset: -1px; }
+.nodu-component-tag { font-size: 11px; }
+.nodu-component-on .nodu-component-tag { color: inherit; opacity: .85; }
+.nodu-component-detail { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.nodu-component-detail > p { margin: 0; font-size: 12px; line-height: 1.6; }
+.nodu-component-steps { margin: 0; padding-left: 20px; font-size: 12px; line-height: 1.7; }
+.nodu-cli-state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.nodu-cli-state .nodu-c-ok-text, .nodu-cli-state .nodu-c-warn-text, .nodu-cli-state .nodu-c-muted { display: inline-flex; align-items: center; gap: 5px; }
+.nodu-cli-facts { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: 12px; }
+.nodu-cli-facts dt { color: var(--theia-descriptionForeground); }
+.nodu-cli-facts dd { margin: 0; min-width: 0; }
+.nodu-cli-message { margin: 0; font-size: 12px; line-height: 1.6; color: var(--theia-descriptionForeground); }
+.nodu-cli-manual { margin: 0; padding-left: 20px; font-size: 12px; line-height: 1.7; }
+.nodu-cli-command { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 4px; background: var(--theia-textCodeBlock-background); }
+.nodu-cli-command code { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 600px) {
+    .nodu-settings-body, .nodu-components-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .nodu-settings-nav { flex-direction: row; overflow-x: auto; padding: 0 0 8px; border-right: 0; border-bottom: 1px solid var(--theia-editorWidget-border); }
+    .nodu-component-list { padding: 0 0 8px; border-right: 0; border-bottom: 1px solid var(--theia-editorWidget-border); }
+    .nodu-settings-reserve { padding-left: 0; }
+}
+
+/* ---------- build output with capacity ---------- */
+.nodu-c-output { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.nodu-c-output > .nodu-c-log { flex: 1 1 auto; height: auto; min-height: 48px; }
+.nodu-c-output > .nodu-size-section { flex: 0 0 auto; max-height: 55%; overflow: auto; padding: 4px 12px 2px; border-top: 1px solid var(--theia-panel-border); }
+.nodu-c-output > .nodu-size-section .nodu-c-capacity { margin: 2px 0; }
+
+/* ---------- workbench overrides ---------- */
+.nodu-workbench .nodu-observe .scope-text-button { padding: 2px 4px; border-color: transparent; background: transparent; color: var(--theia-textLink-foreground); }
+.nodu-workbench .nodu-observe .scope-text-button:hover:not(:disabled) { background: transparent; text-decoration: underline; }
+.nodu-workbench .nodu-observe-add button { flex: 0 0 auto; white-space: nowrap; }
+.nodu-observe-name { color: var(--theia-foreground); }
+.nodu-settings .nodu-select, .nodu-components .nodu-select { justify-content: flex-start; text-align: left; }
+.nodu-settings-upgrade { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 6px 10px; border: 1px solid var(--theia-editorWidget-border); border-radius: 4px; font-size: 12px; }

@@ -5,6 +5,8 @@
 // for flash-list.json and probe failure metadata, and `json.loads` with the
 // duplicate-key `object_pairs_hook` used for restore-package validation.
 
+use std::fmt::Write as _;
+
 use serde_json::{Map, Value};
 
 use crate::error::{FlashError, Result};
@@ -28,13 +30,14 @@ fn escape_str(text: &str, out: &mut String) {
                 let cp = c as u32;
                 if cp > 0xFFFF {
                     let v = cp - 0x10000;
-                    out.push_str(&format!(
+                    let _ = write!(
+                        out,
                         "\\u{:04x}\\u{:04x}",
                         0xD800 + (v >> 10),
                         0xDC00 + (v & 0x3FF)
-                    ));
+                    );
                 } else {
-                    out.push_str(&format!("\\u{cp:04x}"));
+                    let _ = write!(out, "\\u{cp:04x}");
                 }
             }
         }
@@ -57,7 +60,7 @@ fn dump_number(n: &serde_json::Number, out: &mut String) {
         } else if f.is_infinite() {
             out.push_str(if f > 0.0 { "Infinity" } else { "-Infinity" });
         } else {
-            out.push_str(&format!("{f:?}"));
+            let _ = write!(out, "{f:?}");
         }
     }
 }
@@ -170,6 +173,10 @@ pub fn dumps_sorted_compact(value: &Value) -> String {
 }
 
 /// Lenient `json.loads` (last duplicate wins, like Python's default hook).
+///
+/// # Errors
+///
+/// Returns an error if `text` is not valid JSON.
 pub fn loads(text: &str) -> Result<Value> {
     serde_json::from_str(text).map_err(|_| FlashError::firmware("invalid JSON"))
 }
@@ -192,6 +199,12 @@ impl std::fmt::Display for StrictError {
 
 impl std::error::Error for StrictError {}
 
+/// Parse `text` as strict JSON, rejecting duplicate object keys and trailing tokens.
+///
+/// # Errors
+///
+/// Returns `StrictError` with `cause` set to `"FirmwareError"` if an object
+/// contains duplicate keys, or `"JSONDecodeError"` if `text` is invalid JSON.
 pub fn loads_strict(text: &str) -> std::result::Result<Value, StrictError> {
     let mut parser = Parser {
         bytes: text.as_bytes(),
@@ -213,7 +226,7 @@ struct Parser<'a> {
 }
 
 impl Parser<'_> {
-    fn fail<T>(&self) -> std::result::Result<T, StrictError> {
+    fn fail<T>() -> std::result::Result<T, StrictError> {
         Err(StrictError {
             cause: "JSONDecodeError",
         })
@@ -248,7 +261,7 @@ impl Parser<'_> {
             self.pos += literal.len();
             Ok(())
         } else {
-            self.fail()
+            Self::fail()
         }
     }
 
@@ -271,7 +284,7 @@ impl Parser<'_> {
                 Ok(Value::Null)
             }
             Some(b'-' | b'0'..=b'9') => self.number(),
-            _ => self.fail(),
+            _ => Self::fail(),
         }
     }
 
@@ -286,12 +299,12 @@ impl Parser<'_> {
         loop {
             self.ws();
             if self.peek() != Some(b'"') {
-                return self.fail();
+                return Self::fail();
             }
             let key = self.string()?;
             self.ws();
             if self.take() != Some(b':') {
-                return self.fail();
+                return Self::fail();
             }
             let value = self.value()?;
             // object_pairs_hook=_restore_json_object
@@ -305,7 +318,7 @@ impl Parser<'_> {
             match self.take() {
                 Some(b',') => {}
                 Some(b'}') => return Ok(Value::Object(map)),
-                _ => return self.fail(),
+                _ => return Self::fail(),
             }
         }
     }
@@ -324,7 +337,7 @@ impl Parser<'_> {
             match self.take() {
                 Some(b',') => {}
                 Some(b']') => return Ok(Value::Array(items)),
-                _ => return self.fail(),
+                _ => return Self::fail(),
             }
         }
     }
@@ -334,13 +347,13 @@ impl Parser<'_> {
         let mut out = String::new();
         loop {
             let Some(b) = self.take() else {
-                return self.fail();
+                return Self::fail();
             };
             match b {
                 b'"' => return Ok(out),
                 b'\\' => {
                     let Some(e) = self.take() else {
-                        return self.fail();
+                        return Self::fail();
                     };
                     match e {
                         b'"' => out.push('"'),
@@ -356,37 +369,37 @@ impl Parser<'_> {
                             let cp = if (0xD800..=0xDBFF).contains(&hi) {
                                 // Surrogate pair like Python's strict scanner.
                                 if self.take() != Some(b'\\') || self.take() != Some(b'u') {
-                                    return self.fail();
+                                    return Self::fail();
                                 }
                                 let lo = self.hex4()?;
                                 if !(0xDC00..=0xDFFF).contains(&lo) {
-                                    return self.fail();
+                                    return Self::fail();
                                 }
                                 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)
                             } else if (0xDC00..=0xDFFF).contains(&hi) {
-                                return self.fail();
+                                return Self::fail();
                             } else {
                                 hi
                             };
                             let Some(c) = char::from_u32(cp) else {
-                                return self.fail();
+                                return Self::fail();
                             };
                             out.push(c);
                         }
-                        _ => return self.fail(),
+                        _ => return Self::fail(),
                     }
                 }
-                0x00..=0x1F => return self.fail(),
+                0x00..=0x1F => return Self::fail(),
                 _ => {
                     // Collect one UTF-8 scalar (input is already &str).
                     let start = self.pos - 1;
                     let width = utf8_len(b);
                     let end = start + width;
                     if end > self.bytes.len() {
-                        return self.fail();
+                        return Self::fail();
                     }
                     let Ok(c) = std::str::from_utf8(&self.bytes[start..end]) else {
-                        return self.fail();
+                        return Self::fail();
                     };
                     out.push_str(c);
                     self.pos = end;
@@ -397,7 +410,7 @@ impl Parser<'_> {
 
     fn hex4(&mut self) -> std::result::Result<u32, StrictError> {
         if self.pos + 4 > self.bytes.len() {
-            return self.fail();
+            return Self::fail();
         }
         let mut v = 0u32;
         for &b in &self.bytes[self.pos..self.pos + 4] {
@@ -405,7 +418,7 @@ impl Parser<'_> {
                 b'0'..=b'9' => u32::from(b - b'0'),
                 b'a'..=b'f' => u32::from(b - b'a' + 10),
                 b'A'..=b'F' => u32::from(b - b'A' + 10),
-                _ => return self.fail(),
+                _ => return Self::fail(),
             };
             v = (v << 4) | d;
         }
@@ -426,14 +439,14 @@ impl Parser<'_> {
                     self.pos += 1;
                 }
             }
-            _ => return self.fail(),
+            _ => return Self::fail(),
         }
         let mut float = false;
         if self.peek() == Some(b'.') {
             float = true;
             self.pos += 1;
             if !self.peek().is_some_and(|b| b.is_ascii_digit()) {
-                return self.fail();
+                return Self::fail();
             }
             while self.peek().is_some_and(|b| b.is_ascii_digit()) {
                 self.pos += 1;
@@ -446,7 +459,7 @@ impl Parser<'_> {
                 self.pos += 1;
             }
             if !self.peek().is_some_and(|b| b.is_ascii_digit()) {
-                return self.fail();
+                return Self::fail();
             }
             while self.peek().is_some_and(|b| b.is_ascii_digit()) {
                 self.pos += 1;
@@ -466,7 +479,7 @@ impl Parser<'_> {
         let f: f64 = text.parse().map_err(|_| StrictError {
             cause: "JSONDecodeError",
         })?;
-        serde_json::Number::from_f64(f).map_or_else(|| self.fail(), |n| Ok(Value::Number(n)))
+        serde_json::Number::from_f64(f).map_or_else(Self::fail, |n| Ok(Value::Number(n)))
     }
 }
 

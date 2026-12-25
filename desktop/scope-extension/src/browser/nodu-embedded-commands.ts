@@ -26,6 +26,11 @@ export const C_COMMANDS = {
     checkToolkit: 'nodu.c.check-toolkit',
     finishBoot: 'nodu.c.finish-boot',
     downloadHelp: 'nodu.c.download-help',
+    upgradeBuildFiles: 'nodu.c.upgrade-build-files',
+    addComponent: 'nodu.c.add-component',
+    openManifest: 'nodu.c.open-manifest',
+    observe: 'nodu.c.observe',
+    installCli: 'nodu.cli.install',
 };
 /** 运行 ▾ for C projects; K210 keeps NODU_RUN_MENU (board memory / save to board). */
 export const NODU_C_RUN_MENU = ['nodu-toolbar-run-c'];

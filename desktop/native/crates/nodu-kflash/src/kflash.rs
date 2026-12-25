@@ -62,7 +62,9 @@ fn print_progress_bar(
     callback: &mut dyn FnMut(&str, u64, u64, &str),
 ) {
     let percent = format!("{:.1}", 100.0 * (iteration as f64 / total as f64));
-    let filled = (PROGRESS_BAR_LENGTH as u64 * iteration / total) as usize;
+    let filled = usize::try_from((PROGRESS_BAR_LENGTH as u64 * iteration) / total)
+        .unwrap_or(PROGRESS_BAR_LENGTH)
+        .min(PROGRESS_BAR_LENGTH);
     let bar = "=".repeat(filled) + &"-".repeat(PROGRESS_BAR_LENGTH - filled);
     let text = format!("\r{prefix} |{bar}| {percent}% {suffix}");
     klog(&[text.as_str()], log);
@@ -75,6 +77,17 @@ fn print_progress_bar(
         filename
     };
     callback(kind, iteration, total, suffix);
+}
+
+/// Integer KiB/s throughput matching Python `int(write_len / 1024 / time_delta)`
+/// when `time_delta > 1.0`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "write_len >= 0 and caller checks time_delta > 1.0, so quotient is in 0.0..=u64::MAX"
+)]
+fn kib_per_sec(write_len: u64, time_delta: f64) -> u64 {
+    (write_len as f64 / 1024.0 / time_delta) as u64
 }
 
 /// `KFlash.print_callback` → the worker `printer`: `' '.join(map(str,
@@ -168,11 +181,11 @@ pub struct Loader<'k> {
     kill: &'k AtomicBool,
     closed: bool,
     receive_timeout: Duration,
-    deadline: Option<Instant>,
+    deadline: Instant,
 }
 
 impl<'k> Loader<'k> {
-    pub fn new(port: Box<dyn Transport>, kill: &'k AtomicBool, deadline: Option<Instant>) -> Self {
+    pub fn new(port: Box<dyn Transport>, kill: &'k AtomicBool, deadline: Instant) -> Self {
         Self {
             port,
             kill,
@@ -180,6 +193,13 @@ impl<'k> Loader<'k> {
             receive_timeout: Duration::from_secs_f64(ISP_RECEIVE_TIMEOUT),
             deadline,
         }
+    }
+
+    fn is_non_retryable(error: &FlashError) -> bool {
+        error.is_cancelled()
+            || error.is_fatal_io()
+            || error.message() == "Cancel"
+            || error.message() == DEADLINE_ERROR
     }
 
     fn is_open(&self) -> bool {
@@ -203,7 +223,7 @@ impl<'k> Loader<'k> {
             self.closed = true;
             return Err(dev("Cancel"));
         }
-        if self.deadline.is_some_and(|d| Instant::now() >= d) {
+        if Instant::now() >= self.deadline {
             return self.raise_exception(dev(DEADLINE_ERROR));
         }
         Ok(())
@@ -463,13 +483,21 @@ impl<'k> Loader<'k> {
         let mut retry_count = 0u32;
         loop {
             self.check_kill()?;
-            if self
-                .raw_write(&[0xC0, 0xD2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xC0])
-                .is_err()
+            if let Err(write_err) =
+                self.raw_write(&[0xC0, 0xD2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xC0])
             {
-                return self.raise_exception(dev(error_tuple(&[
-                    "The serial port has been disconnected, please try again, use slow mode, or reduce the baud rate.",
-                ])));
+                if write_err.is_cancelled()
+                    || write_err.message() == "Cancel"
+                    || write_err.message() == DEADLINE_ERROR
+                {
+                    return Err(write_err);
+                }
+                return self.raise_exception(
+                    dev(error_tuple(&[
+                        "The serial port has been disconnected, please try again, use slow mode, or reduce the baud rate.",
+                    ]))
+                    .with_source(write_err),
+                );
             }
             retry_count += 1;
             let (op, reason, _text) = match self.recv_one_return(None) {
@@ -497,6 +525,9 @@ impl<'k> Loader<'k> {
                     }
                 },
                 Err(e) => {
+                    if Self::is_non_retryable(&e) {
+                        return Err(e);
+                    }
                     let which = if e.kind() == ErrorKind::Timeout {
                         "Timeout Error, retrying..."
                     } else {
@@ -619,6 +650,9 @@ impl<'k> Loader<'k> {
                     }
                 },
                 Err(e) => {
+                    if Self::is_non_retryable(&e) {
+                        return Err(e);
+                    }
                     let which = if e.kind() == ErrorKind::Timeout {
                         "Timeout Error, retrying..."
                     } else {
@@ -682,11 +716,13 @@ impl<'k> Loader<'k> {
         let time_start = Instant::now();
         for chunk in data.chunks(1024) {
             self.check_kill()?;
+            let chunk_len =
+                u32::try_from(chunk.len()).map_err(|_| dev("ISP chunk length exceeds u32"))?;
             loop {
                 self.check_kill()?;
                 let mut body = Vec::with_capacity(8 + chunk.len());
                 body.extend_from_slice(&address.to_le_bytes());
-                body.extend_from_slice(&(chunk.len() as u32).to_le_bytes());
+                body.extend_from_slice(&chunk_len.to_le_bytes());
                 body.extend_from_slice(chunk);
                 let crc = crc32(&body);
                 let mut out = Vec::with_capacity(8 + body.len());
@@ -695,16 +731,16 @@ impl<'k> Loader<'k> {
                 out.extend_from_slice(&crc.to_le_bytes());
                 out.extend_from_slice(&body);
                 self.write(&out)?;
-                address += chunk.len() as u32;
+                address += chunk_len;
                 if self.recv_debug(log)? {
                     break;
                 }
             }
             let time_delta = time_start.elapsed().as_secs_f64();
-            write_len += chunk.len() as u64;
+            write_len += u64::from(chunk_len);
             let mut speed = String::new();
             if time_delta > 1.0 {
-                speed = format!("{}kiB/s", (write_len as f64 / 1024.0 / time_delta) as u64);
+                speed = format!("{}kiB/s", kib_per_sec(write_len, time_delta));
             }
             print_progress_bar(
                 write_len,
@@ -731,9 +767,11 @@ impl<'k> Loader<'k> {
     ) -> Result<()> {
         let mut address = address;
         for chunk in data.chunks(size.max(1)) {
+            let chunk_len =
+                u32::try_from(chunk.len()).map_err(|_| dev("Flash frame length exceeds u32"))?;
             let mut body = Vec::with_capacity(8 + chunk.len());
             body.extend_from_slice(&address.to_le_bytes());
-            body.extend_from_slice(&(chunk.len() as u32).to_le_bytes());
+            body.extend_from_slice(&chunk_len.to_le_bytes());
             body.extend_from_slice(chunk);
             let crc = crc32(&body);
             let mut out = Vec::with_capacity(8 + body.len());
@@ -747,14 +785,19 @@ impl<'k> Loader<'k> {
                 retry_count += 1;
                 let parsed = match self.recv_one_return(Some(Duration::from_secs(90))) {
                     Ok(data) => flash_parse(&data).ok(),
-                    Err(_) => None,
+                    Err(e) if e.kind() == ErrorKind::Timeout => None,
+                    Err(e) => return Err(e),
                 };
                 let Some((op, reason, _text)) = parsed else {
-                    // except Exception → reopen-if-closed → continue (the
-                    // upstream retry_count check after `continue` is dead).
+                    if retry_count > MAX_RETRY_TIMES {
+                        return self.raise_exception(dev(error_tuple(&[
+                            "Failed to write to K210's flash",
+                        ])));
+                    }
                     if !self.is_open() {
                         self.reopen();
                     }
+                    std::thread::sleep(Duration::from_millis(100));
                     continue;
                 };
                 if op == 0xD4 && reason == 0xE0 {
@@ -780,7 +823,7 @@ impl<'k> Loader<'k> {
                     std::thread::sleep(Duration::from_millis(100));
                 }
             }
-            address += chunk.len() as u32;
+            address += chunk_len;
         }
         Ok(())
     }
@@ -795,6 +838,9 @@ impl<'k> Loader<'k> {
             retry_count += 1;
             match self.recv_one_return(Some(Duration::from_secs(90))) {
                 Err(e) => {
+                    if Self::is_non_retryable(&e) {
+                        return Err(e);
+                    }
                     // TimeoutError branch vs bare except branch (capital
                     // 'K210' differs between them upstream).
                     let (which, message) = if e.kind() == ErrorKind::Timeout {
@@ -887,7 +933,8 @@ impl<'k> Loader<'k> {
             ],
             log,
         );
-        let firmware_len = firmware_bin.len() as u32;
+        let firmware_len = u32::try_from(firmware_bin.len())
+            .map_err(|_| dev("Firmware image length exceeds u32"))?;
         let mut data = Vec::with_capacity(5 + firmware_bin.len());
         data.push(0x02);
         data.extend_from_slice(&firmware_len.to_le_bytes());
@@ -901,12 +948,14 @@ impl<'k> Loader<'k> {
         for chunk in firmware_with_header.chunks(ISP_FLASH_DATA_FRAME_SIZE) {
             self.check_kill()?;
             let chunk_len = chunk.len();
-            self.dump_to_flash(chunk, write_len as u32, chunk_len, log)?;
+            let write_offset =
+                u32::try_from(write_len).map_err(|_| dev("Flash write offset exceeds u32"))?;
+            self.dump_to_flash(chunk, write_offset, chunk_len, log)?;
             write_len += chunk_len as u64;
             let time_delta = time_start.elapsed().as_secs_f64();
             let mut speed = String::new();
             if time_delta > 1.0 {
-                speed = format!("{}kiB/s", (write_len as f64 / 1024.0 / time_delta) as u64);
+                speed = format!("{}kiB/s", kib_per_sec(write_len, time_delta));
             }
             print_progress_bar(
                 write_len,
@@ -930,6 +979,12 @@ impl<'k> Loader<'k> {
 /// `KFlash.killProcess`/`loader._kill_process` — the worker never sets it
 /// today (flash_in_progress already blocks stop/disconnect). The worker
 /// supplies its operation deadline; each read/write and retry observes it.
+///
+/// # Errors
+///
+/// Returns an error if `deadline` has expired, `kill` is set, `open_port` or
+/// reading `file` fails, `file` is an unsupported `.kfpkg` or ELF archive, ISP
+/// auto-detection or bootloader installation fails, or writing to flash fails.
 pub fn process(
     open_port: impl FnOnce(&str) -> io::Result<Box<dyn Transport>>,
     port: &str,
@@ -937,16 +992,16 @@ pub fn process(
     progress: &mut dyn FnMut(&str, u64, u64, &str),
     log: &mut dyn FnMut(&str),
     kill: &AtomicBool,
-    deadline: Option<Instant>,
+    deadline: Instant,
 ) -> Result<()> {
-    if deadline.is_some_and(|d| Instant::now() >= d) {
+    if Instant::now() >= deadline {
         return Err(dev(DEADLINE_ERROR));
     }
     // args.noansi → BASH_TIPS emptied; INFO/WARN/ERROR are plain tags.
     klog(&["[INFO]", "ANSI colors not used"], log);
     // args.port != 'DEFAULT' → manual path.
     klog(&["[INFO]", "COM Port Selected Manually: ", port], log);
-    let transport = open_port(port).map_err(|e| FlashError::device(e.to_string()))?;
+    let transport = open_port(port).map_err(FlashError::from)?;
     let mut loader = Loader::new(transport, kill, deadline);
     klog(
         &[
@@ -972,20 +1027,19 @@ pub fn process(
         let n = f.read(&mut header).map_err(FlashError::from)?;
         let header = &header[..n];
         if header.starts_with(b"PK") {
-            if file.extension().and_then(|e| e.to_str()) != Some("kfpkg") {
-                klog(
-                    &[
-                        "[INFO]",
-                        "Find a zip file, but not with ext .kfpkg:",
-                        &file.display().to_string(),
-                    ],
-                    log,
-                );
-            } else {
+            if file.extension().and_then(|e| e.to_str()) == Some("kfpkg") {
                 return Err(dev(
                     "The reviewed writer only accepts the pinned .bin image; kfpkg extraction is not ported.",
                 ));
             }
+            klog(
+                &[
+                    "[INFO]",
+                    "Find a zip file, but not with ext .kfpkg:",
+                    &file.display().to_string(),
+                ],
+                log,
+            );
         }
         if header.starts_with(b"\x7fELF") {
             return Err(dev(error_tuple(&[
@@ -1041,12 +1095,16 @@ pub fn process(
                             }
                             continue;
                         }
+                        if e.is_cancelled()
+                            || e.message() == "Cancel"
+                            || e.message() == DEADLINE_ERROR
+                        {
+                            return Err(e);
+                        }
                         // `except Exception as e` → 'Greeting fail'.
                         klog(&[], log);
-                        return Err(dev(format!(
-                            "Greeting fail, check serial port ({})",
-                            e.message()
-                        )));
+                        let msg = format!("Greeting fail, check serial port ({})", e.message());
+                        return Err(dev(msg).with_source(e));
                     }
                 }
             }
@@ -1071,7 +1129,7 @@ pub fn process(
         // `self.loader._port.baudrate = 115200`.
         loader
             .port
-            .set_baud_rate(115200)
+            .set_baud_rate(115_200)
             .map_err(FlashError::from)?;
         klog(&["[INFO]", "Wait For 0.1 second for ISP to Boot"], log);
         std::thread::sleep(Duration::from_millis(100));
@@ -1122,7 +1180,7 @@ mod tests {
     fn expired_writer_deadline_never_sends_flash_data() {
         let transport = MemoryTransport::new();
         let kill = AtomicBool::new(false);
-        let mut loader = Loader::new(Box::new(transport.clone()), &kill, Some(Instant::now()));
+        let mut loader = Loader::new(Box::new(transport.clone()), &kill, Instant::now());
         let failure = loader
             .dump_to_flash(&[1, 2, 3], 0, 3, &mut |_| {})
             .unwrap_err();
@@ -1137,7 +1195,7 @@ mod tests {
         let mut loader = Loader::new(
             Box::new(transport),
             &kill,
-            Some(Instant::now() + Duration::from_millis(10)),
+            Instant::now() + Duration::from_millis(10),
         );
         let failure = loader
             .recv_one_return(Some(Duration::from_secs(90)))
@@ -1153,7 +1211,7 @@ mod tests {
         let mut loader = Loader::new(
             Box::new(transport.clone()),
             &kill,
-            Some(Instant::now() + Duration::from_secs(1)),
+            Instant::now() + Duration::from_secs(1),
         );
         let failure = loader
             .dump_to_flash(&[0x11, 0x22, 0x33, 0x44], 0, 2, &mut |_| {})
@@ -1175,7 +1233,7 @@ mod tests {
         let mut loader = Loader::new(
             Box::new(transport.clone()),
             &kill,
-            Some(Instant::now() + Duration::from_millis(250)),
+            Instant::now() + Duration::from_millis(250),
         );
         let failure = loader
             .dump_to_flash(&[0x11, 0x22], 0, 2, &mut |_| {})
@@ -1187,5 +1245,68 @@ mod tests {
                 && written.ends_with(&[0xC0])
                 && !written.windows(2).any(|pair| pair == [0xC0, 0xC0])
         );
+    }
+
+    #[test]
+    fn fatal_io_error_during_dump_to_flash_propagates_with_source() {
+        use std::error::Error as _;
+        use std::sync::atomic::AtomicUsize;
+
+        struct BrokenReadTransport {
+            writes: Arc<AtomicUsize>,
+        }
+        use std::sync::Arc;
+        impl Transport for BrokenReadTransport {
+            fn in_waiting(&mut self) -> io::Result<usize> {
+                Ok(0)
+            }
+            fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "usb serial unplugged",
+                ))
+            }
+            fn write_all(&mut self, _buf: &[u8]) -> io::Result<()> {
+                self.writes.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn reset_input_buffer(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+            fn set_baud_rate(&mut self, _baud: u32) -> io::Result<()> {
+                Ok(())
+            }
+            fn unread(&mut self, _data: &[u8]) {}
+            fn set_dtr(&mut self, _level: bool) -> io::Result<()> {
+                Ok(())
+            }
+            fn set_rts(&mut self, _level: bool) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let writes = Arc::new(AtomicUsize::new(0));
+        let kill = AtomicBool::new(false);
+        let mut loader = Loader::new(
+            Box::new(BrokenReadTransport {
+                writes: writes.clone(),
+            }),
+            &kill,
+            Instant::now() + Duration::from_secs(30),
+        );
+        let err = loader
+            .dump_to_flash(&[0xAA, 0xBB], 0, 2, &mut |_| {})
+            .expect_err("BrokenPipe on read must abort immediately");
+        assert_eq!(writes.load(Ordering::SeqCst), 1, "must not retry fatal I/O");
+        assert!(err.is_fatal_io());
+        let io_err = err
+            .source()
+            .expect("source retained")
+            .downcast_ref::<io::Error>()
+            .expect("io::Error source");
+        assert_eq!(io_err.kind(), io::ErrorKind::BrokenPipe);
     }
 }

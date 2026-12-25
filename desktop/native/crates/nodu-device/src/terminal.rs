@@ -12,6 +12,7 @@
 //! writes ever happen here. Ctrl-] (0x1d) exits locally; every other byte,
 //! including Ctrl-C/Ctrl-D/Ctrl-R/Ctrl-E, is forwarded unchanged.
 
+use std::fmt;
 use std::io::{self, ErrorKind, IsTerminal, Read, Write};
 use std::net::{
     IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket,
@@ -79,11 +80,23 @@ options:
 keys: Ctrl-] exits locally; Ctrl-C / Ctrl-D / Ctrl-R / Ctrl-E are forwarded.
 ";
 
-fn bad(message: impl Into<String>) -> String {
-    message.into()
+/// CLI argument validation error returned by [`parse`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseArgsError(String);
+
+impl fmt::Display for ParseArgsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
 }
 
-fn timeout_ms(value: &str, name: &str) -> Result<Duration, String> {
+impl std::error::Error for ParseArgsError {}
+
+fn bad(message: impl Into<String>) -> ParseArgsError {
+    ParseArgsError(message.into())
+}
+
+fn timeout_ms(value: &str, name: &str) -> Result<Duration, ParseArgsError> {
     let ms: u64 = value.parse().map_err(|_| {
         bad(format!(
             "{name} expects a millisecond number, got {value:?}."
@@ -97,7 +110,7 @@ fn timeout_ms(value: &str, name: &str) -> Result<Duration, String> {
     Ok(Duration::from_millis(ms))
 }
 
-fn clean_host(host: &str) -> Result<String, String> {
+fn clean_host(host: &str) -> Result<String, ParseArgsError> {
     let host = host
         .strip_prefix('[')
         .and_then(|h| h.strip_suffix(']'))
@@ -110,7 +123,7 @@ fn clean_host(host: &str) -> Result<String, String> {
 
 /// `port:baud` split from the RIGHT so Windows paths (`COM5:115200` keeps one
 /// colon anyway) and odd port names still resolve.
-fn serial_parts(endpoint: &str) -> Result<(String, u32), String> {
+fn serial_parts(endpoint: &str) -> Result<(String, u32), ParseArgsError> {
     let (port, baud) = endpoint
         .rsplit_once(':')
         .ok_or_else(|| bad("serial endpoint must be <port:baud>."))?;
@@ -130,7 +143,7 @@ fn serial_parts(endpoint: &str) -> Result<(String, u32), String> {
 
 /// `host:port` split from the RIGHT so `[::1]:9000` keeps its colon inside the
 /// brackets. Client ports are 1..=65535.
-fn client_parts(endpoint: &str) -> Result<(String, u16), String> {
+fn client_parts(endpoint: &str) -> Result<(String, u16), ParseArgsError> {
     let (host, port) = endpoint
         .rsplit_once(':')
         .ok_or_else(|| bad("client endpoint must be <host:port>."))?;
@@ -144,7 +157,7 @@ fn client_parts(endpoint: &str) -> Result<(String, u16), String> {
     Ok((host, port))
 }
 
-fn server_parts(endpoint: &str) -> Result<u16, String> {
+fn server_parts(endpoint: &str) -> Result<u16, ParseArgsError> {
     endpoint.parse().map_err(|_| {
         bad(format!(
             "server endpoint must be a port number 0-65535, got {endpoint:?}."
@@ -154,7 +167,14 @@ fn server_parts(endpoint: &str) -> Result<u16, String> {
 
 /// Parse CLI args (program name excluded). Exactly one mode flag; unknown or
 /// missing arguments are an error — never guessed.
-pub fn parse(args: &[String]) -> Result<Options, String> {
+///
+/// # Errors
+///
+/// Returns `ParseArgsError` if `--help` or `-h` is passed, zero or multiple
+/// `-open_*_terminal` mode flags are given, a flag is unknown or missing its
+/// value, or an endpoint, bind address, baud rate, timeout, or board ID fails
+/// validation.
+pub fn parse(args: &[String]) -> Result<Options, ParseArgsError> {
     let mut mode: Option<(Mode, String)> = None;
     let mut bind: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let mut reset_board: Option<u8> = None;
@@ -189,7 +209,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             continue;
         }
         i += 1;
-        let value = |name: &str| -> Result<String, String> {
+        let value = |name: &str| -> Result<String, ParseArgsError> {
             let v = args
                 .get(i)
                 .ok_or_else(|| bad(format!("{name} requires a value.")))?;
@@ -282,7 +302,7 @@ enum Stdin {
 }
 
 /// Reader thread: bounded chunks into a small channel, EOF reported once.
-fn stdin_reader(tx: SyncSender<Stdin>) {
+fn stdin_reader(tx: &SyncSender<Stdin>) {
     let mut stdin = io::stdin();
     let mut buf = [0u8; CHUNK];
     loop {
@@ -395,7 +415,7 @@ fn resolve(host: &str, port: u16, deadline: Duration) -> io::Result<Vec<SocketAd
     });
     rx.recv_timeout(deadline)
         .map_err(|_| io::Error::new(ErrorKind::TimedOut, "name resolution timed out"))?
-        .map(|addrs| addrs.collect())
+        .map(std::iter::Iterator::collect)
         .map_err(io::Error::other)
 }
 
@@ -627,10 +647,10 @@ fn serial_session(options: &Options, rx: &Receiver<Stdin>) -> io::Result<()> {
     let _lock = PortLock::acquire(&port).map_err(io::Error::other)?;
     let mut transport = SerialTransport::open(&port, baud)?;
     if let Some(board) = options.reset_board {
-        for (dtr, rts, hold) in reset_sequence(board).map_err(io::Error::other)? {
-            transport.set_dtr(dtr)?;
-            transport.set_rts(rts)?;
-            thread::sleep(hold);
+        for step in reset_sequence(board).map_err(io::Error::other)? {
+            transport.set_dtr(step.dtr.is_asserted())?;
+            transport.set_rts(step.rts.is_asserted())?;
+            thread::sleep(step.hold);
         }
     } else {
         // Original terminal open asserts DTR and performs no reset.
@@ -675,10 +695,17 @@ fn serial_session(options: &Options, rx: &Receiver<Stdin>) -> io::Result<()> {
 
 /// Run the terminal until Ctrl-] or stdin EOF. All I/O errors surface to the
 /// caller; dropping handles closes FDs and releases the port lock.
+///
+/// # Errors
+///
+/// Returns an `io::Error` if enabling raw terminal mode, acquiring the serial
+/// port lock, opening or binding the requested endpoint, or transferring bytes
+/// fails.
+#[allow(clippy::needless_pass_by_value)]
 pub fn run(options: Options) -> io::Result<()> {
     let _raw = RawMode::enable()?;
     let (tx, rx) = sync_channel::<Stdin>(STDIN_CHANNEL);
-    thread::spawn(move || stdin_reader(tx));
+    thread::spawn(move || stdin_reader(&tx));
     match options.mode {
         Mode::Serial => serial_session(&options, &rx),
         Mode::TcpClient => {

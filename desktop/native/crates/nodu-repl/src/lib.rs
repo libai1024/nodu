@@ -29,6 +29,11 @@ pub const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
 #[derive(Debug)]
 pub enum ReplError {
     Device(String),
+    /// Device/serial failure retaining the underlying OS or transport I/O error.
+    Io {
+        message: String,
+        source: io::Error,
+    },
     Cancelled(String),
     Protocol(String),
     /// A caller-supplied deadline or cancellation fired before any bytes
@@ -40,6 +45,12 @@ pub enum ReplError {
 impl ReplError {
     pub fn device(message: impl Into<String>) -> Self {
         Self::Device(message.into())
+    }
+    pub fn device_io(message: impl Into<String>, source: io::Error) -> Self {
+        Self::Io {
+            message: message.into(),
+            source,
+        }
     }
     pub fn cancelled() -> Self {
         Self::Cancelled("Operation cancelled by stop, disconnect, or worker shutdown.".into())
@@ -56,6 +67,9 @@ impl ReplError {
     pub fn is_timeout(&self) -> bool {
         matches!(self, Self::Timeout(_))
     }
+    pub fn is_io(&self) -> bool {
+        matches!(self, Self::Io { .. })
+    }
     pub fn timeout(message: impl Into<String>) -> Self {
         Self::Timeout(message.into())
     }
@@ -64,22 +78,33 @@ impl ReplError {
 impl fmt::Display for ReplError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Device(m) | Self::Cancelled(m) | Self::Protocol(m) | Self::Timeout(m) => {
-                f.write_str(m)
-            }
+            Self::Device(m)
+            | Self::Io { message: m, .. }
+            | Self::Cancelled(m)
+            | Self::Protocol(m)
+            | Self::Timeout(m) => f.write_str(m),
         }
     }
 }
 
-impl std::error::Error for ReplError {}
+impl std::error::Error for ReplError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            Self::Device(_) | Self::Cancelled(_) | Self::Protocol(_) | Self::Timeout(_) => None,
+        }
+    }
+}
 
 impl From<io::Error> for ReplError {
-    fn from(e: io::Error) -> Self {
-        Self::Device(if e.to_string().is_empty() {
+    fn from(source: io::Error) -> Self {
+        let text = source.to_string();
+        let message = if text.is_empty() {
             "serial I/O failed".into()
         } else {
-            e.to_string()
-        })
+            text
+        };
+        Self::Io { message, source }
     }
 }
 
@@ -110,6 +135,11 @@ impl<'t> Session<'t> {
         }
     }
 
+    /// Invokes the session's cancellation and deadline callback.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if the caller's check callback reports cancellation or timeout.
     pub fn check(&self) -> Result<(), ReplError> {
         (self.check)()
     }
@@ -118,6 +148,11 @@ impl<'t> Session<'t> {
     /// ending itself is stripped, exactly like the Python `read_until`.
     /// `data_consumer` receives all bytes except a trailing
     /// `len(ending)`-byte holdback.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if [`Self::check`] aborts, the underlying transport fails, or
+    /// buffered output exceeds [`MAX_OUTPUT_BYTES`].
     #[allow(clippy::type_complexity)]
     pub fn read_until(
         &mut self,
@@ -183,6 +218,11 @@ impl<'t> Session<'t> {
 
     /// Upload `command` and wait for `OK`; output follows via `follow`.
     /// Ported from mpremote `exec_raw_no_follow` (256-byte chunks, 10 ms pace).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if [`Self::check`] aborts, transport I/O fails, waiting for the
+    /// raw-REPL `>` prompt times out, or the board does not acknowledge with `OK`.
     pub fn exec_raw_no_follow(&mut self, command: &[u8]) -> Result<(), ReplError> {
         let prompt = self.read_until(b">", Some(Duration::from_secs(10)), None, None)?;
         if !prompt.ends_with(b">") {
@@ -218,6 +258,11 @@ impl<'t> Session<'t> {
     /// (the CH340 may still be booting; a second Ctrl-C can cancel a pending
     /// interrupt, so only one is sent per interval), then `\r\x03` + input
     /// flush + `\r\x01` + wait for the raw banner.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if [`Self::check`] aborts, transport I/O fails, or waiting for
+    /// the normal `>>>` prompt or raw-REPL banner times out.
     pub fn enter_raw_repl(&mut self, timeout_overall: Duration) -> Result<(), ReplError> {
         let deadline = Instant::now() + timeout_overall;
         let mut received: Vec<u8> = Vec::new();
@@ -274,6 +319,11 @@ impl<'t> Session<'t> {
     }
 
     /// Two-stage `follow`: stdout ends at `\x04`, stderr at `\x04`, prompt `>`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if [`Self::check`] aborts, transport I/O fails, output exceeds
+    /// [`MAX_OUTPUT_BYTES`], or stdout/stderr fails to terminate with `\x04` within `timeout`.
     pub fn follow(&mut self, timeout: Duration) -> Result<(Vec<u8>, Vec<u8>), ReplError> {
         let output = self.read_until(b"\x04", Some(timeout), None, None)?;
         if !output.ends_with(b"\x04") {
@@ -296,21 +346,36 @@ impl<'t> Session<'t> {
     }
 
     /// `exec_raw`: upload then follow both streams.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if [`Self::exec_raw_no_follow`] or [`Self::follow`] fails.
     pub fn exec_raw(
         &mut self,
         command: &str,
         timeout: Duration,
     ) -> Result<(Vec<u8>, Vec<u8>), ReplError> {
+        struct TimeoutGuard<'s, 't> {
+            session: &'s mut Session<'t>,
+            previous: Duration,
+        }
+        impl Drop for TimeoutGuard<'_, '_> {
+            fn drop(&mut self) {
+                self.session.operation_timeout = self.previous;
+            }
+        }
+
         // Python parity: the transport-level operation_timeout is replaced
-        // outright for the duration of the transaction, then restored.
+        // outright for the duration of the transaction, then restored even if
+        // an error or panic unwinds the stack.
         let previous = self.operation_timeout;
         self.operation_timeout = timeout;
-        let result = (|| {
-            self.exec_raw_no_follow(command.as_bytes())?;
-            self.follow(timeout)
-        })();
-        self.operation_timeout = previous;
-        result
+        let guard = TimeoutGuard {
+            session: self,
+            previous,
+        };
+        guard.session.exec_raw_no_follow(command.as_bytes())?;
+        guard.session.follow(timeout)
     }
 }
 
@@ -377,6 +442,37 @@ mod tests {
         assert!(pyrepr::parse("os.system('x')").is_err());
         assert!(pyrepr::parse("(1,").is_err());
         assert!(pyrepr::parse("").is_err());
+    }
+
+    #[test]
+    fn repl_error_preserves_io_source() {
+        use std::error::Error as _;
+
+        let err = ReplError::from(io::Error::new(io::ErrorKind::BrokenPipe, "cable unplugged"));
+        assert!(err.is_io());
+        assert_eq!(err.to_string(), "cable unplugged");
+        let source = err
+            .source()
+            .expect("io::Error source must be retained")
+            .downcast_ref::<io::Error>()
+            .expect("source must downcast to io::Error");
+        assert_eq!(source.kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    #[test]
+    fn exec_raw_restores_operation_timeout_on_unwind() {
+        let mut t = MemoryTransport::new();
+        t.feed(b">");
+        let check: Check = std::sync::Arc::new(|| panic!("boom inside check"));
+        let mut s = Session::new(&mut t, check);
+        let original = Duration::from_secs(17);
+        s.operation_timeout = original;
+
+        let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = s.exec_raw("1+1", Duration::from_millis(50));
+        }));
+        assert!(unwind.is_err());
+        assert_eq!(s.operation_timeout, original);
     }
 }
 

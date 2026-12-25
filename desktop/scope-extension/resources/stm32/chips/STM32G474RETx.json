@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "id": "STM32G474RETx",
+  "name": "STM32G474RET6",
+  "vendor": "StMicroelectronics",
+  "family": "g4",
+  "series": "STM32G4xx",
+  "define": "STM32G474xx",
+  "core": "Cortex-M4F",
+  "cpuFlags": [
+    "-mcpu=cortex-m4",
+    "-mfpu=fpv4-sp-d16",
+    "-mfloat-abi=hard"
+  ],
+  "flash": {
+    "base": 134217728,
+    "size": 524288,
+    "eraseUnit": "双 Bank 2×128×2 KB 页",
+    "pageSize": 2048,
+    "banks": [
+      {
+        "bank": 1,
+        "offset": 0,
+        "pageSize": 2048,
+        "pageCount": 128
+      },
+      {
+        "bank": 2,
+        "offset": 262144,
+        "pageSize": 2048,
+        "pageCount": 128
+      }
+    ],
+    "optionGuard": {
+      "register": 1073881120,
+      "mask": 4194304,
+      "expected": 4194304,
+      "mode": "dual-bank",
+      "description": "FLASH_OPTR.DBANK == 1 (dual-bank 2×128×2 KiB pages)"
+    },
+    "singleBankAlternate": {
+      "eraseUnit": "单 Bank 128×4 KB 页",
+      "pageSize": 4096,
+      "optionGuard": {
+        "register": 1073881120,
+        "mask": 4194304,
+        "expected": 0,
+        "mode": "single-bank",
+        "description": "FLASH_OPTR.DBANK == 0 (single-bank 4 KiB pages)"
+      }
+    }
+  },
+  "ram": {
+    "base": 536870912,
+    "size": 98304,
+    "ccm": {
+      "base": 268435456,
+      "size": 32768
+    }
+  },
+  "memoryRegions": [
+    {
+      "kind": "Flash",
+      "name": "FLASH",
+      "base": 134217728,
+      "size": 524288,
+      "capabilities": [
+        "read",
+        "execute"
+      ]
+    },
+    {
+      "kind": "MainRam",
+      "name": "SRAM",
+      "base": 536870912,
+      "size": 98304,
+      "capabilities": [
+        "read",
+        "write",
+        "execute",
+        "dma"
+      ]
+    },
+    {
+      "kind": "Ccm",
+      "name": "CCM",
+      "base": 268435456,
+      "size": 32768,
+      "capabilities": [
+        "read",
+        "write",
+        "execute"
+      ]
+    }
+  ],
+  "deviceId": 1129,
+  "registers": {
+    "idcode": 3758366720,
+    "flashSize": 536835552,
+    "uid": 536835472,
+    "rdp": {
+      "address": 1073881120,
+      "mask": 255,
+      "level0": 170
+    }
+  },
+  "openocdTarget": "target/stm32g4x.cfg",
+  "bootUart": {
+    "instance": "USART1",
+    "tx": "PA9",
+    "rx": "PA10"
+  },
+  "notes": "Category 3 512 KB Flash 受 FLASH_OPTR.DBANK（0x40022020 bit 22）控制：默认 DBANK=1 为双 Bank 2×128×2 KB 页，DBANK=0 为单 Bank 128×4 KB 页；96 KB 主 SRAM + 32 KB CCM（可执行，不走通用 DMA）。",
+  "gpioPorts": "ABCDEFG",
+  "elfCpu": "7E-M",
+  "ramKiB": 96
+}

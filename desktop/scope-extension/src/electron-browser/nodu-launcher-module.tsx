@@ -2,6 +2,11 @@
 import * as React from '@theia/core/shared/react';
 import { createRoot, Root } from '@theia/core/shared/react-dom/client';
 import { ContainerModule, inject, injectable } from '@theia/core/shared/inversify';
+import { DisposableCollection } from '@theia/core/lib/common/disposable';
+import { QuickPickService } from '@theia/core/lib/common/quick-pick-service';
+import { MessageService } from '@theia/core/lib/common/message-service';
+import { NODU_PROJECT_MENU, ScopeToolbar } from '../browser/scope-workbench';
+import { NoduProfessionalSettings } from '../browser/nodu-professional-settings';
 import { CommandContribution, CommandRegistry, MenuContribution, MenuModelRegistry } from '@theia/core/lib/common';
 import { CommonCommands, CommonMenus, FrontendApplicationContribution } from '@theia/core/lib/browser';
 import { PreferenceContribution } from '@theia/core/lib/common/preferences/preference-schema';
@@ -20,6 +25,7 @@ import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog';
 import URI from '@theia/core/lib/common/uri';
 import { NoduEmbeddedModel } from '../browser/nodu-embedded-model';
 import { NODU_LAUNCHER_MAIN_PATH, NODU_LAUNCHER_QUERY, NODU_PROJECTS_PATH, NODU_REOPEN_LAST_PREF, NoduLauncherMain, NoduProjectsService } from '../common/nodu-launcher-protocol';
+import { NODU_UPDATE_MAIN_PATH, NoduUpdateMain, type NoduUpdateSnapshot } from '../common/nodu-update-protocol';
 import { Launcher } from './nodu-launcher-view';
 import '../../style/launcher.css';
 import '../../style/project-icon.css';
@@ -49,7 +55,7 @@ class LauncherWorkspaceService extends WorkspaceService {
 }
 
 @injectable()
-class LauncherContribution implements FrontendApplicationContribution, CommandContribution, MenuContribution {
+export class LauncherContribution implements FrontendApplicationContribution, CommandContribution, MenuContribution {
     @inject(NoduLauncherMain) protected readonly main!: NoduLauncherMain;
     @inject(NoduProjectsService) protected readonly projects!: NoduProjectsService;
     @inject(FileDialogService) protected readonly dialogs!: FileDialogService;
@@ -58,9 +64,39 @@ class LauncherContribution implements FrontendApplicationContribution, CommandCo
     @inject(ThemeService) protected readonly themes!: ThemeService;
     @inject(PreferenceService) protected readonly preferences!: PreferenceService;
     @inject(ApplicationServer) protected readonly appServer!: ApplicationServer;
+    @inject(QuickPickService) protected readonly quickPick!: QuickPickService;
+    @inject(MessageService) protected readonly messages!: MessageService;
+    @inject(NoduUpdateMain) protected readonly updater!: NoduUpdateMain;
+    @inject(ScopeToolbar) protected readonly toolbar!: ScopeToolbar;
+    @inject(NoduProfessionalSettings) protected readonly professionalSettings!: NoduProfessionalSettings;
+    private registry?: CommandRegistry;
+    private menuRegistry?: MenuModelRegistry;
+    private readonly recentEntries = new DisposableCollection();
+    private readonly subscriptions = new DisposableCollection();
+    private recentGeneration = 0;
     private root?: Root;
+    private updateSnapshot?: NoduUpdateSnapshot;
     async onStart(): Promise<void> {
+        const refresh = (): void => {
+            void this.refreshRecent();
+            if (isLauncher()) { void this.refreshLauncherUpdate(); }
+            else { void this.toolbar.refreshUpdate(); }
+        };
+        window.addEventListener('focus', refresh);
+        this.subscriptions.push({ dispose: () => window.removeEventListener('focus', refresh) });
+        const settleTimer = window.setTimeout(() => {
+            if (isLauncher()) { void this.refreshLauncherUpdate(); }
+            else { void this.toolbar.refreshUpdate(); }
+        }, 5000);
+        this.subscriptions.push({ dispose: () => window.clearTimeout(settleTimer) });
+        this.subscriptions.push(this.workspace.onWorkspaceChanged(roots => {
+            const path = roots[0]?.resource.path.fsPath();
+            void (path ? this.projects.touch(path) : Promise.resolve()).then(() => this.refreshRecent());
+        }));
+        void this.refreshRecent();
         if (!isLauncher()) {
+            this.toolbar.setUpdater(this.updater);
+            this.professionalSettings.setUpdater(this.updater);
             const project = (await this.workspace.roots)[0]?.resource;
             if (project) { await this.projects.touch(project.path.fsPath()).catch(() => undefined); }
             return;
@@ -69,18 +105,79 @@ class LauncherContribution implements FrontendApplicationContribution, CommandCo
         const host = document.createElement('div');
         host.id = 'nodu-launcher'; document.body.appendChild(host);
         this.root = createRoot(host);
-        this.root.render(<Launcher projects={this.projects} open={(path, keepLauncher) => this.main.openProject(path, { keepLauncher })}
-            reveal={async path => window.electronTheiaCore.showItemInFolder(path)} browse={() => this.openFolder()} themes={this.themes}
-            model={this.model} dialogs={this.dialogs} preferences={this.preferences} application={this.appServer} />);
+        this.renderLauncher();
+        void this.refreshLauncherUpdate();
         document.getElementById('theia-app-shell')?.setAttribute('inert', '');
     }
-    onStop(): void { this.root?.unmount(); }
+    private renderLauncher(): void {
+        if (!this.root) { return; }
+        this.root.render(<Launcher projects={this.projects} open={(path, keepLauncher) => this.openSelected(path, keepLauncher)}
+            reveal={async path => window.electronTheiaCore.showItemInFolder(path)} browse={() => this.openFolder()} themes={this.themes}
+            model={this.model} dialogs={this.dialogs} preferences={this.preferences} application={this.appServer}
+            updateSnapshot={this.updateSnapshot}
+            onCheckUpdate={() => this.checkLauncherUpdate()}
+            onApplyUpdate={() => this.applyLauncherUpdate()} />);
+    }
+    private async refreshLauncherUpdate(): Promise<void> {
+        try {
+            this.updateSnapshot = await this.updater.getSnapshot();
+            this.renderLauncher();
+        } catch { /* Silent background update state must never disrupt launcher startup. */ }
+    }
+    private async checkLauncherUpdate(): Promise<void> {
+        this.updateSnapshot = await this.updater.checkAndStage({ manual: true });
+        this.renderLauncher();
+    }
+    private async applyLauncherUpdate(): Promise<void> {
+        this.updateSnapshot = await this.updater.applyStaged();
+        this.renderLauncher();
+    }
+    onStop(): void { this.recentGeneration++; this.root?.unmount(); this.root = undefined; this.subscriptions.dispose(); this.recentEntries.dispose(); }
     private async openFolder(): Promise<void> {
-        const chosen = await this.dialogs.showOpenDialog({ title: '打开项目', canSelectFolders: true, canSelectFiles: false, openLabel: '打开' });
+        const chosen = await this.dialogs.showOpenDialog({ title: '打开项目（文件夹、nodu.json 或 Keil 工程）', canSelectFolders: true, canSelectFiles: true, openLabel: '打开' });
         const uri = Array.isArray(chosen) ? chosen[0] : chosen;
-        if (uri) { await this.main.openProject(uri.path.fsPath()); }
+        if (uri) { await this.openSelected(uri.path.fsPath()); }
+    }
+    async openSelected(path: string, keepLauncher?: boolean): Promise<void> {
+        try {
+            const inspected = await this.projects.inspect(path);
+            let chosen = inspected.candidates.length === 1 ? inspected.candidates[0].path : inspected.folder;
+            if (inspected.candidates.length > 1) {
+                const pick = await this.quickPick.show(inspected.candidates.map(p => ({ label: p.name, description: p.tag, detail: p.path, path: p.path })), { title: '选择项目', placeholder: '此目录包含多个项目，请选择要打开的项目' });
+                if (!pick) return;
+                chosen = pick.path;
+            }
+            await this.main.openProject(chosen, { keepLauncher });
+            await this.projects.touch(chosen).catch(() => undefined);
+            await this.refreshRecent();
+        } catch (error) { void this.messages.error(`项目未打开：${error instanceof Error ? error.message : String(error)}`); }
+    }
+    async refreshRecent(): Promise<void> {
+        if (!this.registry || !this.menuRegistry) return;
+        const generation = ++this.recentGeneration;
+        try {
+            const rows = await this.projects.recent();
+            if (generation !== this.recentGeneration) return;
+            this.recentEntries.dispose();
+            for (const [index, row] of rows.slice(0, 15).entries()) {
+                const id = `nodu.project.recent.${index}`;
+                this.recentEntries.push(this.registry.registerCommand({ id, label: `${row.name}${row.missing ? '（找不到）' : ''}` }, {
+                    execute: () => this.openSelected(row.path), isEnabled: () => !row.missing,
+                }));
+                for (const menu of [CommonMenus.FILE, NODU_PROJECT_MENU]) {
+                    this.recentEntries.push(this.menuRegistry.registerMenuAction([...menu, '1_projects', 'recent', '0_items'], { commandId: id, order: String(index).padStart(2, '0') }));
+                }
+            }
+            if (!rows.length) for (const menu of [CommonMenus.FILE, NODU_PROJECT_MENU]) {
+                this.recentEntries.push(this.menuRegistry.registerMenuAction([...menu, '1_projects', 'recent', '0_items'], { commandId: 'nodu.project.noRecents' }));
+            }
+        } catch { /* A read-only or unavailable profile must not prevent opening a project. */ }
     }
     registerCommands(commands: CommandRegistry): void {
+        this.registry = commands;
+        commands.registerCommand({ id: 'nodu.project.open', label: '打开项目…', category: 'Nodu' }, { execute: () => this.openFolder() });
+        commands.registerCommand({ id: 'nodu.project.noRecents', label: '暂无最近项目' }, { execute() {}, isEnabled: () => false });
+
         commands.registerHandler(CommonCommands.FIND.id, {
             isEnabled: isLauncher, isVisible: isLauncher,
             execute: () => document.querySelector<HTMLInputElement>('#nodu-launcher input[type=search]')?.focus(),
@@ -88,6 +185,11 @@ class LauncherContribution implements FrontendApplicationContribution, CommandCo
         commands.registerCommand({ id: 'nodu.launcher', label: '工作台', category: 'Nodu' }, { execute: () => this.main.showLauncher() });
     }
     registerMenus(menus: MenuModelRegistry): void {
+        this.menuRegistry = menus;
+        for (const menu of [CommonMenus.FILE, NODU_PROJECT_MENU]) {
+            menus.registerMenuAction([...menu, '1_projects'], { commandId: 'nodu.project.open', order: '0' });
+            menus.registerSubmenu([...menu, '1_projects', 'recent'], '最近项目', { sortString: '1' });
+        }
         menus.registerMenuAction([...CommonMenus.FILE, '0_nodu_launcher'], { commandId: 'nodu.launcher', label: '工作台', order: '0' });
     }
 }
@@ -103,6 +205,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     rebind(QuickFileOpenService).to(NoduFileSearch).inSingletonScope();
     rebind(CustomTitleWidgetFactory).toFactory(ctx => () => ctx.container.get(NoduProjectSearch));
     bind(NoduLauncherMain).toDynamicValue(ctx => ElectronIpcConnectionProvider.createProxy<NoduLauncherMain>(ctx.container, NODU_LAUNCHER_MAIN_PATH)).inSingletonScope();
+    bind(NoduUpdateMain).toDynamicValue(ctx => ElectronIpcConnectionProvider.createProxy<NoduUpdateMain>(ctx.container, NODU_UPDATE_MAIN_PATH)).inSingletonScope();
     bind(NoduProjectsService).toDynamicValue(ctx => WebSocketConnectionProvider.createProxy<NoduProjectsService>(ctx.container, NODU_PROJECTS_PATH)).inSingletonScope();
     bind(LauncherWorkspaceService).toSelf().inSingletonScope();
     rebind(WorkspaceService).toService(LauncherWorkspaceService);

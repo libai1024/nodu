@@ -7,6 +7,7 @@
 //! `repl.init(..., ide=True)` over raw REPL at 115200, then a 1.5 Mbps
 //! `USBDBG_QUERY_STATUS` handshake.
 
+use std::io;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -23,13 +24,43 @@ const POST_INIT_WAIT: Duration = Duration::from_millis(500);
 const QUERY_RETRIES: u32 = 31;
 const QUERY_RETRY_DELAY: Duration = Duration::from_millis(50);
 
+/// Logical serial control-line state during a board reset step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineLevel {
+    Asserted,
+    Released,
+}
+
+impl LineLevel {
+    pub fn is_asserted(self) -> bool {
+        matches!(self, Self::Asserted)
+    }
+
+    fn from_bool(level: bool) -> Self {
+        if level {
+            Self::Asserted
+        } else {
+            Self::Released
+        }
+    }
+}
+
 /// One DTR/RTS hold step of the board reset sequence.
-pub type ResetStep = (bool, bool, Duration);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResetStep {
+    pub dtr: LineLevel,
+    pub rts: LineLevel,
+    pub hold: Duration,
+}
 
 /// Original `setBoard(id, nullptr, 0)` sequence, `id` 0..=8.
 ///
 /// step 1: (0,0); step 2: DTR=`bit(0xF9,id)`, RTS=`bit(0x06,id)`
 /// (id>7 → DTR=0, RTS=1); step 3: DTR=RTS=`(id==4)`; each held 100 ms.
+///
+/// # Errors
+///
+/// Returns [`ReplError::Device`] if `board > 8`.
 pub fn reset_sequence(board: u8) -> Result<Vec<ResetStep>, ReplError> {
     if board > 8 {
         return Err(ReplError::device(format!(
@@ -46,10 +77,23 @@ pub fn reset_sequence(board: u8) -> Result<Vec<ResetStep>, ReplError> {
     } else {
         (0x06u8 >> board) & 1 == 1
     };
+    let end_level = LineLevel::from_bool(board == 4);
     Ok(vec![
-        (false, false, RESET_STEP),
-        (dtr, rts, RESET_STEP),
-        (board == 4, board == 4, RESET_STEP),
+        ResetStep {
+            dtr: LineLevel::Released,
+            rts: LineLevel::Released,
+            hold: RESET_STEP,
+        },
+        ResetStep {
+            dtr: LineLevel::from_bool(dtr),
+            rts: LineLevel::from_bool(rts),
+            hold: RESET_STEP,
+        },
+        ResetStep {
+            dtr: end_level,
+            rts: end_level,
+            hold: RESET_STEP,
+        },
     ])
 }
 
@@ -60,6 +104,12 @@ pub fn reset_sequence(board: u8) -> Result<Vec<ResetStep>, ReplError> {
 /// the returned session's caller is responsible for its own check afterward.
 /// `read_timeout` overrides the per-reply wait (`-override_read_timeout`);
 /// `stall_timeout` bounds progress stalls inside a partial reply.
+///
+/// # Errors
+///
+/// Returns [`ReplError`] if `board` is invalid, serial control-line or I/O operations
+/// fail, `check` cancels the operation, the boot banner or raw-REPL entry times out, or
+/// the board fails to acknowledge `USBDBG_QUERY_STATUS`.
 pub fn connect(
     transport: &mut dyn Transport,
     check: &Check,
@@ -69,10 +119,10 @@ pub fn connect(
     stall_timeout: Option<Duration>,
 ) -> Result<(), ReplError> {
     // 1. Original reset sequence, 100 ms per step, cancellation every 10 ms.
-    for (dtr, rts, hold) in reset_sequence(board)? {
-        transport.set_dtr(dtr).map_err(io_err)?;
-        transport.set_rts(rts).map_err(io_err)?;
-        wait_checked(hold, RESET_CHECK, check)?;
+    for step in reset_sequence(board)? {
+        transport.set_dtr(step.dtr.is_asserted()).map_err(io_err)?;
+        transport.set_rts(step.rts.is_asserted()).map_err(io_err)?;
+        wait_checked(step.hold, RESET_CHECK, check)?;
     }
     // 2. Stay at 115200 and wait for the boot banner / >>> (bounded buffer).
     transport.set_baud_rate(115_200).map_err(io_err)?;
@@ -171,11 +221,52 @@ fn share_check(check: &Check) -> Check {
     check.clone()
 }
 
-use std::io;
 fn io_err(e: io::Error) -> ReplError {
-    ReplError::Device(if e.to_string().is_empty() {
+    let text = e.to_string();
+    let message = if text.is_empty() {
         "Serial I/O error.".into()
     } else {
-        e.to_string()
-    })
+        text
+    };
+    ReplError::device_io(message, e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_sequence_matches_pinned_board_bitmasks() {
+        let b0 = reset_sequence(0).unwrap();
+        assert_eq!(
+            b0,
+            vec![
+                ResetStep {
+                    dtr: LineLevel::Released,
+                    rts: LineLevel::Released,
+                    hold: RESET_STEP,
+                },
+                ResetStep {
+                    dtr: LineLevel::Asserted,
+                    rts: LineLevel::Released,
+                    hold: RESET_STEP,
+                },
+                ResetStep {
+                    dtr: LineLevel::Released,
+                    rts: LineLevel::Released,
+                    hold: RESET_STEP,
+                },
+            ]
+        );
+
+        let b4 = reset_sequence(4).unwrap();
+        assert_eq!(b4[2].dtr, LineLevel::Asserted);
+        assert_eq!(b4[2].rts, LineLevel::Asserted);
+
+        let b8 = reset_sequence(8).unwrap();
+        assert_eq!(b8[1].dtr, LineLevel::Released);
+        assert_eq!(b8[1].rts, LineLevel::Asserted);
+
+        assert!(reset_sequence(9).is_err());
+    }
 }

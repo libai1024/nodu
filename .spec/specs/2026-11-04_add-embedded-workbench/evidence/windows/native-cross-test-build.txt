@@ -1,0 +1,3 @@
+   Compiling nodu-embedded v0.2.1 (/tmp/nodu-win-guard-20261105/desktop/native/crates/nodu-embedded)
+    Finished `release` profile [optimized] target(s) in 1.96s
+  Executable unittests src/lib.rs (/tmp/nodu-win-guard-20261105/target/x86_64-pc-windows-msvc/release/deps/nodu_embedded-a0025fe9564050dc.exe)

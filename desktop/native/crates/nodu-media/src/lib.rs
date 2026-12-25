@@ -46,7 +46,8 @@ fn err(message: impl Into<String>) -> ReplError {
 }
 
 fn io_err(e: std::io::Error) -> ReplError {
-    err(format!("Recording I/O failed: {e}"))
+    let msg = format!("Recording I/O failed: {e}");
+    ReplError::device_io(msg, e)
 }
 
 /// Public counters for a recording in progress or just finished.
@@ -75,6 +76,11 @@ pub struct Recorder {
 impl Recorder {
     /// Create a new `.bin` recording at an absolute path; refuses to
     /// overwrite anything and writes the 16-byte magic up front.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if `path` is not an absolute `.bin` path, already exists, cannot
+    /// be created, or writing the stream header fails.
     pub fn create(path: &Path) -> Result<Self, ReplError> {
         let is_bin = path
             .extension()
@@ -87,7 +93,7 @@ impl Recorder {
             .write(true)
             .create_new(true)
             .open(path)
-            .map_err(|e| err(format!("Cannot create recording file: {e}")))?;
+            .map_err(|e| ReplError::device_io(format!("Cannot create recording file: {e}"), e))?;
         let mut file = BufWriter::new(file);
         file.write_all(MAGIC).map_err(io_err)?;
         let now = Instant::now();
@@ -102,6 +108,11 @@ impl Recorder {
     }
 
     /// Append one validated frame; returns the updated counters.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if the recording exceeds the 10,000-frame or 2 GiB limits, the
+    /// JPEG frame fails header/dimension validation, or writing to disk fails.
     pub fn append(
         &mut self,
         width: u32,
@@ -118,12 +129,15 @@ impl Recorder {
             return Err(err("Recording exceeds the 2 GiB limit."));
         }
         let now = Instant::now();
-        let delta = (now - self.last)
-            .as_millis()
-            .clamp(1, u128::from(u32::MAX))
-            .min(u128::from(MAX_STREAM_DELTA_MS)) as u32;
+        let delta = u32::try_from(
+            (now - self.last)
+                .as_millis()
+                .clamp(1, u128::from(MAX_STREAM_DELTA_MS)),
+        )
+        .expect("clamped frame delta fits in u32");
         self.last = now;
-        for v in [delta, width, height, jpeg.len() as u32] {
+        let jpeg_len = u32::try_from(jpeg.len()).expect("validated JPEG length <= 2 MiB");
+        for v in [delta, width, height, jpeg_len] {
             self.file.write_all(&v.to_le_bytes()).map_err(io_err)?;
         }
         self.file.write_all(jpeg).map_err(io_err)?;
@@ -137,6 +151,11 @@ impl Recorder {
 
     /// Flush + fsync, then return the final counters. I/O failure is never
     /// reported as success; the raw file stays in place for recovery.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ReplError`] if flushing the buffered writer or syncing the file to disk
+    /// fails.
     pub fn finish(mut self) -> Result<RecordingSummary, ReplError> {
         self.file.flush().map_err(io_err)?;
         self.file.get_ref().sync_all().map_err(io_err)?;
@@ -148,7 +167,7 @@ impl Recorder {
             path: self.path.to_string_lossy().into_owned(),
             frames: self.frames,
             bytes: self.bytes,
-            elapsed_ms: self.started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
+            elapsed_ms: u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
         }
     }
 }
@@ -182,6 +201,12 @@ fn validate_frame(width: u32, height: u32, jpeg: &[u8]) -> Result<(), ReplError>
 /// whole stream in memory. Clean EOF only counts at a frame boundary;
 /// truncated headers, payloads, or padding are errors. An empty stream
 /// (magic only) is valid here; conversion additionally requires >= 1 frame.
+///
+/// # Errors
+///
+/// Returns [`ReplError`] if `check` cancels, reading `reader` fails, the stream magic or
+/// any frame header/payload/padding is truncated, malformed, non-JPEG, or exceeds size
+/// limits, or `on_frame` returns an error.
 pub fn read_stream<R: Read>(
     reader: &mut R,
     check: &Check,
@@ -216,11 +241,28 @@ pub fn read_stream<R: Read>(
                 Err(e) => return Err(io_err(e)),
             }
         }
-        // `header` is a fixed [u8; 16] by construction; the slices cannot fail.
-        let m = u32::from_le_bytes(header[0..4].try_into().expect("16-byte header"));
-        let w = u32::from_le_bytes(header[4..8].try_into().expect("16-byte header"));
-        let h = u32::from_le_bytes(header[8..12].try_into().expect("16-byte header"));
-        let len = u32::from_le_bytes(header[12..16].try_into().expect("16-byte header"));
+        let [
+            m0,
+            m1,
+            m2,
+            m3,
+            w0,
+            w1,
+            w2,
+            w3,
+            h0,
+            h1,
+            h2,
+            h3,
+            l0,
+            l1,
+            l2,
+            l3,
+        ] = header;
+        let m = u32::from_le_bytes([m0, m1, m2, m3]);
+        let w = u32::from_le_bytes([w0, w1, w2, w3]);
+        let h = u32::from_le_bytes([h0, h1, h2, h3]);
+        let len = u32::from_le_bytes([l0, l1, l2, l3]);
         if m == 0
             || u64::from(m) > MAX_STREAM_DELTA_MS
             || w == 0
@@ -283,9 +325,10 @@ fn tool(tools: &Path, name: &str) -> Result<PathBuf, ReplError> {
 }
 
 fn canonical_input(input: &Path) -> Result<PathBuf, ReplError> {
-    let path =
-        fs::canonicalize(input).map_err(|e| err(format!("Input video is unreadable: {e}")))?;
-    let meta = fs::metadata(&path).map_err(|e| err(format!("Input video is unreadable: {e}")))?;
+    let path = fs::canonicalize(input)
+        .map_err(|e| ReplError::device_io(format!("Input video is unreadable: {e}"), e))?;
+    let meta = fs::metadata(&path)
+        .map_err(|e| ReplError::device_io(format!("Input video is unreadable: {e}"), e))?;
     if !meta.is_file() {
         return Err(err("Input video must be a regular file."));
     }
@@ -296,7 +339,8 @@ fn canonical_input(input: &Path) -> Result<PathBuf, ReplError> {
 }
 
 fn is_stream_file(path: &Path) -> Result<bool, ReplError> {
-    let mut file = File::open(path).map_err(|e| err(format!("Input video is unreadable: {e}")))?;
+    let mut file = File::open(path)
+        .map_err(|e| ReplError::device_io(format!("Input video is unreadable: {e}"), e))?;
     let mut magic = [0u8; 16];
     match file.read_exact(&mut magic) {
         Ok(()) => Ok(magic == *MAGIC),
@@ -310,6 +354,12 @@ fn is_stream_file(path: &Path) -> Result<bool, ReplError> {
 /// bundled ffmpeg. All output goes to an owned temp file in the output
 /// directory (`-y` applies to that temp only) and is persisted with
 /// `persist_noclobber`; the user's output and input are never overwritten.
+///
+/// # Errors
+///
+/// Returns [`ReplError`] if `check` cancels, `input` or `output` fails path/existence/size
+/// validation, bundled `ffmpeg` is missing or exits with an error, frame extraction fails,
+/// or persisting the output file fails.
 pub fn convert(input: &Path, output: &Path, tools: &Path, check: &Check) -> Result<(), ReplError> {
     check()?;
     let input = canonical_input(input)?;
@@ -398,6 +448,11 @@ pub fn convert(input: &Path, output: &Path, tools: &Path, check: &Check) -> Resu
 
 /// Play `input` with the bundled ffplay; `.bin` streams are converted to a
 /// private temp MP4 first and the workspace outlives the player.
+///
+/// # Errors
+///
+/// Returns [`ReplError`] if `check` cancels, `input` cannot be validated or transcoded,
+/// or bundled `ffplay` is unavailable or exits with an error.
 pub fn play(input: &Path, tools: &Path, check: &Check) -> Result<(), ReplError> {
     check()?;
     let input = canonical_input(input)?;
@@ -515,7 +570,7 @@ fn run_tool(program: &Path, args: &[OsString], check: &Check) -> Result<(), Repl
             }
         }
     };
-    let tail = reader.join().unwrap_or_default();
+    let tail = reader.join().expect("media stderr reader thread panicked");
     if status.success() {
         Ok(())
     } else {
@@ -567,7 +622,7 @@ mod tests {
         let jpeg_len = jpeg().len();
         let record = 16 + jpeg_len + (16 - jpeg_len % 16) % 16;
         assert_eq!(bytes.len(), 16 + 2 * record);
-        assert_eq!(done.bytes as usize, bytes.len());
+        assert_eq!(usize::try_from(done.bytes).unwrap(), bytes.len());
         // Second frame header sits right after the first padded record.
         let at = 16 + record;
         let w = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap());
@@ -602,7 +657,7 @@ mod tests {
     fn write_stream(frames: &[(u32, u32, u32, Vec<u8>)]) -> Vec<u8> {
         let mut out = MAGIC.to_vec();
         for (m, w, h, data) in frames {
-            for v in [*m, *w, *h, data.len() as u32] {
+            for v in [*m, *w, *h, u32::try_from(data.len()).unwrap()] {
                 out.extend_from_slice(&v.to_le_bytes());
             }
             out.extend_from_slice(data);

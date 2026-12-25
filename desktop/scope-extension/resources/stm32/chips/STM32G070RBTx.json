@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "id": "STM32G070RBTx",
+  "name": "STM32G070RBT6",
+  "vendor": "StMicroelectronics",
+  "family": "g0",
+  "series": "STM32G0xx",
+  "define": "STM32G070xx",
+  "core": "Cortex-M0+",
+  "cpuFlags": [
+    "-mcpu=cortex-m0plus",
+    "-mfloat-abi=soft"
+  ],
+  "flash": {
+    "base": 134217728,
+    "size": 131072,
+    "eraseUnit": "2 KB 页",
+    "pageSize": 2048
+  },
+  "ram": {
+    "base": 536870912,
+    "size": 36864
+  },
+  "memoryRegions": [
+    {
+      "kind": "Flash",
+      "name": "FLASH",
+      "base": 134217728,
+      "size": 131072,
+      "capabilities": [
+        "read",
+        "execute"
+      ]
+    },
+    {
+      "kind": "MainRam",
+      "name": "SRAM",
+      "base": 536870912,
+      "size": 36864,
+      "capabilities": [
+        "read",
+        "write",
+        "execute",
+        "dma"
+      ]
+    }
+  ],
+  "deviceId": 1120,
+  "registers": {
+    "idcode": 1073829888,
+    "flashSize": 536835552,
+    "uid": 536835472,
+    "rdp": {
+      "address": 1073881120,
+      "mask": 255,
+      "level0": 170
+    }
+  },
+  "openocdTarget": "target/stm32g0x.cfg",
+  "bootUart": {
+    "instance": "USART1",
+    "tx": "PA9",
+    "rx": "PA10"
+  },
+  "notes": "Cortex-M0+ 无硬件 FPU，单 Bank 64×2 KB 页 Flash 与 36 KB SRAM。",
+  "gpioPorts": "ABCDF",
+  "elfCpu": "6-M",
+  "ramKiB": 36
+}

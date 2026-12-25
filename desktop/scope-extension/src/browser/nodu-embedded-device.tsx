@@ -123,8 +123,20 @@ export function NoduCDevicePanel({ model, simple, confirm, showOutput, exec }: {
         ? <NoduSelect id="nodu-c-probe" aria-label="下载器" value={model.probe} disabled={methodLocked} options={probeOptions} onChange={value => model.setProbe(value)}/>
         : <NoduSelect id="nodu-c-isp-port" aria-label="ISP 串口" value={model.monitorPort} disabled={methodLocked || model.monitorBusy} options={[{ value: '', label: '选择 USB 转串口' }, ...portOptions]} onChange={value => model.setMonitorPort(value)}/>;
     const monitorPort = <NoduSelect id="nodu-c-monitor-port" aria-label="监视器串口" value={model.monitorPort} disabled={methodLocked || model.monitorBusy} options={[{ value: '', label: '运行后不打开' }, ...portOptions]} onChange={value => model.setMonitorPort(value)}/>;
+    if (project.manifest?.build?.sourceOnly) return <section className="scope-device-section"><h2>{project.chip.name}</h2><p>已保存芯片型号。当前目录仅包含源码，补充 CMake 构建配置后才能编译、烧写。</p><button className="theia-button secondary" onClick={() => exec('nodu.project.selectChip')}>重新选择芯片…</button></section>;
     const refresh = <button className="scope-action scope-toolbar-icon" aria-label="刷新下载器与串口" title="刷新" disabled={locked} onClick={() => void model.refreshDevices()}><i className="codicon codicon-refresh" aria-hidden="true"/></button>;
     const diagnostic = model.lastError && !model.busy && <NoduDiagnosis compact={simple} failure={model.lastError} method={method} showOutput={showOutput} dismiss={() => { model.lastError = undefined; model.fire(); }}/>;
+    // A broken nodu.json blocks every build; the entry that opens the project shows it first.
+    const manifestError = project.manifestError;
+    const upgradable = !!project.buildFiles?.upgradable;
+    const manifestNotice = manifestError ? <div className="nodu-c-diagnosis nodu-c-diagnosis-compact nodu-c-manifest-error" role="alert">
+        <p className="nodu-c-diagnosis-title"><i className="codicon codicon-error" aria-hidden="true"/>{manifestError.message}</p>
+        <div className="nodu-c-diagnosis-actions">
+            {manifestError.code === 'buildFilesOutdated' && upgradable && <button className="scope-text-button" onClick={() => exec(C_COMMANDS.upgradeBuildFiles)}>升级构建文件…</button>}
+            <button className="scope-text-button" onClick={() => exec(C_COMMANDS.openManifest)}>打开 nodu.json</button>
+        </div>
+    </div> : upgradable ? <button className="scope-text-button nodu-c-upgrade-link" onClick={() => exec(C_COMMANDS.upgradeBuildFiles)}>
+        <i className="codicon codicon-arrow-circle-up" aria-hidden="true"/>构建文件可升级…</button> : null;
     if (simple) {
         return <div className="nodu-c-device-compact">
             <div className="nodu-c-compact-heading"><strong title="工程目标芯片">{project.chip.name}</strong>{refresh}</div>
@@ -133,6 +145,7 @@ export function NoduCDevicePanel({ model, simple, confirm, showOutput, exec }: {
                 <div><dt>Flash</dt><dd>{formatBytes(project.chip.flash.size)}</dd></div>
                 <div><dt>RAM</dt><dd>{formatBytes(project.chip.ram.size)}</dd></div>
             </dl>
+            {manifestNotice}
             <div className="nodu-c-compact-row"><span>{model.savingOptions ? <span role="status">保存中</span> : '下载方式'}</span>{methods}</div>
             <div className="nodu-c-compact-row"><label htmlFor={method === 'stlink' ? 'nodu-c-probe' : 'nodu-c-isp-port'}>{method === 'stlink' ? '下载器' : 'ISP 串口'}</label>{downloadPort}</div>
             {method === 'stlink' && <div className="nodu-c-compact-row"><label htmlFor="nodu-c-monitor-port">监视串口</label>{monitorPort}</div>}
@@ -165,6 +178,7 @@ export function NoduCDevicePanel({ model, simple, confirm, showOutput, exec }: {
         <Section title="目标芯片" icon="chip" action={<button className="scope-text-button" disabled={locked} onClick={() => exec(C_COMMANDS.projectSettings)}>设置…</button>}>
             <p className="nodu-c-strong nodu-chip-label"><ChipMark tag={project.chip.name}/>{project.chip.name}</p>
             <dl className="nodu-chip-spec"><dt>内核</dt><dd>{project.chip.core}</dd><dt>Flash</dt><dd>{formatBytes(project.chip.flash.size)}</dd><dt>RAM</dt><dd>{formatBytes(project.chip.ram.size)}</dd></dl>
+            {manifestNotice}
         </Section>
         <Section title="下载方式" icon="cloud-upload" action={<span className="nodu-c-inline-actions">{model.savingOptions && <span role="status">保存中</span>}{refresh}</span>}>
             {methods}

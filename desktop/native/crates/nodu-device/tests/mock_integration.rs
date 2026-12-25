@@ -177,7 +177,7 @@ fn run_script_streams_and_stop_recovers() {
 fn file_round_trip_integrity() {
     let mut h = Harness::new();
     h.connect();
-    let data: Vec<u8> = (0..3000u32).map(|i| (i % 256) as u8).collect();
+    let data: Vec<u8> = (0..=255u8).cycle().take(3000).collect();
     let b64 = base64_encode(&data);
     h.submit(json!({"id": 2, "method": "writeFile",
         "args": {"path": "/flash/nodu_test.bin", "data": b64, "overwrite": false}}));
@@ -357,15 +357,17 @@ fn flash_gates_block_before_any_write() {
 
 #[test]
 fn path_validation_matches_python() {
-    assert!(nodu_device::remote_path(Some(&json!("/flash/x.txt")), false).is_ok());
-    assert!(nodu_device::remote_path(Some(&json!("/flash/../x")), false).is_err());
-    assert!(nodu_device::remote_path(Some(&json!("a\\b")), false).is_err());
+    use nodu_device::PathAccess;
+
+    assert!(nodu_device::remote_path(Some(&json!("/flash/x.txt")), PathAccess::Read).is_ok());
+    assert!(nodu_device::remote_path(Some(&json!("/flash/../x")), PathAccess::Read).is_err());
+    assert!(nodu_device::remote_path(Some(&json!("a\\b")), PathAccess::Read).is_err());
     assert_eq!(
-        nodu_device::remote_path(Some(&json!("rel.txt")), false).unwrap(),
+        nodu_device::remote_path(Some(&json!("rel.txt")), PathAccess::Read).unwrap(),
         "/flash/rel.txt"
     );
-    assert!(nodu_device::remote_path(Some(&json!("/sd/main.py")), true).is_err());
-    assert!(nodu_device::remote_path(Some(&json!("/flash/BOOT.PY")), true).is_err());
+    assert!(nodu_device::remote_path(Some(&json!("/sd/main.py")), PathAccess::Write).is_err());
+    assert!(nodu_device::remote_path(Some(&json!("/flash/BOOT.PY")), PathAccess::Write).is_err());
 }
 
 fn base64_encode(d: &[u8]) -> String {
@@ -442,7 +444,7 @@ fn write_file_rejects_non_string_data() {
 fn oversized_u64_id_rejected_but_echoed() {
     let lines = Arc::new(Mutex::new(Vec::new()));
     let shared = Arc::new(SubmitState::new(Box::new(SinkWriter(lines.clone()))));
-    let big_id = json!(18446744073709551615u64);
+    let big_id = json!(u64::MAX);
     shared.submit(json!({"id": big_id, "method": "getState", "args": {}}));
     let log = lines.lock().unwrap();
     let reply = log
@@ -771,7 +773,11 @@ fn ide_empty_and_truncated_file_ops() {
     let r = h.run_until_reply(&json!(3), 3000);
     assert_eq!(r["result"]["size"], json!(0));
     // Nonempty round-trip through the IDE append/seek path.
-    let blob: Vec<u8> = (0..1200).map(|i| (i * 7) as u8).collect();
+    let blob: Vec<u8> = (0..=255u8)
+        .cycle()
+        .take(1200)
+        .map(|b| b.wrapping_mul(7))
+        .collect();
     h.submit(json!({"id": 4, "method": "writeFile",
         "args": {"path": "/flash/rt.bin", "data": base64_encode(&blob), "overwrite": true}}));
     assert!(h.run_until_reply(&json!(4), 4000).get("result").is_some());
@@ -784,11 +790,11 @@ fn ide_empty_and_truncated_file_ops() {
     );
     // Mid-read shrink must error, never silently truncate.
     h.board.plant("/flash/shrink.bin", &vec![9u8; 900]);
-    h.board.set_truncate_reads(true);
+    h.board.enable_truncate_reads();
     h.submit(json!({"id": 6, "method": "readFile", "args": {"path": "/flash/shrink.bin"}}));
     let r = h.run_until_reply(&json!(6), 4000);
     assert!(r["error"].is_string(), "{r}");
-    h.board.set_truncate_reads(false);
+    h.board.disable_truncate_reads();
 }
 
 #[test]
@@ -969,7 +975,7 @@ fn write_file_startup_requires_explicit_confirm() {
         json!({"path": "/flash/boot.py", "data": "eA==", "overwrite": true, "confirmedStartup": 1}),
     ];
     for (i, args) in rejected.iter().enumerate() {
-        let id = json!(10 + i as i64);
+        let id = json!(10 + i64::try_from(i).expect("index fits i64"));
         h.submit(json!({"id": id, "method": "writeFile", "args": args}));
         let r = h.run_until_reply(&id, 1000);
         assert!(r.get("error").is_some(), "startup write must reject: {r}");
@@ -997,7 +1003,7 @@ fn write_file_readback_checksum_blocks_rename() {
     let mut h = Harness::new();
     h.connect();
     h.board.plant("/flash/keep.bin", b"original");
-    h.board.set_corrupt_writes(true);
+    h.board.enable_corrupt_writes();
     h.submit(json!({"id": 2, "method": "writeFile",
         "args": {"path": "/flash/keep.bin", "data": base64_encode(b"replacement"),
                  "overwrite": true}}));
@@ -1010,7 +1016,7 @@ fn write_file_readback_checksum_blocks_rename() {
         h.board.file("/flash/keep.bin").as_deref(),
         Some(b"original".as_slice())
     );
-    h.board.set_corrupt_writes(false);
+    h.board.disable_corrupt_writes();
     h.submit(json!({"id": 3, "method": "writeFile",
         "args": {"path": "/flash/keep.bin", "data": base64_encode(b"replacement"),
                  "overwrite": true}}));
@@ -1136,6 +1142,7 @@ impl Transport for FrameRequestTransport {
 /// Same MockBoard/shared/lines construction as `IdeHarness`, but the
 /// transport factory wraps the board in `FrameRequestTransport` and returns
 /// the atomic controls. `request` is injected once, mid-frame-reply.
+#[allow(clippy::needless_pass_by_value)]
 fn ide_frame_harness(
     request: Value,
     stall_after_first_byte: bool,

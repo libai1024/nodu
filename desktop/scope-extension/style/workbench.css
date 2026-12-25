@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: MIT */
+.nodu-workbench { overflow: auto; background: var(--theia-editor-background); color: var(--theia-editor-foreground); }
+.nodu-workbench-shell { min-width: 320px; max-width: 1320px; margin: 0 auto; padding: 24px 28px 40px; }
+.nodu-workbench-heading { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+.nodu-workbench h1 { font-size: 20px; font-weight: 600; margin: 0 0 5px; }
+.nodu-workbench h2 { font-size: 17px; font-weight: 600; margin: 24px 0 8px; }
+.nodu-workbench h3 { font-size: 14px; font-weight: 600; margin: 20px 0 10px; }
+.nodu-workbench p { line-height: 1.6; margin: 8px 0 14px; }
+.nodu-workbench-heading p, .nodu-workbench-pane > header p { color: var(--theia-descriptionForeground); }
+.nodu-workbench-tabs { display: flex; gap: 3px; overflow-x: auto; margin-top: 22px; border-bottom: 1px solid var(--theia-panel-border); }
+.nodu-workbench .nodu-workbench-tabs button { flex: 0 0 auto; padding: 10px 13px; background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--theia-descriptionForeground); border-radius: 0; }
+.nodu-workbench-tabs button[aria-selected="true"] { color: var(--theia-foreground); border-bottom-color: var(--theia-focusBorder); }
+.nodu-workbench button { font: inherit; cursor: pointer; padding: 6px 12px; border: 1px solid var(--theia-button-border, var(--theia-panel-border)); border-radius: 3px; background: var(--theia-button-secondaryBackground); color: var(--theia-button-secondaryForeground); }
+.nodu-workbench button:hover:not(:disabled) { background: var(--theia-button-secondaryHoverBackground); }
+.nodu-workbench button:disabled { opacity: .5; cursor: default; }
+.nodu-workbench button:focus-visible, .nodu-workbench input:focus-visible, .nodu-workbench select:focus-visible, .nodu-workbench textarea:focus-visible { outline: 1px solid var(--theia-focusBorder); outline-offset: 2px; }
+.nodu-workbench label { display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 7px; margin-bottom: 14px; font-size: 12px; }
+.nodu-workbench input:not([type="checkbox"]), .nodu-workbench textarea, .nodu-workbench select { box-sizing: border-box; width: 100%; min-width: 0; padding: 7px 9px; font: inherit; color: var(--theia-input-foreground); background: var(--theia-input-background); border: 1px solid var(--theia-input-border, var(--theia-panel-border)); border-radius: 3px; }
+.nodu-workbench textarea { min-height: 76px; resize: vertical; font-family: var(--theia-code-font-family); line-height: 1.5; }
+.nodu-workbench .nodu-workbench-check { flex-direction: row; align-items: center; }
+.nodu-workbench .nodu-project-check { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; text-align: left; }
+.nodu-workbench .nodu-project-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px; margin: 14px 0; }
+.nodu-workbench .nodu-project-actions label { margin-bottom: 0; }
+.nodu-workbench fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; min-width: 0; margin: 20px 0; padding: 18px; border: 1px solid var(--theia-panel-border); }
+.nodu-workbench fieldset > p, .nodu-workbench fieldset > .nodu-project-actions, .nodu-workbench fieldset > .nodu-project-check { grid-column: 1 / -1; }
+.nodu-workbench legend { padding: 0 7px; font-weight: 500; }
+.nodu-workbench .nodu-cloud-pane .nodu-project-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
+.nodu-workbench .nodu-cloud-pane .nodu-project-form > h4, .nodu-workbench .nodu-cloud-pane .nodu-project-form > p,
+.nodu-workbench .nodu-cloud-pane .nodu-project-form > .nodu-project-actions,
+.nodu-workbench .nodu-cloud-pane .nodu-project-form > .nodu-project-check { grid-column: 1 / -1; }
+.nodu-workbench-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
+.nodu-workbench-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0; }
+.nodu-workbench table { border-collapse: collapse; width: 100%; margin: 14px 0 24px; font-size: 12px; }
+.nodu-workbench th, .nodu-workbench td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--theia-panel-border); overflow-wrap: anywhere; }
+.nodu-workbench th { color: var(--theia-descriptionForeground); font-weight: 500; }
+.nodu-workbench td button { padding: 4px 8px; margin: 2px 0; }
+.nodu-workbench pre { padding: 12px; background: var(--theia-textCodeBlock-background); overflow: auto; max-height: 320px; font-family: var(--theia-code-font-family); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nodu-workbench-error { color: var(--theia-errorForeground); }
+.nodu-workbench-message { white-space: pre-wrap; }
+.nodu-workbench-progress { padding: 8px 10px; border-left: 2px solid var(--theia-focusBorder); color: var(--theia-descriptionForeground); font-size: 12px; }
+.nodu-workbench-plot { display: block; width: 100%; max-height: 270px; border: 1px solid var(--theia-panel-border); margin: 16px 0; font-size: 12px; }
+.nodu-workbench-empty { padding: 30px; }
+.nodu-workbench details { margin: 16px 0; }
+.nodu-workbench summary { cursor: pointer; padding: 6px 0; }
+@media (max-width: 900px) { .nodu-workbench-shell { padding: 16px; } .nodu-workbench-fields, .nodu-workbench fieldset, .nodu-workbench .nodu-cloud-pane .nodu-project-form { grid-template-columns: 1fr; } .nodu-workbench-heading { align-items: flex-start; flex-direction: column; } }

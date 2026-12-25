@@ -3,6 +3,7 @@ import * as React from '@theia/core/shared/react';
 import { ThemeService } from '@theia/core/lib/browser/theming';
 import type { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog';
 import { ExampleProject, NoduProjectsService, RecentProject } from '../common/nodu-launcher-protocol';
+import type { NoduUpdateSnapshot } from '../common/nodu-update-protocol';
 import { relativeTime } from '../common/nodu-launcher-util';
 import { launcherSearchMatch, nextLauncherIndex } from '../common/nodu-launcher-view-utils';
 import type { PreferenceService } from '@theia/core/lib/common/preferences/preference-service';
@@ -26,6 +27,9 @@ interface LauncherProps {
     themes: ThemeService;
     model: NoduEmbeddedModel;
     dialogs: FileDialogService;
+    updateSnapshot?: NoduUpdateSnapshot;
+    onCheckUpdate?(): void | Promise<void>;
+    onApplyUpdate?(): void | Promise<void>;
 }
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
@@ -38,7 +42,7 @@ function ThemeModeIcon({ dark }: { dark: boolean }): React.ReactElement {
     </svg>;
 }
 
-export function Launcher({ projects, open, browse, themes, model, dialogs, preferences, reveal, application }: LauncherProps): React.ReactElement {
+export function Launcher({ projects, open, browse, themes, model, dialogs, preferences, reveal, application, updateSnapshot, onCheckUpdate, onApplyUpdate }: LauncherProps): React.ReactElement {
     const [view, setView] = React.useState<LauncherView>('projects');
     const [menu, setMenu] = React.useState<LauncherMenuState>();
     const menuAnchor = React.useRef<HTMLElement | undefined>(undefined);
@@ -274,7 +278,7 @@ export function Launcher({ projects, open, browse, themes, model, dialogs, prefe
         }}>
         <div className="nodu-launcher-window-drag" aria-hidden="true"/>
         <nav className="nodu-launcher-nav" aria-label="工作台导航">
-            <div className="nodu-launcher-brand"><NoduBrand/>{version && <span className="nodu-launcher-version">{version}</span>}</div>
+            <div className="nodu-launcher-brand"><NoduBrand/>{version && <span className="nodu-launcher-version" title={version}>{version}</span>}</div>
             <div className="nodu-launcher-nav-group">
                 {nav('projects', 'history', '最近项目')}
                 {nav('create', 'add', '新建项目')}
@@ -284,6 +288,19 @@ export function Launcher({ projects, open, browse, themes, model, dialogs, prefe
                 </button>
                 {nav('examples', 'book', '示例项目')}
             </div>
+            {updateSnapshot?.phase === 'ready' && <button type="button" className="nodu-launcher-update-pill"
+                disabled={busy || creating}
+                title={updateSnapshot.strategy === 'frontend_reload' ? '点击刷新界面立即生效' : '查看并重启应用更新'}
+                onClick={event => {
+                    if (updateSnapshot.strategy === 'frontend_reload' && onApplyUpdate) {
+                        void run(async () => { await onApplyUpdate(); }, '正在刷新界面更新…', event.currentTarget);
+                    } else {
+                        selectView('settings');
+                    }
+                }}>
+                <span className="nodu-launcher-update-dot" aria-hidden="true"/>
+                <span>{updateSnapshot.targetVersion ? `v${updateSnapshot.targetVersion} 就绪` : '新版本就绪'}</span>
+            </button>}
             <div className="nodu-launcher-nav-footer">
                 {nav('settings', 'settings-gear', '设置')}
                 <button type="button" className="nodu-launcher-theme" title={dark ? '切换到浅色主题' : '切换到深色主题'}
@@ -304,7 +321,8 @@ export function Launcher({ projects, open, browse, themes, model, dialogs, prefe
                         close={() => { creatingRef.current = false; setCreating(false); selectView('projects'); }}
                         onCreated={project => { creatingRef.current = false; setCreating(false); void run(() => open(project.path), '正在打开项目…'); }}/>
                 </div>}
-            </section> : view === 'settings' ? <SettingsPage themes={themes} preferences={preferences} onError={setError}/>
+            </section> : view === 'settings' ? <SettingsPage themes={themes} preferences={preferences} onError={setError}
+                updateSnapshot={updateSnapshot} onCheckUpdate={onCheckUpdate} onApplyUpdate={onApplyUpdate}/>
                 : <section className="nodu-launcher-page" aria-label={view === 'projects' ? '最近项目' : '示例项目'}>
                     {!emptyProjects && <header className="nodu-launcher-head"><h1>{view === 'projects' ? '最近项目' : '示例项目'}</h1>
                         {!!(view === 'projects' ? rows.length : examples.length) && <span className="nodu-launcher-count">{view === 'projects' ? rows.length : examples.length} 个</span>}

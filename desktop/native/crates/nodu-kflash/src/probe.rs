@@ -6,6 +6,7 @@
 //! desktop/scope-extension/resources/nodu_flash_probe.py
 
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -25,9 +26,29 @@ fn probe_err(message: impl Into<String>) -> FlashError {
     FlashError::probe(message)
 }
 
+fn hex_lower(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+/// Whether `Link::receive` should skip late ROM `C5` boot acknowledgements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BootAckPolicy {
+    Reject,
+    IgnoreBounded,
+}
+
 /// `validate_build()` — authenticate the pinned image before any I/O.
 /// The Python `importlib.metadata.version('pyserial') == '3.5'` gate maps to
 /// this crate itself being the reviewed transport implementation.
+///
+/// # Errors
+///
+/// Returns an error if `stub_path` is missing, is a symbolic link, cannot be
+/// read, or fails pinned size (`STUB_SIZE`) or SHA-256 (`STUB_SHA256`) checks.
 pub fn validate_build(stub_path: &Path) -> Result<Vec<u8>> {
     if stub_path.symlink_metadata().is_ok_and(|m| m.is_symlink()) || !stub_path.is_file() {
         return Err(probe_err(
@@ -39,14 +60,8 @@ pub fn validate_build(stub_path: &Path) -> Result<Vec<u8>> {
             "RAM reader length differs from the reviewed build; no port was opened.",
         ));
     }
-    let image = std::fs::read(stub_path).map_err(|e| FlashError::device(e.to_string()))?;
-    if image.len() as u64 != STUB_SIZE
-        || Sha256::digest(&image)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-            != STUB_SHA256
-    {
+    let image = std::fs::read(stub_path).map_err(FlashError::from)?;
+    if image.len() as u64 != STUB_SIZE || hex_lower(&Sha256::digest(&image)) != STUB_SHA256 {
         return Err(probe_err(
             "RAM reader size/SHA256 differs from the reviewed build; no port was opened.",
         ));
@@ -60,15 +75,14 @@ pub static STUB_IMAGE: &[u8] = include_bytes!("assets/probe.bin");
 
 /// `validate_build()` for the embedded asset — same size+SHA256 gate the
 /// on-disk variant applies, so callers need no filesystem path.
+///
+/// # Errors
+///
+/// Returns an error if the embedded `STUB_IMAGE` does not match `STUB_SIZE` or
+/// `STUB_SHA256`.
 pub fn stub_image() -> Result<Vec<u8>> {
     let image = STUB_IMAGE;
-    if image.len() as u64 != STUB_SIZE
-        || Sha256::digest(image)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-            != STUB_SHA256
-    {
+    if image.len() as u64 != STUB_SIZE || hex_lower(&Sha256::digest(image)) != STUB_SHA256 {
         return Err(probe_err(
             "RAM reader size/SHA256 differs from the reviewed build; no port was opened.",
         ));
@@ -192,6 +206,12 @@ impl<'p> Link<'p> {
         self.pending.clear();
     }
 
+    /// SLIP-encode `packet` and write the framed bytes to the serial port.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `check` cancels, `packet` fails SLIP encoding, or
+    /// writing to the port fails.
     pub fn send(&mut self, packet: &[u8], check: &mut dyn FnMut() -> Result<()>) -> Result<()> {
         check()?;
         let frame = codec::slip_encode(packet)?;
@@ -200,9 +220,15 @@ impl<'p> Link<'p> {
         self.port.write_all(&frame).map_err(FlashError::from)
     }
 
+    /// Read and decode the next SLIP frame within the fixed 1.5 s timeout.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `check` cancels, too many ROM boot acknowledgements
+    /// arrive, serial reading or SLIP decoding fails, or the timeout expires.
     pub fn receive(
         &mut self,
-        allow_boot_ack: bool,
+        boot_ack: BootAckPolicy,
         check: &mut dyn FnMut() -> Result<()>,
     ) -> Result<Vec<u8>> {
         let end = Instant::now() + Duration::from_millis(1500);
@@ -212,7 +238,9 @@ impl<'p> Link<'p> {
             if let Some(frame) = self.pending.pop_front() {
                 // A ROM C5 acknowledgement may arrive just after the program
                 // starts. It is not a stub success or an identity response.
-                if allow_boot_ack && (frame == [0xC5, 0x00] || frame == [0xC5, 0xE0]) {
+                if boot_ack == BootAckPolicy::IgnoreBounded
+                    && (frame == [0xC5, 0x00] || frame == [0xC5, 0xE0])
+                {
                     ignored += 1;
                     self.count("ignoredBootAcks", 1);
                     if ignored > 2 {
@@ -253,15 +281,21 @@ impl<'p> Link<'p> {
         ))
     }
 
+    /// Send `packet` and validate the next frame as an acknowledgement for `operation`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if sending or receiving fails, `check` cancels, or the
+    /// response is not a valid acknowledgement for `operation`.
     pub fn acknowledge(
         &mut self,
         packet: &[u8],
         operation: u8,
-        allow_boot_ack: bool,
+        boot_ack: BootAckPolicy,
         check: &mut dyn FnMut() -> Result<()>,
     ) -> Result<()> {
         self.send(packet, check)?;
-        let frame = self.receive(allow_boot_ack, check)?;
+        let frame = self.receive(boot_ack, check)?;
         codec::validate_ack(&frame, operation)
     }
 }
@@ -296,7 +330,12 @@ fn probe_body(
         stage.insert("stage".to_string(), json!("C2-handshake"));
         stage.insert("attempt".to_string(), json!(attempt + 1));
         lk.reset_diagnostics();
-        match lk.acknowledge(&codec::rom_nop_request(), 0xC2, false, bounded) {
+        match lk.acknowledge(
+            &codec::rom_nop_request(),
+            0xC2,
+            BootAckPolicy::Reject,
+            bounded,
+        ) {
             Ok(()) => break,
             Err(e) => {
                 *diag = Some(lk.diagnostics());
@@ -319,7 +358,7 @@ fn probe_body(
         );
         stage.insert("sramAddress".to_string(), json!(address));
         lk.reset_diagnostics();
-        if let Err(e) = lk.acknowledge(&packet, 0xC3, false, bounded) {
+        if let Err(e) = lk.acknowledge(&packet, 0xC3, BootAckPolicy::Reject, bounded) {
             *diag = Some(lk.diagnostics());
             return Err(e);
         }
@@ -336,14 +375,24 @@ fn probe_body(
     *stage = Map::new();
     stage.insert("stage".to_string(), json!("D2-nop"));
     lk.reset_diagnostics();
-    if let Err(e) = lk.acknowledge(&codec::stub_request(0xD2)?, 0xD2, true, bounded) {
+    if let Err(e) = lk.acknowledge(
+        &codec::stub_request(0xD2)?,
+        0xD2,
+        BootAckPolicy::IgnoreBounded,
+        bounded,
+    ) {
         *diag = Some(lk.diagnostics());
         return Err(e);
     }
     *stage = Map::new();
     stage.insert("stage".to_string(), json!("D7-init"));
     lk.reset_diagnostics();
-    if let Err(e) = lk.acknowledge(&codec::stub_request(0xD7)?, 0xD7, false, bounded) {
+    if let Err(e) = lk.acknowledge(
+        &codec::stub_request(0xD7)?,
+        0xD7,
+        BootAckPolicy::Reject,
+        bounded,
+    ) {
         *diag = Some(lk.diagnostics());
         return Err(e);
     }
@@ -357,7 +406,7 @@ fn probe_body(
             *diag = Some(lk.diagnostics());
             return Err(e);
         }
-        let frame = match lk.receive(false, bounded) {
+        let frame = match lk.receive(BootAckPolicy::Reject, bounded) {
             Ok(f) => f,
             Err(e) => {
                 *diag = Some(lk.diagnostics());
@@ -395,8 +444,11 @@ fn probe_body(
         json!(
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0)
+                .map_or(0, |d| {
+                    d.as_secs()
+                        .wrapping_mul(1_000)
+                        .wrapping_add(u64::from(d.subsec_millis()))
+                })
         ),
     );
     result.insert(
@@ -413,10 +465,16 @@ fn probe_body(
 /// and supplies `open_port` (serial open at 115200/50 ms, exclusive). The
 /// transport is closed on every exit path like `connection.close()` in the
 /// Python `finally`.
+///
+/// # Errors
+///
+/// Returns an error if `port`, `nonce`, or `session` is invalid, `open_port`
+/// fails, `check` cancels or the 45 s deadline expires, ROM/stub handshakes or
+/// repeated JEDEC reads fail or disagree, or boot-pin restoration fails.
 pub fn probe(
     open_port: impl FnOnce(&str) -> io::Result<Box<dyn Transport>>,
     port: &str,
-    image: Vec<u8>,
+    image: &[u8],
     check: &mut dyn FnMut() -> Result<()>,
     log: &mut dyn FnMut(&str),
     nonce: Option<&str>,
@@ -425,7 +483,7 @@ pub fn probe(
     if port.is_empty() || port.contains("://") {
         return Err(probe_err("A local worker-owned serial port is required."));
     }
-    if nonce.is_none_or(|n| n.len() != 32) || session.is_none_or(|s| s.is_empty()) {
+    if nonce.is_none_or(|n| n.len() != 32) || session.is_none_or(str::is_empty) {
         return Err(probe_err(
             "A fresh worker request and source session are required.",
         ));
@@ -448,11 +506,11 @@ pub fn probe(
     let mut connection: Option<Box<dyn Transport>> = None;
 
     let mut result = (|| -> Result<Value> {
-        let mut conn = open_port(port).map_err(|e| FlashError::device(e.to_string()))?;
+        let mut conn = open_port(port).map_err(FlashError::from)?;
         opened = true;
         let r = probe_body(
             conn.as_mut(),
-            &image,
+            image,
             port,
             &mut bounded,
             log,
@@ -466,17 +524,17 @@ pub fn probe(
     })();
 
     // `except (ProbeError, protocol.ProtocolError)` — annotate only those.
-    if let Err(e) = result.as_mut() {
-        if e.is_probe_reportable() {
-            let mut metadata = stage.clone();
-            if let Some(d) = diag.take() {
-                for (k, v) in d {
-                    metadata.insert(k, v);
-                }
+    if let Err(e) = result.as_mut()
+        && e.is_probe_reportable()
+    {
+        let mut metadata = stage.clone();
+        if let Some(d) = diag.take() {
+            for (k, v) in d {
+                metadata.insert(k, v);
             }
-            let packed = pyjson::dumps_sorted_compact(&Value::Object(metadata));
-            e.set_message(format!("{} Failure metadata: {}", e.message(), packed));
         }
+        let packed = pyjson::dumps_sorted_compact(&Value::Object(metadata));
+        e.set_message(format!("{} Failure metadata: {}", e.message(), packed));
     }
 
     // `finally`: restore boot pins (even over an in-flight error — the

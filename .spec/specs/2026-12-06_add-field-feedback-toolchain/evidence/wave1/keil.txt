@@ -1,0 +1,51 @@
+✔ a local build always passes the compatibility gate even when idle autoSync is off (25.479083ms)
+✔ extra native build options pass through without overriding the checked input revision (26.583125ms)
+✔ source/configuration/Keil failures stop before GCC and release the project reservation (22.210458ms)
+✔ old native components cannot silently bypass the input revision guard (5.284958ms)
+✔ cancelled Keil verification cannot continue into GCC or produce a successful result (14.334417ms)
+✔ two desktop windows cannot concurrently maintain/build the same Keil project (20.204708ms)
+✔ Keil compiler errors map source paths and lines to project diagnostics (0.660667ms)
+✔ the real child runner requires a fresh successful log, accepts warnings and stops on cancellation (894.182583ms)
+✔ custom Flash reservation, RAM vectors/functions and RAM-top stack survive translation (4.278375ms)
+✔ unknown sections, computed sizes, invalid stack, memory overflow and custom stack expression fail closed (0.679292ms)
+✔ unused F407 CCM is recorded, while unconverted CCM placement is refused (2.786833ms)
+✔ C99 contract reports exact source locations and retains compile-time assertion meaning (0.821834ms)
+✔ the nodu.cmake Flash reserve fragment shrinks the Keil application region and nothing else is accepted (15.993208ms)
+✔ the compile database link flags select the project script plus at most one Nodu reserve fragment (52.852541ms)
+✔ declared and scanned libraries get stable Lib groups between application and HAL (488.561833ms)
+✔ Target and per-file include paths and macros follow the real compile commands (116.626125ms)
+✔ -w and library -O map to per-file AC6 and AC5 settings; application and HAL keep Target settings (164.3535ms)
+✔ library optimization is relative to application code and follows the preset (272.914625ms)
+✔ projects without libraries keep the previous grouping and Target settings (183.761625ms)
+✔ enabling libraries inserts groups and keeps user groups, debug settings and file options (983.874166ms)
+✔ removing a library drops only its generated files; user files keep their group (380.031125ms)
+✔ a user group with the name of a new library group is never overwritten (153.060875ms)
+✔ library roots come from the manifest and library structure changes trigger maintenance (0.714917ms)
+✔ maintenance is opt-in, debounced and checks saved source contents and ignores generated files (36.1505ms)
+✔ dirty buffers and builds defer maintenance; switching or disabling cancels pending work (3.725875ms)
+✔ conflicts stop maintenance and repeated events do not repeat the same notification (2.924ms)
+✔ an external manifest change reloads the project before deciding whether to maintain it (4.995ms)
+✔ CMake command tokenization retains Windows paths and quoted values without a shell (2.160125ms)
+✔ only supported native projects and relevant changes participate in maintenance (0.463875ms)
+✔ portable two-target project uses shared sources; repeat generation is a no-op (413.291875ms)
+✔ legacy ST-LINK paths are repaired without overwriting custom drivers or debug settings (251.985667ms)
+✔ adding a module and changing preset preserves user groups, file options and debug settings (319.724292ms)
+✔ changed support files and unknown MDK folders are never overwritten (112.622833ms)
+✔ untrusted, external, escaping and per-file macro configurations fail before output (81.424584ms)
+✔ missing Arm CMSIS headers are caught before output instead of copying GNU headers (35.340375ms)
+✔ nonportable headers and C11 assertions are reported with a fix without rewriting business sources (37.527791ms)
+✔ custom Keil scatter cannot silently diverge from the GNU Flash reservation (166.413959ms)
+✔ an in-progress build reservation blocks even before its token has been written (34.221209ms)
+✔ libraries and the Flash reserve configured by the real nodu.cmake produce matching Keil groups, options and scatter (6276.830542ms)
+✔ HAL72 shared builds honor the Keil gate, invalidate prior snapshots and cancel safely (15658.403875ms)
+✔ native F103 settings, forced configure, Keil update and GCC build coexist (8334.581916ms)
+✔ Nodu build rejects GCC-only headers before building and invalidates the old artifact (4365.606417ms)
+ℹ tests 42
+ℹ suites 0
+ℹ pass 42
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15816.4585
+exit=0

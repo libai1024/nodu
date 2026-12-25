@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, Event as ElectronEvent, WebContents } from '@theia/core/electron-shared/electron';
-import { injectable } from '@theia/core/shared/inversify';
+import { inject, injectable } from '@theia/core/shared/inversify';
 import { MaybePromise } from '@theia/core/lib/common/types';
 import { isOSX } from '@theia/core/lib/common/os';
 import { DEFAULT_WINDOW_HASH } from '@theia/core/lib/common/window';
@@ -16,6 +16,9 @@ import { TheiaBrowserWindowOptions } from '@theia/core/lib/electron-main/theia-e
 import { FrontendApplicationConfig } from '@theia/application-package/lib/application-props';
 import { NODU_LAUNCHER_QUERY, NODU_REOPEN_LAST_PREF, NoduLauncherMain } from '../common/nodu-launcher-protocol';
 import { parseJsonc, pathKey, projectFromWindowUrl } from '../common/nodu-launcher-util';
+import { NoduElectronUpdater } from './nodu-electron-updater';
+
+const AUTO_UPDATE_SETTLE_MS = 3500;
 
 const LAUNCHER_SIZE = { width: 960, height: 680 };
 /** Keep the launcher available if opening a project fails or stalls. */
@@ -56,6 +59,7 @@ export class NoduElectronMainApplication extends ElectronMainApplication impleme
     protected quitting = false;
     /** The project of a window being restarted (undefined: it was the launcher). */
     protected restartTarget?: string;
+    @inject(NoduElectronUpdater) protected readonly updater?: NoduElectronUpdater;
 
     override async start(config: FrontendApplicationConfig): Promise<void> {
         app.on('before-quit', () => { this.quitting = true; });
@@ -63,7 +67,15 @@ export class NoduElectronMainApplication extends ElectronMainApplication impleme
             // Inherited by the backend; Documents follows the user's folder redirection.
             try { process.env.NODU_PROJECTS_DIR = join(app.getPath('documents'), 'Nodu'); } catch { /* backend falls back to ~/Documents/Nodu */ }
         }
-        return super.start(config);
+        await super.start(config);
+        if (process.env.NODU_DISABLE_AUTO_UPDATE_CHECK !== '1' && this.updater) {
+            const timer = setTimeout(() => {
+                if (!this.quitting) {
+                    void this.updater?.checkAndStage({ manual: false }).catch(() => undefined);
+                }
+            }, AUTO_UPDATE_SETTLE_MS);
+            timer.unref?.();
+        }
     }
 
     /** Theia shows a workbench window before the backend is up; the launcher decides what opens. */

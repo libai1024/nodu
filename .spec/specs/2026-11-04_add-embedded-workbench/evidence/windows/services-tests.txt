@@ -1,0 +1,55 @@
+✔ MI parser handles nested stack, value arrays, octal UTF8 and malformed records (3.0752ms)
+✔ Watch expressions allow side-effect-free inspection and reject calls and assignment (0.6627ms)
+✔ SVD handles inheritance, register arrays, fields and read side effects (8.4216ms)
+﹣ real MI child transport and controller exercise attach, memory, stack, watch, execution and release (0.1545ms) # SKIP
+﹣ a different board firmware is rejected before source debugging and its lease is released (0.1264ms) # SKIP
+﹣ artifact tampering aborts connection and releases the probe (0.1303ms) # SKIP
+﹣ cancel during acquisition releases a late lease and cannot resurrect a session (0.1644ms) # SKIP
+﹣ unexpected GDB exit tears down the shared lease (0.129ms) # SKIP
+﹣ MI child timeout rejects pending commands and exits (0.1849ms) # SKIP
+✔ absolute configuration references include foreign roots and Windows paths without treating URLs as paths (2.0869ms)
+✔ delivery rejects an existing destination and destinations inside the source before export (9.706ms)
+✔ cancelled export removes its unpublished staging directory (14.6089ms)
+﹣ standalone F103/F407 deliveries rebuild active profiles and wiring at both staging and final destinations (0.2614ms) # SKIP
+﹣ compiled HAL driver restores relay/buzzer/display state, stops, and validates sensor data (1.0761ms) # SKIP
+✔ I2C components share one bus with distinct addresses and no hardware timer claim (3.1579ms)
+✔ GPIO, address, bus wiring, package, UART and timer resource conflicts are reported (0.7085ms)
+✔ component inputs reject C injection, unreviewed versions and invalid signal/frequency configuration (0.6431ms)
+✔ resource scan follows standard HAL pin macros, UART and timer instances (24.3311ms)
+✔ main integration is idempotent, preserves surrounding edits, and refuses edited generated blocks (1.4417ms)
+✔ preview/apply writes versioned drivers, keeps a backup, and updates around user main edits (147.2362ms)
+✔ stale preview and modified generated source never overwrite user changes (129.2941ms)
+✔ previous component versions remain readable and upgrade through an explicit preview (121.9502ms)
+✔ symlinks cannot redirect generated writes outside the project (12.9173ms)
+✔ interrupted application rolls back from its journal before the next operation (13.7735ms)
+✔ a crashed empty lock is recovered while a live owner blocks concurrent updates (13.3746ms)
+✔ recovery preserves user edits made after an interrupted transaction (8.6971ms)
+✔ test preparation creates a separate project, builds through the host, and never flashes (86.0017ms)
+✔ profile validation rejects generator expressions, repeated macro names and escaping paths (2.1944ms)
+✔ activation and deactivation preserve the original build defaults and enforce revisions (91.6952ms)
+✔ batch cancellation stops before the next profile and restores all configuration files (78.0426ms)
+✔ batch records failed builds and preserves concurrent user configuration changes (127.7938ms)
+✔ dirty editors block mutation and late lease failure rolls back committed writes (15.9115ms)
+✔ persistent transaction recovery preserves bytes and refuses to overwrite later user edits (14.0139ms)
+﹣ tool cancellation kills the spawned compiler process group (0.1575ms) # SKIP
+﹣ real ARM GCC consumes escaped macros, selected sources and exclusions through generated CMake (0.1757ms) # SKIP
+✔ telemetry retains finite numeric values and excludes credentials or text (2.6822ms)
+✔ capture requires an open identified session and current build (1.2552ms)
+✔ split data, wrong ports, oversized records and changed sessions remain isolated (2.2571ms)
+✔ missing fields time out from capture start, limits count anomalies, and stopped reports freeze time (0.7692ms)
+✔ new builds and flash start invalidate the recorded firmware association (0.4802ms)
+✔ saved reports contain numerical observations and no original serial payload (19.7206ms)
+✔ manifest validation rejects traversal, path aliases, file-directory collisions and wrong hosts (2.5106ms)
+✔ local install verifies bytes, repairs damage and retains executable permissions (73.4611ms)
+✔ builtin repair uses the effective cached copy and check reports stay compact (28.8247ms)
+✔ selection releases editor protection before accepting the new toolkit and rollback selects builtin (49.5701ms)
+✔ failed acceptance restores both selection and the previous lock then reconnects the old toolkit (46.668ms)
+✔ maintenance rejection and cancellation leave installed toolkit bytes intact (38.2634ms)
+ℹ tests 47
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 10
+ℹ todo 0
+ℹ duration_ms 693.0944

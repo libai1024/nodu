@@ -1,0 +1,44 @@
+✔ every contract command is registered and the parser is table driven (2.088459ms)
+✔ build --json writes only correlated events and a final result line (6.387625ms)
+✔ compile errors exit 1 with a result line; human mode prints counts, timing, usage and diagnostics (3.42075ms)
+✔ build options: --preset goes through setProjectOptions before the build, --clean and --size are forwarded (2.4265ms)
+✔ untrusted projects exit 3 and point to nodu trust; missing projects exit 2 without starting a backend (2.81775ms)
+✔ usage errors exit 2 and stay machine readable with --json (1.819208ms)
+✔ Ctrl-C during build aborts the backend call, waits for it to settle, then releases the backend (33.124375ms)
+✔ flash uses the current build, builds when stale, and --no-build refuses a stale build (3.370875ms)
+✔ compatible chips are never confirmed implicitly; --confirm-compatible or an interactive yes is required (2.519417ms)
+✔ Ctrl-C during device work asks the device queue to stop instead of abandoning it (13.022792ms)
+✔ probes, ports and version need no project; probes and ports list devices (0.624375ms)
+✔ status reports the project; doctor aggregates checks and exits 3 when the service is unavailable (7.314542ms)
+✔ trust works only on an interactive terminal and requires an explicit yes (2.332417ms)
+✔ monitor streams received data, sends stdin lines and closes its subscription (153.669209ms)
+✔ monitor ends on Ctrl-C with exit 0 and reports a read-only shared session (22.913167ms)
+✔ nodu build --json builds a new F103 project through the shared service and real sidecar (11054.78125ms)
+✔ the bundled CLI runs with plain node from resources/cli (121.919541ms)
+✔ the POSIX launcher resolves symlinks and runs the bundle with the enclosing app in Node mode (534.192208ms)
+✔ scope-extension/test/cli-harness.cjs (65.362792ms)
+✔ links into ~/.local/bin when it exists and is on PATH; a second install is a no-op (12.511958ms)
+✔ falls back to the system directory without elevation and reports when it is not writable (10.246417ms)
+✔ existing files and foreign links are never overwritten; stale Nodu links are updated (8.346958ms)
+✔ status reports a different nodu earlier on PATH as a conflict (4.014875ms)
+✔ a missing launcher is reported instead of linking (3.82675ms)
+✔ Windows reports the directory for the user Path and recognises an existing entry (4.4225ms)
+✔ every tool declares an object input schema; write tools are flagged (0.787667ms)
+✔ nodu_monitor_read returns bounded, untrusted text with an incremental cursor (238.616625ms)
+✔ builds report progress notifications and stop on notifications/cancelled (53.948833ms)
+✔ batches, invalid requests and notifications follow JSON-RPC (52.196125ms)
+✔ a cold status caused by a service or toolkit failure is reported as such, not as untrusted (1.492417ms)
+✔ handshake negotiates supported protocol versions and lists only read and build tools by default (158.364375ms)
+✔ --allow-device-write adds the device write tools (54.278417ms)
+✔ projects outside the allow-list are refused by real path before any backend access (792.295125ms)
+✔ untrusted projects are refused for every project tool and MCP offers no way to trust (798.118083ms)
+✔ two allowed projects require an explicit project argument (788.010167ms)
+ℹ tests 35
+ℹ suites 0
+ℹ pass 35
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11780.676292
+exit=0

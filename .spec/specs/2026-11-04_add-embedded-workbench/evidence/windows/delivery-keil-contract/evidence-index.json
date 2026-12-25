@@ -1,0 +1,142 @@
+{
+  "platform": "win32",
+  "testResult": {
+    "passed": 4,
+    "failed": 0,
+    "skipped": 0
+  },
+  "nativeBoards": [
+    "STM32F103C8Tx",
+    "STM32F407ZGTx"
+  ],
+  "verifiedAssertions": [
+    "Original Keil project bytes preserved after peripheral addition and delivery",
+    "Delivered XML contains nodu_peripherals.c and nodu_peripheral_config.c",
+    "GCC, AC5 and AC6 compile successfully for both native boards",
+    "Compiler log references are relative; source, toolkit and staging roots are redacted",
+    "Unsupported source rejects delivery atomically",
+    "All delivered file checksums pass before test cleanup"
+  ],
+  "files": [
+    {
+      "path": "STM32F103C8Tx-imported/Nodu-Delivery.json",
+      "bytes": 6564,
+      "sha256": "83a04b47e2c7c05b96f83c36459b5c36bb6dc83c95a37d76b4c5d7a835bae975"
+    },
+    {
+      "path": "STM32F103C8Tx-imported/Nodu-Reports/keil-import-report.json",
+      "bytes": 2421,
+      "sha256": "eeeeead02c84fcfc90349d37677736a16d87d30e9fe8287f226f4681c068927b"
+    },
+    {
+      "path": "STM32F103C8Tx-imported/README-Nodu-export.md",
+      "bytes": 409,
+      "sha256": "6cefa87e7a27fb8154b6d80de6355cc9e4d8080fa0384baae071f2d13fa7d858"
+    },
+    {
+      "path": "STM32F103C8Tx-imported/SHA256SUMS.txt",
+      "bytes": 2330,
+      "sha256": "6c29bf29e17ad50b0ea3dbce3a9561c4d635a699b44d7536f3b689bd640dbbd5"
+    },
+    {
+      "path": "STM32F103C8Tx-imported/交付说明.md",
+      "bytes": 596,
+      "sha256": "616dd9ffb1b88e9c42258123bd39573dfbb8dd49e5c61e8c97aa69db8c141f5d"
+    },
+    {
+      "path": "STM32F103C8Tx-native/MDK-ARM/Nodu.uvprojx",
+      "bytes": 60354,
+      "sha256": "3f46b0cb38aea3937dedd761034ebdbf40fce3e05d039b610de0520c175abb3d"
+    },
+    {
+      "path": "STM32F103C8Tx-native/Nodu-Delivery.json",
+      "bytes": 91733,
+      "sha256": "b014096202f86410d3c6f63dfa30d35bdee413276936d84c95d26c07737860f3"
+    },
+    {
+      "path": "STM32F103C8Tx-native/Nodu-Reports/keil-Nodu-AC5.log",
+      "bytes": 1049,
+      "sha256": "e8bb025d98cf7c8f252223ec921fad0643089fa8fbdeb54b6a65bb7f2e5e18bb"
+    },
+    {
+      "path": "STM32F103C8Tx-native/Nodu-Reports/keil-Nodu-AC6.log",
+      "bytes": 1030,
+      "sha256": "c5286ff35e9fcd822b6866a8b1e16c156268bbc757bd7b329642ad4422a7e8be"
+    },
+    {
+      "path": "STM32F103C8Tx-native/Nodu-Reports/keil-validation.json",
+      "bytes": 348,
+      "sha256": "12bb3c9208704a23496047099fe54d88e2716f770237715a372948437c657868"
+    },
+    {
+      "path": "STM32F103C8Tx-native/README-Nodu-export.md",
+      "bytes": 409,
+      "sha256": "6cefa87e7a27fb8154b6d80de6355cc9e4d8080fa0384baae071f2d13fa7d858"
+    },
+    {
+      "path": "STM32F103C8Tx-native/SHA256SUMS.txt",
+      "bytes": 55025,
+      "sha256": "be15b2b559a54a54a330d83c236e75c50f9447ad0a2a8d5b300fdfe0f9a9424d"
+    },
+    {
+      "path": "STM32F103C8Tx-native/nodu-peripherals.json",
+      "bytes": 214,
+      "sha256": "5f8d3be4a6fc866329302125e7c6e8d276668a5b9e213043570222e4a73e65d8"
+    },
+    {
+      "path": "STM32F103C8Tx-native/交付说明.md",
+      "bytes": 644,
+      "sha256": "24d01f8263988a6a3bdefee2feaee97795e7710aa5aff90af679b7336d19c5c7"
+    },
+    {
+      "path": "STM32F407ZGTx-native/MDK-ARM/Nodu.uvprojx",
+      "bytes": 64400,
+      "sha256": "3ba0d69ec1b8a767dc07d140a52b78b9c53e1fe706d52359043fc6a3f22d6b49"
+    },
+    {
+      "path": "STM32F407ZGTx-native/Nodu-Delivery.json",
+      "bytes": 121955,
+      "sha256": "58a84031165442d450600f2c82dab3adb7174e7913194e87fa44deeff96c13f9"
+    },
+    {
+      "path": "STM32F407ZGTx-native/Nodu-Reports/keil-Nodu-AC5.log",
+      "bytes": 1085,
+      "sha256": "80e5d4e8c8447d270f2e89ea135bce185f7ce4ce48cd00f221120db938937bf5"
+    },
+    {
+      "path": "STM32F407ZGTx-native/Nodu-Reports/keil-Nodu-AC6.log",
+      "bytes": 1066,
+      "sha256": "a619a8891c898f8bfb3087c2b35a13e88ccd9ba6dcbc1de834968ffbfa70bd22"
+    },
+    {
+      "path": "STM32F407ZGTx-native/Nodu-Reports/keil-validation.json",
+      "bytes": 348,
+      "sha256": "12bb3c9208704a23496047099fe54d88e2716f770237715a372948437c657868"
+    },
+    {
+      "path": "STM32F407ZGTx-native/README-Nodu-export.md",
+      "bytes": 409,
+      "sha256": "6cefa87e7a27fb8154b6d80de6355cc9e4d8080fa0384baae071f2d13fa7d858"
+    },
+    {
+      "path": "STM32F407ZGTx-native/SHA256SUMS.txt",
+      "bytes": 74295,
+      "sha256": "fc95c0eb534ae1ac7f20ed0e23ba9fdc3628ac692909b4c9134e9917018168dc"
+    },
+    {
+      "path": "STM32F407ZGTx-native/nodu-peripherals.json",
+      "bytes": 214,
+      "sha256": "5f8d3be4a6fc866329302125e7c6e8d276668a5b9e213043570222e4a73e65d8"
+    },
+    {
+      "path": "STM32F407ZGTx-native/交付说明.md",
+      "bytes": 644,
+      "sha256": "bea12b69b455c2a983ec2e5f6c10dedc8431af32072ad0d98d201b693917a45a"
+    },
+    {
+      "path": "summary.json",
+      "bytes": 2354,
+      "sha256": "8ef5018f21e500949cd3259b5cad0d8df2e253b7ce878cd350bd9f5d87d2de92"
+    }
+  ]
+}

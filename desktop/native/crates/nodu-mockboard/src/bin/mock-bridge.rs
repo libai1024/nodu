@@ -48,9 +48,8 @@ fn main() -> io::Result<()> {
         let n = {
             let mut board = board.lock().expect("mock board poisoned");
             match board.in_waiting() {
-                Ok(0) => 0,
+                Ok(0) | Err(_) => 0,
                 Ok(_) => board.read(&mut buf).unwrap_or(0),
-                Err(_) => 0,
             }
         };
         if n > 0 {

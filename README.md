@@ -10,40 +10,38 @@ Nodu 是面向入门教学的嵌入式桌面 IDE，让初学者先专注代码�
 
 日常编程可以使用不含 AI 入口的极简模式；需要完整工具视图和教学辅助时，再切换到专业模式。两种模式共享工程和编辑状态。
 
-[下载](https://github.com/libai1024/nodu/releases) · [0.2.4 发布说明](https://github.com/libai1024/nodu/releases/tag/v0.2.4) · [源码开发](desktop/README.md) · [文档](docs/README.md) · [许可证](LICENSE)
+[官网与下载](https://nodu.top) · [GitHub Releases](https://github.com/libai1024/nodu/releases) · [源码开发](desktop/README.md) · [文档](docs/README.md) · [许可证](LICENSE)
 
-## 0.2.4 Windows 完整离线版
+## 2.0 架构升级与当前发行范围
 
-Windows x64 完整包已提供 STM32、ESP32-C3/S3 的开发工具、SDK、代码补全和烧写程序。基础工程无需另装 Node、Python、Arduino IDE 或下载工具链。源码仓库公开，采用 MIT 许可；随包第三方组件保留各自许可。
+Nodu 2.0 将嵌入式核心底座全面升级至纯安全 Rust（Edition 2024，`#![forbid(unsafe_code)]`），新增多芯片强类型目标内核（`nodu-target`）、原生跨窗口协调守护进程（`nodu-coordinator`）、硬件在环 AI 工具总线（`nodu-ai-bus`）、`Ed25519` 签名增量自动更新（`nodu-updater`），以及嵌入式开发工作台与 [`nodu` CLI / MCP Server](docs/cli.md)。源码仓库公开，采用 MIT 许可；随包第三方组件保留各自许可。
 
-| 功能 | 本版范围 |
+| 功能 | 当前范围 |
 | --- | --- |
-| STM32F103 / F407 | HAL 工程、编译、串口和烧写工具；内置固定工具链、CubeF1/F4 SDK。0.2.4 已验证完整智慧教室和 F407 的 GCC、AC5、AC6 编译 |
-| ESP32-C3 / S3 | Arduino 开发，内置 11 个常用库和语言服务；0.2.3 已验证两种芯片的软件编译及 S3 COM 真板烧写和通信，0.2.4 未重新进行硬件烧写验收 |
-| Keil 5 | 受支持 STM32 工程每次编译先检查共用源码与 Keil 兼容性；Windows 有 Keil 时实编已安装的 AC5/AC6，通过后再执行 GCC。无 Keil 时明确标注未实编；Keil 软件另装 |
-| DACIR | 目录工程适配与 72 MHz HAL 模板；该模板要求板卡具有 8 MHz 晶振 |
-| ESP 仿真包 | C3/S3 编译产物与固定配置导出，支持范围见[仿真包说明](docs/arduino-esp-sim-package.md) |
+| STM32 / GD32 | HAL 工程、声明式第三方库、点阵字模、Flash 尾部保留区、体积透视、ST-LINK 在线调试与不停机 SWD 观测 / RTT；目标内核已覆盖 STM32F1/F4/G0/G4/H7 与 GD32F103/F303 |
+| ESP32-C3 / S3 | Arduino 开发，内置 11 个常用库和语言服务；0.2.3 已验证两种芯片软件编译及 S3 COM 真板烧写和通信 |
+| Keil 5 | 受支持 STM32 工程编译前核对共用源码、第三方库分组、保留区宏与 Keil 兼容性（不支持芯片显式报错，不回退 F103）；Windows 有 Keil 时实编已安装的 AC5/AC6，见 [Keil 使用说明](docs/keil-projects.md) |
+| CLI / MCP 与自动更新 | 内置 [`nodu` 命令行与受权限隔离的 MCP Server](docs/cli.md)；基于分层 CAS 与 `NoduPatch v1` 的 [增量自动更新](docs/auto-update.md) |
+| DACIR 与 ESP 仿真包 | 目录工程适配与 72 MHz HAL 模板（需 8 MHz 晶振）；C3/S3 仿真包导出见[仿真包说明](docs/arduino-esp-sim-package.md) |
 
-常用库包含 ArduinoJson、ArduinoMqttClient、SSD1306/GFX/BusIO、NeoPixel、DHT/Unified Sensor、OneWire、DallasTemperature 和 ESP32Servo。新建 ESP 工程只选择 C3 或 S3 一次；S3 默认使用 COM/UART0。环境与编译缓存会复用。本版也包含 Windows 剪切、终端、标题栏和设置悬浮态修复，见[桌面修复记录](docs/evidence/windows-desktop-fixes-20261029/README.md)。
+ESP32 常用库包含 ArduinoJson、ArduinoMqttClient、SSD1306/GFX/BusIO、NeoPixel、DHT/Unified Sensor、OneWire、DallasTemperature 和 ESP32Servo。新建 ESP 工程只选择 C3 或 S3 一次；S3 默认使用 COM/UART0，环境与编译缓存复用。
 
 此前 0.2.3 验收的真板是 CH343 串口桥、16 MB Flash / 8 MB OPI PSRAM 的 S3。C3 仍只有软件验收；原生 USB、其他板型与其他 USB 串口芯片驱动需分别验证。AI 教学及增装其他库需要联网，不能承诺所有网络都能增装成功；Arduino IDE 2.3.7 的 profile 兼容问题仍见[交接记录](docs/evidence/windows-esp32-20261029/README.md)。
 
-0.2.4 改进工程发现、打开流程与显式芯片选择，并加强 Keil 编译检查、失败诊断及恢复。Windows 安装和共同服务运行已验证；本次未重新完成全套 Windows 鼠标交互或硬件烧写验收。详见 [0.2.4 发布说明与验证范围](https://github.com/libai1024/nodu/releases/tag/v0.2.4)；历史证据保留于 [0.2.3 最终安装包验收](docs/evidence/windows-full-release-20261031/README.md)。本次发布 Windows 完整包；macOS Apple Silicon 沿用 0.2.2，未发布新的 Intel Mac 或 Linux 安装包。
+当前线上发行分平台推进：**macOS Apple Silicon 已上线 2.0.0 STM32 离线包与增量自动更新源**；**Windows x64 完整离线安装包当前最新稳定版为 [v0.2.4](https://github.com/libai1024/nodu/releases/tag/v0.2.4)**（已验证完整智慧教室和 F407 的 GCC/AC5/AC6 编译、显式芯片选择与错误诊断恢复；历史证据保留于 [0.2.3 最终安装包验收](docs/evidence/windows-full-release-20261031/README.md)），未发布新的 Intel Mac 或 Linux 安装包。
 
 ## 安装
 
-仓库和 Release 均可公开访问，无需仓库授权。
+官网、仓库和 Release 均可公开访问，无需仓库授权。
 
 | 平台 | 下载 | 安装方式 |
 | --- | --- | --- |
+| macOS 15+ / Apple Silicon | [2.0.0 STM32 离线包 DMG](https://nodu.top/dl/nodu/installers/Nodu-2.0.0-stm32-mac-arm64.dmg) · [SHA-256](https://nodu.top/dl/nodu/installers/Nodu-2.0.0-stm32-mac-arm64.sha256) | 打开 DMG，将 `Nodu.app` 移入“应用程序”；内含 `nodu` CLI 与 `Ed25519` 增量自动更新引擎 |
 | Windows 10/11 x64 | [v0.2.4 完整离线包](https://github.com/libai1024/nodu/releases/tag/v0.2.4) | 下载 setup.exe 与全部三个 `.zip.001`–`.zip.003` 分卷，放在同一目录，再运行安装器 |
-| macOS 15+ / Apple Silicon | [v0.2.2 DMG](https://github.com/libai1024/nodu/releases/download/v0.2.2/Nodu-0.2.2-mac-arm64.dmg) · [ZIP](https://github.com/libai1024/nodu/releases/download/v0.2.2/Nodu-0.2.2-mac-arm64.zip) | 打开 DMG，或完整解压 ZIP，将 `Nodu.app` 移入“应用程序” |
 
 Windows 安装器逐卷校验 SHA-256，再本地合并、解压；默认目录 `D:\Nodu`，不能选择 C 盘。工程、设置、工具解包和缓存保存在同目录 `Data`，卸载保留该目录。首次打开 ESP 工程会解包本地环境，后续复用；这一过程不下载。ST-LINK 与 CH343 驱动随包提供，驱动目录由 Windows 管理。
 
-Windows 0.2.4 来自干净提交 [`30a14c88`](https://github.com/libai1024/nodu/commit/30a14c882623701aba96d26be3f2a80a1589893e)，macOS 0.2.2 来自 [`026c3461`](https://github.com/libai1024/nodu/commit/026c34613d88f5d696cc750a3a4866a7a8b2dcc9)。Windows 未作 Authenticode 签名；macOS 为 ad-hoc 签名，未经 Developer ID 签名或公证。SHA-256 与验证范围见各版发布说明；请核对来源与摘要，不要关闭全局系统保护。
-
-0.2.4 安装包与桌面应用 package.json 的版本一致；该发布源码根目录的 VERSION 文件仍遗留 0.2.2，具体版本和构建快照以安装包 manifest、build-info 及发布标签为准。
+Windows 0.2.4 来自干净提交 [`30a14c88`](https://github.com/libai1024/nodu/commit/30a14c882623701aba96d26be3f2a80a1589893e)。Windows 未作 Authenticode 签名；macOS 为 ad-hoc 签名，未经 Developer ID 签名或公证。SHA-256 与验证范围见对应发布说明及安装包 `manifest` / `build-info.json`；请核对来源与摘要，不要关闭全局系统保护。
 
 ## 芯片工作流
 
@@ -109,7 +107,7 @@ K210 的脚本运行不需要每次重新烧写 MaixPy 固件。STM32 的“运�
 
 | 范围 | 当前记录 |
 | --- | --- |
-| macOS Apple Silicon | 0.2.2 最终 DMG 已验证固定欢迎页、新建 F103 工程及 BIN/HEX/ELF 编译；另有真实模型教学和部分设备流程历史记录 |
+| macOS Apple Silicon | 2.0.0 STM32 离线 DMG 已上线官网并接入 `Ed25519` 增量自动更新；0.2.2 历史完整包已验证欢迎页、新建 F103 工程及编译，另有教学与设备流程记录 |
 | K210 | 有野火 K210 / GC2145 的真实设备运行、文件与图像流程记录，不代表所有 MaixPy 板卡兼容 |
 | STM32F103C8T6 | 已验证 HAL 编译、ST-LINK 写入与读回、目标运行和新的串口输出；串口 ISP 另有实测记录 |
 | STM32F407 | 有 ST-LINK 写入、读回与运行记录；SHT30 课程的真实传感器通信未完成验收 |
@@ -160,7 +158,9 @@ desktop/
   scripts/             本地构建、工具包准备、打包与回归检查
 brand/                 品牌资产、设计令牌及生成脚本
 docs/                  设计、开发记录与验收证据
+openspec/              全局架构宪法与规范契约
 tools/                 硬件探针、工具链锁定与验证材料
+website/               nodu.top 静态官网源码
 ```
 
 `scope` 是部分内部包与兼容标识的历史名称，产品名称为 Nodu。DACIR / 搭芯模板位于新建项目的模板选项中；模板资源不代表本仓库包含 DACIR 仿真应用。

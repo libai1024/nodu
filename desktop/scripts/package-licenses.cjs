@@ -204,7 +204,58 @@ function collectPackageLicenses(options) {
     if (fs.existsSync(path.join(fontPath, 'FONT-LICENSE.txt'))) {
         font.materials.push(saveMaterial(fontPath, 'FONT-LICENSE.txt', 'font/IBM-Plex'));
         delete font.missing;
-        const index = missing.findIndex(x => x.kind === 'font'); if (index >= 0) missing.splice(index, 1);
+        const index = missing.findIndex(x => x.kind === 'font' && x.name === 'IBM Plex'); if (index >= 0) missing.splice(index, 1);
+    }
+
+    const builtinFontsDir = path.join(desktop, 'scope-extension/resources/fonts');
+    const builtinFontsCatalog = path.join(builtinFontsDir, 'fonts.json');
+    if (fs.existsSync(builtinFontsCatalog)) {
+        const catalog = readJson(builtinFontsCatalog);
+        if (!Array.isArray(catalog.fonts)) throw new Error('Invalid builtin font catalog');
+        for (const entry of catalog.fonts) {
+            const name = entry.source?.name || entry.family || entry.id || 'unknown-font';
+            const version = entry.source?.version || 'bundled';
+            const sourceUrl = entry.source?.url || null;
+            record('font', name, version, undefined, {
+                license: entry.license || null,
+                ...(entry.id ? { id: entry.id } : {}),
+                ...(entry.family ? { family: entry.family } : {}),
+                ...(entry.file ? { file: `scope-extension/resources/fonts/${entry.file}` } : {}),
+                ...(entry.sha256 ? { sha256: entry.sha256 } : {}),
+                ...(entry.source?.homepage ? { homepage: entry.source.homepage } : {}),
+                source: sourceUrl,
+                ...(entry.source?.licenseSource ? { licenseSource: entry.source.licenseSource } : {}),
+            });
+            const fontRecord = records.at(-1);
+            const declared = Array.isArray(entry.licenseFiles) ? entry.licenseFiles : [];
+            const destFolder = `font/${safeName(name)}@${safeName(version)}`;
+            const materialSource = entry.source?.licenseSource || entry.source?.url || entry.source?.homepage;
+            const absentFiles = [];
+            for (const relFile of declared) {
+                if (typeof relFile !== 'string' || !relFile || relFile.includes('\\') || path.isAbsolute(relFile)
+                    || relFile.split('/').some(part => !part || part === '.' || part === '..')) {
+                    throw new Error(`Invalid builtin font license path: ${relFile}`);
+                }
+                const candidate = path.join(builtinFontsDir, relFile);
+                if (!fs.lstatSync(candidate, { throwIfNoEntry: false })) {
+                    absentFiles.push(relFile);
+                    continue;
+                }
+                fontRecord.materials.push(saveMaterial(builtinFontsDir, relFile, destFolder, materialSource));
+            }
+            const missIdx = missing.findIndex(x => x.kind === 'font' && x.name === name && x.version === version);
+            if (declared.length > 0 && absentFiles.length === 0) {
+                delete fontRecord.missing;
+                if (missIdx >= 0) missing.splice(missIdx, 1);
+            } else {
+                const reason = !declared.length
+                    ? 'Builtin font lists no license files in fonts.json'
+                    : `Missing builtin font license material: ${absentFiles.join(', ')}`;
+                fontRecord.missing = reason;
+                if (missIdx >= 0) missing[missIdx].reason = reason;
+                else missing.push({ kind: 'font', name, version, reason });
+            }
+        }
     }
 
     if (options.includeCargo !== false) {

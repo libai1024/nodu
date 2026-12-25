@@ -1,0 +1,17 @@
+{
+  "passed": true,
+  "at": "2026-11-04T17:51:56.634Z",
+  "project": "/private/var/folders/b0/df_pc2213nj1ld31vtwzl5cm0000gn/T/nodu-workbench-ui-3hijmr_1/projects/ui-1793814488607",
+  "tabs": [
+    "在线调试",
+    "Keil 导入",
+    "外设与接线",
+    "运行观测",
+    "构建配置",
+    "工程交付",
+    "工具包",
+    "OneNET / MQTT"
+  ],
+  "errors": [],
+  "url": "file:///Users/wangwei/Model/k210-studio/desktop/electron-app/lib/frontend/index.html?port=4299#/private/var/folders/b0/df_pc2213nj1ld31vtwzl5cm0000gn/T/nodu-workbench-ui-3hijmr_1/projects/ui-1793814488607"
+}

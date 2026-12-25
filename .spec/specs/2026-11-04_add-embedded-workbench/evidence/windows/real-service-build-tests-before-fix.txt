@@ -1,0 +1,169 @@
+✔ absolute configuration references include foreign roots and Windows paths without treating URLs as paths (1.3132ms)
+✔ delivery rejects an existing destination and destinations inside the source before export (8.8317ms)
+✔ cancelled export removes its unpublished staging directory (11.4487ms)
+✖ standalone F103/F407 deliveries rebuild active profiles and wiring at both staging and final destinations (12457.3836ms)
+✔ profile validation rejects generator expressions, repeated macro names and escaping paths (1.5442ms)
+✔ activation and deactivation preserve the original build defaults and enforce revisions (77.6664ms)
+✔ batch cancellation stops before the next profile and restores all configuration files (68.4685ms)
+✔ batch records failed builds and preserves concurrent user configuration changes (116.271ms)
+✔ dirty editors block mutation and late lease failure rolls back committed writes (14.4542ms)
+✔ persistent transaction recovery preserves bytes and refuses to overwrite later user edits (13.7182ms)
+﹣ tool cancellation kills the spawned compiler process group (0.1373ms) # SKIP
+✖ real ARM GCC consumes escaped macros, selected sources and exclusions through generated CMake (338.8869ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 9
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 12614.226
+
+✖ failing tests:
+
+test at scope-extension\test\workbench-delivery.cjs:32:1
+✖ standalone F103/F407 deliveries rebuild active profiles and wiring at both staging and final destinations (12457.3836ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /<导入来源>/. Input:
+  
+  '{\n' +
+    '  "file": "C:\\\\Users\\\\libai\\\\AppData\\\\Local\\\\Temp\\\\nodu-delivery-gcc-a0WaLd\\\\keil-source\\\\MDK-ARM\\\\app.uvprojx",\n' +
+    '  "sourceRoot": "C:\\\\Users\\\\libai\\\\AppData\\\\Local\\\\Temp\\\\nodu-delivery-gcc-a0WaLd\\\\keil-source",\n' +
+    '  "targets": [\n' +
+    '    {\n' +
+    '      "name": "Imported",\n' +
+    '      "device": "STM32F103C8",\n' +
+    '      "compiler": "AC6"\n' +
+    '    }\n' +
+    '  ],\n' +
+    '  "selected": {\n' +
+    '    "name": "Imported",\n' +
+    '    "device": "STM32F103C8",\n' +
+    '    "chip": "STM32F103C8Tx",\n' +
+    '    "compiler": "AC6",\n' +
+    '    "units": [\n' +
+    '      {\n' +
+    '        "file": "..\\\\Core\\\\main.c",\n' +
+    '        "group": "App",\n' +
+    '        "enabled": true,\n' +
+    '        "type": 1,\n' +
+    '        "defines": [],\n' +
+    '        "undefines": [],\n' +
+    '        "includes": [\n' +
+    '          "..\\\\Core"\n' +
+    '        ],\n' +
+    '        "flags": [\n' +
+    '          "-std=c99",\n' +
+    '          "-funsigned-char",\n' +
+    '          "-fshort-enums",\n' +
+    '          "-O0",\n' +
+    '          "-fno-short-enums",\n' +
+    '          "-funsigned-char",\n' +
+    '          "-std=c99"\n' +
+    '        ]\n' +
+    '      },\n' +
+    '      {\n' +
+    '        "file": "startup_stm32f103xb.s",\n' +
+    '        "group": "App",\n' +
+    '        "enabled": true,\n' +
+    '        "type": 2,\n' +
+    '        "defines": [],\n' +
+    '        "undefines": [],\n' +
+    '        "includes": [\n' +
+    '          "..\\\\Core"\n' +
+    '        ],\n' +
+    '        "flags": [\n' +
+    '          "-std=c99",\n' +
+    '          "-funsigned-char",\n' +
+    '          "-fshort-enums",\n' +
+    '          "-O0",\n' +
+    '          "-fno-short-enums",\n' +
+    '          "-funsigned-char",\n' +
+    '          "-std=c99"\n' +
+    '        ]\n' +
+    '      }\n' +
+    '    ],\n' +
+    '    "issues": [\n' +
+    '      {\n' +
+    '        "severity": "info",\n' +
+    '        "code": "startupMapped",\n' +
+    '        "message": "标准 ST Arm 启动文件转换为同芯片 GNU 启动文件，保留堆栈容量和原文件副本。",\n' +
+    '        "file": "MDK-ARM/startup_stm32f103xb.s"\n' +
+    '      },\n' +
+    '      {\n' +
+    '        "severity": "warning",\n' +
+    '        "code": "runtimeLibrary",\n' +
+    '        "message": "GNU C 运行库使用 newlib-nano。导入会执行真实 GCC 构建，硬件时序、printf 和配置保留仍需实板验收。"\n' +
+    '      }\n' +
+    '    ],\n' +
+    '    "cpuFlags": [\n' +
+    '      "-mcpu=cortex-m3",\n' +
+    '      "-mthumb",\n' +
+    '      "-mfloat-abi=soft"\n' +
+    '    ],\n' +
+    '    "memory": {\n' +
+    '      "flashBase": 134217728,\n' +
+    '      "flashSize": 65536,\n' +
+    '      "ramBase": 536870912,\n' +
+    '      "ramSize": 20480,\n' +
+    '      "stack": 1024,\n' +
+    '      "heap": 512,\n' +
+    '      "ramVectors": false,\n' +
+    '      "ramFunctions": false\n' +
+    '    }\n' +
+    '  },\n' +
+    '  "fingerprint": "6b37df02407190ed5427657bdc73b85c9bda157789ed793c5fe044e730af083f",\n' +
+    '  "ready": true,\n' +
+    '  "fileCount": 4,\n' +
+    '  "bytes": 12950,\n' +
+    '  "destination": "C:\\\\Users\\\\libai\\\\AppData\\\\Local\\\\Temp\\\\nodu-delivery-gcc-a0WaLd\\\\imported",\n' +
+    '  "build": {\n' +
+    '    "status": "passed",\n' +
+    '    "compiler": "GCC",\n' +
+    '    "firmwareBytes": 472,\n' +
+    '    "sha256": "7c3aab572eb5ae66b708961fbee4b2644f8f093ea4a515183efb347e6c2e870a",\n' +
+    '    "verifiedAt": "2026-11-04T16:41:51.006Z"\n' +
+    '  }\n' +
+    '}\n'
+  
+      at TestContext.<anonymous> (D:\nodu-workbench-validation-20261105\scope-extension\test\workbench-delivery.cjs:71:46)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '{\n  "file": "C:\\\\Users\\\\libai\\\\AppData\\\\Local\\\\Temp\\\\nodu-delivery-gcc-a0WaLd\\\\keil-source\\\\MDK-ARM\\\\app.uvprojx",\n  "sourceRoot": "C:\\\\Users\\\\libai\\\\AppData\\\\Local\\\\Temp\\\\nodu-delivery-gcc-a0WaLd\\\\keil-source",\n  "targets": [\n    {\n      "name": "Imported",\n      "device": "STM32F103C8",\n      "compiler": "AC6"\n    }\n  ],\n  "selected": {\n    "name": "Imported",\n    "device": "STM32F103C8",\n    "chip": "STM32F103C8Tx",\n    "compiler": "AC6",\n    "units": [\n      {\n        "file": "..\\\\Core\\\\main.c",\n        "group": "App",\n        "enabled": true,\n        "type": 1,\n        "defines": [],\n        "undefines": [],\n        "includes": [\n          "..\\\\Core"\n        ],\n        "flags": [\n          "-std=c99",\n          "-funsigned-char",\n          "-fshort-enums",\n          "-O0",\n          "-fno-short-enums",\n          "-funsigned-char",\n          "-std=c99"\n        ]\n      },\n      {\n        "file": "startup_stm32f103xb.s",\n        "group": "App",\n        "enabled": true,\n        "type": 2,\n        "defines": [],\n        "undefines": [],\n        "includes": [\n          "..\\\\Core"\n        ],\n        "flags": [\n          "-std=c99",\n          "-funsigned-char",\n          "-fshort-enums",\n          "-O0",\n          "-fno-short-enums",\n          "-funsigned-char",\n          "-std=c99"\n        ]\n      }\n    ],\n    "issues": [\n      {\n        "severity": "info",\n        "code": "startupMapped",\n        "message": "标准 ST Arm 启动文件转换为同芯片 GNU 启动文件，保留堆栈容量和原文件副本。",\n        "file": "MDK-ARM/startup_stm32f103xb.s"\n      },\n      {\n        "severity": "warning",\n        "code": "runtimeLibrary",\n        "message": "GNU C 运行库使用 newlib-nano。导入会执行真实 GCC 构建，硬件时序、printf 和配置保留仍需实板验收。"\n      }\n    ],\n    "cpuFlags": [\n      "-mcpu=cortex-m3",\n      "-mthumb",\n      "-mfloat-abi=soft"\n    ],\n    "memory": {\n      "flashBase": 134217728,\n      "flashSize": 65536,\n      "ramBase": 536870912,\n      "ramSize": 20480,\n      "stack": 1024,\n      "heap": 512,\n      "ramVectors": false,\n      "ramFunctions": false\n    }\n  },\n  "fingerprint": "6b37df02407190ed5427657bdc73b85c9bda157789ed793c5fe044e730af083f",\n  "ready": true,\n  "fileCount": 4,\n  "bytes": 12950,\n  "destination": "C:\\\\Users\\\\libai\\\\AppData\\\\Local\\\\Temp\\\\nodu-delivery-gcc-a0WaLd\\\\imported",\n  "build": {\n    "status": "passed",\n    "compiler": "GCC",\n    "firmwareBytes": 472,\n    "sha256": "7c3aab572eb5ae66b708961fbee4b2644f8f093ea4a515183efb347e6c2e870a",\n    "verifiedAt": "2026-11-04T16:41:51.006Z"\n  }\n}\n',
+    expected: /<导入来源>/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at scope-extension\test\workbench-profiles.cjs:83:1
+✖ real ARM GCC consumes escaped macros, selected sources and exclusions through generated CMake (338.8869ms)
+  AssertionError [ERR_ASSERTION]: -- The C compiler identification is GNU 14.2.1
+  CMake Error at CMakeLists.txt:4 (project):
+    The CMAKE_C_COMPILER:
+  
+      E:/Nodu-Full-0.2.4-Keil/resources/app/node_modules/@scope/studio-extension/resources/toolkits/stm32/win32-x64/arm-gnu/bin/arm-none-eabi-gcc
+  
+    is not a full path to an existing compiler tool.
+  
+    Tell CMake where to find the compiler by setting either the environment
+    variable "CC" or the CMake cache entry CMAKE_C_COMPILER to the full path to
+    the compiler, or to the compiler name if it is in the PATH.
+  
+  
+  -- Configuring incomplete, errors occurred!
+  
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (D:\nodu-workbench-validation-20261105\scope-extension\test\workbench-profiles.cjs:93:9)
+      at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

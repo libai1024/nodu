@@ -1,0 +1,49 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+     Running unittests src/lib.rs (target/debug/deps/nodu_probe-1a7913efe0cde82f)
+
+running 35 tests
+test tests::framebuffer::rejects_bad_geometry ... ok
+test tests::framebuffer::mono_hmsb_rows_are_msb_first ... ok
+test tests::model::encodes_scalars_with_range_checks ... ok
+test tests::model::decodes_scalars_aggregates_and_bitfields ... ok
+test tests::framebuffer::zlib_stream_round_trips ... ok
+test tests::model::regions_join_and_refuse_gaps ... ok
+test tests::model::parses_every_expression_form ... ok
+test tests::model::plans_members_bitfields_and_one_dereference ... ok
+test tests::process::unix::fake_openocd_child ... ok
+test tests::framebuffer::ssd1306_pages_map_to_pixels ... ok
+test tests::framebuffer::rgb565_byte_orders ... ok
+test tests::session::batched_reads_merge_neighbours ... ok
+test tests::rtt::missing_control_block_is_rtt_not_found ... ok
+test tests::session::close_sends_shutdown ... ok
+test tests::session::expressions_read_in_two_passes_with_per_item_errors ... ok
+test tests::session::framebuffer_from_array_or_pointer ... ok
+test tests::session::scalar_writes_stay_in_ram_and_report_previous_value ... ok
+test tests::tcl::classifies_openocd_exit_output ... ok
+test tests::session::verify_image_reads_back_and_finds_first_difference ... ok
+test tests::tcl::client_reads_with_aligned_widths_and_rejects_before_sending ... ok
+test tests::tcl::launch_arguments_are_validated ... ok
+test tests::tcl::parses_replies ... ok
+test tests::rtt::utf8_split_across_chunks_arrives_intact ... ok
+test tests::tcl::whitelist_allows_only_observation_commands ... ok
+test tests::tcl::dropped_connection_and_read_errors_are_reported ... ok
+test tests::fixture::layout_matches_offsetof ... ok
+test tests::fixture::type_names_and_symbol_list ... ok
+test tests::fixture::framebuffer_symbol_from_real_image ... ok
+test tests::fixture::reads_real_layout_through_fake_target ... ok
+test tests::fixture::writes_and_verifies_against_real_image ... ok
+test tests::tcl::timeout_breaks_the_connection ... ok
+test tests::process::unix::spawn_read_write_and_end_process_group ... ok
+test tests::process::unix::exit_mid_session_is_reported ... ok
+test tests::process::unix::startup_failures_are_classified ... ok
+test tests::process::unix::stubborn_process_is_killed_on_close ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.53s
+
+   Doc-tests nodu_probe
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+exit=0

@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "reservations": [],
+  "components": [
+    {
+      "id": "dht11_1",
+      "kind": "dht11",
+      "version": "1.0.0",
+      "power": "3.3V",
+      "signal3v3": true,
+      "pin": "PB8"
+    }
+  ]
+}

@@ -15,6 +15,8 @@ pub mod script;
 pub mod terminal;
 
 use std::collections::{BinaryHeap, HashSet};
+use std::fmt::Write as _;
+use std::hash::{Hash, Hasher};
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -22,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use nodu_maix_ide::IdeSession;
+use nodu_maix_ide::{FramebufferMode, IdeSession};
 use nodu_media::Recorder;
 use nodu_protocol::{
     DeviceCapabilities, DevicePhase, DeviceState, Event, LogStream, MAX_LINE_BYTES, METHODS,
@@ -42,8 +44,21 @@ fn err_device(message: impl Into<String>) -> ReplError {
     ReplError::device(message)
 }
 
+/// Intended operation when validating a board POSIX path via [`remote_path`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathAccess {
+    Read,
+    Write,
+}
+
 /// Validate a `/flash|/sd` device path (`remote_path` in the Python worker).
-pub fn remote_path(value: Option<&Value>, writing: bool) -> Result<String, ReplError> {
+///
+/// # Errors
+///
+/// Returns `ReplError::Device` if `value` is missing, empty, exceeds 512 bytes,
+/// contains NUL bytes, backslashes, or `..` segments, or if `access` is
+/// `PathAccess::Write` and the normalized path is `/`, `boot.py`, or `main.py`.
+pub fn remote_path(value: Option<&Value>, access: PathAccess) -> Result<String, ReplError> {
     let Some(raw) = value.and_then(Value::as_str) else {
         return Err(err_device("Expected a nonempty POSIX device path."));
     };
@@ -75,7 +90,7 @@ pub fn remote_path(value: Option<&Value>, writing: bool) -> Result<String, ReplE
         }
     }
     let path = format!("/{}", parts.join("/"));
-    if writing {
+    if access == PathAccess::Write {
         let base = parts.last().copied().unwrap_or("");
         if base.eq_ignore_ascii_case("boot.py") || base.eq_ignore_ascii_case("main.py") {
             return Err(err_device(
@@ -90,11 +105,16 @@ pub fn remote_path(value: Option<&Value>, writing: bool) -> Result<String, ReplE
 }
 
 /// Decode the base64 `data` arg of writeFile with the Python limits.
+///
+/// # Errors
+///
+/// Returns `ReplError::Device` if `value` is missing or not valid base64, or if
+/// the encoded or decoded payload exceeds the 2 MiB (`MAX_FILE_BYTES`) limit.
 pub fn decode_file(value: Option<&Value>) -> Result<Vec<u8>, ReplError> {
     let text = value
         .and_then(Value::as_str)
         .ok_or_else(|| err_device("File data must be a base64 string."))?;
-    if text.len() > (MAX_FILE_BYTES + 2) / 3 * 4 {
+    if text.len() > MAX_FILE_BYTES.div_ceil(3) * 4 {
         return Err(err_device("File exceeds the 2 MiB transfer limit."));
     }
     let data = B64
@@ -117,7 +137,7 @@ fn py_quote_str(text: &str) -> String {
             '\r' => s.push_str("\\r"),
             '\t' => s.push_str("\\t"),
             c if (c as u32) < 0x20 || (c as u32) == 0x7f => {
-                s.push_str(&format!("\\x{:02x}", c as u32));
+                let _ = write!(s, "\\x{:02x}", c as u32);
             }
             c => s.push(c),
         }
@@ -137,7 +157,9 @@ fn py_quote_bytes(data: &[u8]) -> String {
             b'\r' => s.push_str("\\r"),
             b'\t' => s.push_str("\\t"),
             0x20..=0x7e => s.push(b as char),
-            b => s.push_str(&format!("\\x{b:02x}")),
+            b => {
+                let _ = write!(s, "\\x{b:02x}");
+            }
         }
     }
     s.push('\'');
@@ -152,11 +174,16 @@ pub struct PortLock {
 }
 
 impl PortLock {
+    /// Acquire an exclusive advisory lock file for `port`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ReplError::Device` if the lock directory or lock file cannot be
+    /// created or opened, or if another Nodu process already holds the lock.
     pub fn acquire(port: &str) -> std::result::Result<Self, ReplError> {
         use fs2::FileExt;
         let canonical = std::fs::canonicalize(port)
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| port.to_string())
+            .map_or_else(|_| port.to_string(), |p| p.to_string_lossy().into_owned())
             .replace("/dev/tty.", "/dev/cu.");
         let digest = hex(&Sha256::digest(canonical.as_bytes()))[..32].to_string();
         let root = std::env::temp_dir().join("nodu-device-locks");
@@ -182,7 +209,19 @@ impl Drop for PortLock {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+
+/// Whether an incremental UTF-8 decode call may expect further bytes or is
+/// flushing the end of a stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Utf8Chunk {
+    Streaming,
+    Final,
 }
 
 /// Incremental UTF-8 decoder with replacement semantics.
@@ -192,7 +231,7 @@ pub struct Utf8Incremental {
 }
 
 impl Utf8Incremental {
-    pub fn decode(&mut self, chunk: &[u8], final_chunk: bool) -> String {
+    pub fn decode(&mut self, chunk: &[u8], boundary: Utf8Chunk) -> String {
         let mut data = std::mem::take(&mut self.tail);
         data.extend_from_slice(chunk);
         let mut out = String::new();
@@ -206,20 +245,17 @@ impl Utf8Incremental {
                 Err(e) => {
                     let valid = e.valid_up_to();
                     out.push_str(std::str::from_utf8(&rest[..valid]).unwrap_or_default());
-                    match e.error_len() {
-                        Some(len) => {
+                    if let Some(len) = e.error_len() {
+                        out.push('\u{fffd}');
+                        rest = &rest[valid + len..];
+                    } else {
+                        let leftover = rest[valid..].to_vec();
+                        if boundary == Utf8Chunk::Final {
                             out.push('\u{fffd}');
-                            rest = &rest[valid + len..];
+                        } else {
+                            self.tail = leftover;
                         }
-                        None => {
-                            let leftover = rest[valid..].to_vec();
-                            if final_chunk {
-                                out.push('\u{fffd}');
-                            } else {
-                                self.tail = leftover;
-                            }
-                            return out;
-                        }
+                        return out;
                     }
                 }
             }
@@ -229,6 +265,10 @@ impl Utf8Incremental {
 }
 
 /// One queued request.
+///
+/// Equality, hashing, and ordering all operate strictly on the `(priority,
+/// sequence)` scheduling key; payload fields (`generation`, `id`, `method`,
+/// `args`) do not participate in queue ordering.
 #[derive(Debug)]
 struct Queued {
     priority: u8,
@@ -241,10 +281,16 @@ struct Queued {
 
 impl PartialEq for Queued {
     fn eq(&self, other: &Self) -> bool {
-        self.sequence == other.sequence
+        (self.priority, self.sequence) == (other.priority, other.sequence)
     }
 }
 impl Eq for Queued {}
+impl Hash for Queued {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.priority.hash(state);
+        self.sequence.hash(state);
+    }
+}
 impl PartialOrd for Queued {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
@@ -305,6 +351,7 @@ impl SubmitState {
 
     /// Validate + enqueue a request (Python `submit`); callable from the
     /// reader thread while the worker loop is busy.
+    #[allow(clippy::needless_pass_by_value)]
     pub fn submit(&self, value: Value) {
         let (id, method, args) = match validate_request(&value) {
             Ok(v) => v,
@@ -354,7 +401,7 @@ impl SubmitState {
             let (guard, _) = self
                 .condvar
                 .wait_timeout(q, wait)
-                .unwrap_or_else(|e| e.into_inner());
+                .expect("queue lock poisoned");
             q = guard;
         }
         q.pop()
@@ -486,7 +533,7 @@ impl Worker {
             raw_stage: None,
             stdout_decoder: Utf8Incremental::default(),
             stderr_decoder: Utf8Incremental::default(),
-            baud: 115200,
+            baud: 115_200,
             restoring_io: false,
             connecting_started: false,
             mock: false,
@@ -651,17 +698,16 @@ impl Worker {
             if self.shared.input_eof.load(Ordering::SeqCst) && self.shared.queue_is_empty() {
                 break;
             }
-            match self.shared.pop(Duration::from_millis(40)) {
-                Some(item) => self.handle(item),
-                None => {
-                    self.active_generation = self.shared.generation.load(Ordering::SeqCst);
-                    self.deadline = Some(Instant::now() + OPERATION_TIMEOUT);
-                    match self.poll() {
-                        Ok(()) | Err(ReplError::Cancelled(_)) => {}
-                        Err(e) => self.lost(&e),
-                    }
-                    self.deadline = None;
+            if let Some(item) = self.shared.pop(Duration::from_millis(40)) {
+                self.handle(&item);
+            } else {
+                self.active_generation = self.shared.generation.load(Ordering::SeqCst);
+                self.deadline = Some(Instant::now() + OPERATION_TIMEOUT);
+                match self.poll() {
+                    Ok(()) | Err(ReplError::Cancelled(_)) => {}
+                    Err(e) => self.lost(&e),
                 }
+                self.deadline = None;
             }
         }
         self.shared.input_closed.store(true, Ordering::SeqCst);
@@ -684,44 +730,44 @@ impl Worker {
     /// One queue/pop iteration; returns true when a request was handled.
     /// Public so integration tests can drive the worker deterministically.
     pub fn step(&mut self, wait: Duration) -> bool {
-        match self.shared.pop(wait) {
-            Some(item) => {
-                self.handle(item);
-                true
+        if let Some(item) = self.shared.pop(wait) {
+            self.handle(&item);
+            true
+        } else {
+            self.active_generation = self.shared.generation.load(Ordering::SeqCst);
+            self.deadline = Some(Instant::now() + OPERATION_TIMEOUT);
+            match self.poll() {
+                Ok(()) | Err(ReplError::Cancelled(_)) => {}
+                Err(e) => self.lost(&e),
             }
-            None => {
-                self.active_generation = self.shared.generation.load(Ordering::SeqCst);
-                self.deadline = Some(Instant::now() + OPERATION_TIMEOUT);
-                match self.poll() {
-                    Ok(()) | Err(ReplError::Cancelled(_)) => {}
-                    Err(e) => self.lost(&e),
-                }
-                self.deadline = None;
-                false
-            }
+            self.deadline = None;
+            false
         }
     }
 
     /// Handle one queued request (Python `handle`).
-    fn handle(&mut self, item: Queued) {
+    fn handle(&mut self, item: &Queued) {
         self.active_generation = item.generation;
         let timeout = match item.method.as_str() {
             "connect" => 40,
-            "readFile" | "writeFile" => 900,
+            "readFile" | "writeFile" | "flashFirmware" | "convertVideo" | "playVideo" => 900,
             "prepareFirmware" => 180,
             "backupDevice" => 3600,
-            "flashFirmware" => 900,
             "saveFile" => 600,
             "startCamera" => 60,
-            "convertVideo" | "playVideo" => 900,
             "execute" | "runScript" => {
                 let secs = item
                     .args
                     .get("code")
                     .and_then(Value::as_str)
-                    .map(|c| self.upload_seconds(c).min(120.0))
-                    .unwrap_or(0.0);
-                (secs as u64) + OPERATION_TIMEOUT.as_secs()
+                    .map_or(0.0, |c| self.upload_seconds(c).clamp(0.0, 120.0));
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "secs is clamped to 0.0..=120.0"
+                )]
+                let upload_secs = secs as u64;
+                upload_secs + OPERATION_TIMEOUT.as_secs()
             }
             _ => OPERATION_TIMEOUT.as_secs(),
         };
@@ -811,9 +857,9 @@ impl Worker {
     fn dispatch(&mut self, method: &str, args: &Map<String, Value>) -> Result<Value> {
         match method {
             "getState" => Ok(self.snapshot()),
-            "listPorts" => self.do_list_ports(),
+            "listPorts" => Ok(self.do_list_ports()),
             "connect" => self.do_connect(args),
-            "disconnect" => self.do_disconnect(),
+            "disconnect" => Ok(self.do_disconnect()),
             "execute" => self.do_execute(args),
             "runScript" => self.do_run_script(args),
             "stop" => self.do_stop(),
@@ -837,9 +883,9 @@ impl Worker {
     }
 
     fn upload_seconds(&self, code: &str) -> f64 {
-        let size = code.len() as f64;
-        5.0 + size * 10.0 / f64::from(self.baud.max(1))
-            + ((size as usize).div_ceil(256)) as f64 * 0.01
+        let len = code.len();
+        let size = len as f64;
+        5.0 + size * 10.0 / f64::from(self.baud.max(1)) + (len.div_ceil(256) as f64) * 0.01
     }
 
     fn require(&self, idle: bool) -> Result<()> {
@@ -890,7 +936,7 @@ impl Worker {
                 self.update(|s| s.phase = DevicePhase::Error);
                 e
             }
-            ReplError::Device(m) | ReplError::Timeout(m) => {
+            ReplError::Device(m) | ReplError::Io { message: m, .. } | ReplError::Timeout(m) => {
                 self.update(|s| s.phase = DevicePhase::Error);
                 ReplError::protocol(if m.is_empty() {
                     "Serial transaction failed.".into()
@@ -955,17 +1001,16 @@ impl Worker {
                 .trim_start_matches(['\x04', '>', ' ', '\r', '\n'])
                 .trim(),
         ) {
-            Ok(PyValue::Tuple(t)) => Ok(Some(t)),
-            Ok(PyValue::List(t)) => Ok(Some(t)),
+            Ok(PyValue::Tuple(t) | PyValue::List(t)) => Ok(Some(t)),
             _ => Err(err_device("Device stat returned malformed data.")),
         }
     }
 
-    fn stat_field(&self, stat: &[PyValue], index: usize) -> i64 {
+    fn stat_field(stat: &[PyValue], index: usize) -> i64 {
         stat.get(index).and_then(PyValue::as_int).unwrap_or(0)
     }
 
-    fn do_list_ports(&self) -> Result<Value> {
+    fn do_list_ports(&self) -> Value {
         let mut ports = nodu_serial::list_ports();
         if self.mock && !ports.iter().any(|p| p.path == "mock") {
             ports.push(nodu_protocol::SerialPortInfo {
@@ -993,7 +1038,7 @@ impl Worker {
                 o
             })
             .collect();
-        Ok(Value::Array(out))
+        Value::Array(out)
     }
 
     fn do_connect(&mut self, args: &Map<String, Value>) -> Result<Value> {
@@ -1029,14 +1074,12 @@ impl Worker {
             _ => return Err(err_device("boardId must be an integer from 0 to 8.")),
         };
         let baud = match args.get("baud") {
-            None | Some(Value::Null) => 115200u32,
-            Some(Value::Number(n)) if n.as_u64().is_some() => {
-                let b = n.as_u64().unwrap_or(0);
-                if !(9600..=3_000_000).contains(&b) {
-                    return Err(err_device("Baud must be an integer from 9600 to 3000000."));
-                }
-                b as u32
-            }
+            None | Some(Value::Null) => 115_200_u32,
+            Some(Value::Number(n)) => n
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .filter(|v| (9600..=3_000_000).contains(v))
+                .ok_or_else(|| err_device("Baud must be an integer from 9600 to 3000000."))?,
             _ => return Err(err_device("Baud must be an integer from 9600 to 3000000.")),
         };
         // IDE mode negotiates its own 1.5 M link; compare the effective baud
@@ -1074,7 +1117,7 @@ impl Worker {
         self.board_id = board_id;
         if protocol == "ide" {
             // IDE flow opens at 115200 and reconfigures the link itself.
-            let transport = (self.transport_factory)(port, 115200)?;
+            let transport = (self.transport_factory)(port, 115_200)?;
             self.transport = Some(transport);
             self.baud = nodu_maix_ide::BAUD;
             self.session_id = Some(flash::new_token());
@@ -1103,11 +1146,13 @@ impl Worker {
         let interpreter = lines
             .next()
             .and_then(|l| pyrepr::parse(l).ok())
-            .map(|v| match v {
-                PyValue::Str(s) => s,
-                other => format!("{other:?}"),
-            })
-            .unwrap_or_else(|| "version unavailable".into());
+            .map_or_else(
+                || "version unavailable".into(),
+                |v| match v {
+                    PyValue::Str(s) => s,
+                    other => format!("{other:?}"),
+                },
+            );
         let uname = lines
             .next()
             .and_then(|l| pyrepr::parse(l).ok())
@@ -1146,16 +1191,16 @@ impl Worker {
     fn close_transport(&mut self) {
         // Finalize any active recording so a disconnect/shutdown never
         // leaves truncated buffers behind; the file stays for recovery.
-        if let Some(recorder) = self.recorder.take() {
-            if let Err(e) = recorder.finish() {
-                self.log(&format!("录像收尾失败：{e}"), LogStream::Stderr);
-            }
+        if let Some(recorder) = self.recorder.take()
+            && let Err(e) = recorder.finish()
+        {
+            self.log(&format!("录像收尾失败：{e}"), LogStream::Stderr);
         }
         self.state.recording = None;
         self.transport = None;
         self.port_lock = None;
         self.raw_stage = None;
-        self.baud = 115200;
+        self.baud = 115_200;
         self.mode = ConnMode::Raw;
         self.last_frame_at = None;
         self.ide_run_started = None;
@@ -1205,7 +1250,7 @@ impl Worker {
         };
         {
             let mut ide = self.ide_session();
-            ide.framebuffer(true)?;
+            ide.enable_framebuffer()?;
         }
         self.mode = ConnMode::Ide;
         self.ide_reset_classifier();
@@ -1267,7 +1312,7 @@ impl Worker {
         while let Some(nl) = self.ide_line_buf.find('\n') {
             let line = self.ide_line_buf[..=nl].to_string();
             self.ide_line_buf.drain(..=nl);
-            self.ide_line(line, log, collect);
+            self.ide_line(&line, log, collect);
         }
         // Bound pending output: flush over-long lines incrementally at a
         // 32 KiB stride (and never let a buffered traceback grow past it).
@@ -1295,7 +1340,7 @@ impl Worker {
     }
 
     /// Classify one completed line (`\n` included).
-    fn ide_line(&mut self, line: String, log: bool, collect: &mut String) {
+    fn ide_line(&mut self, line: &str, log: bool, collect: &mut String) {
         let body = line.trim_end_matches(['\r', '\n']);
         if self.ide_in_traceback {
             if body == "Exception: IDE interrupt" {
@@ -1305,7 +1350,7 @@ impl Worker {
                 self.ide_in_traceback = false;
                 return;
             }
-            self.ide_tb.push_str(&line);
+            self.ide_tb.push_str(line);
             if !body.starts_with(' ') && !body.starts_with('\t') {
                 // Terminal exception line reached: emit the buffered block.
                 self.ide_stderr_seen = true;
@@ -1319,12 +1364,12 @@ impl Worker {
         }
         if body.starts_with("Traceback") {
             self.ide_in_traceback = true;
-            self.ide_tb.push_str(&line);
+            self.ide_tb.push_str(line);
             return;
         }
-        collect.push_str(&line);
+        collect.push_str(line);
         if log {
-            self.log(&line, LogStream::Stdout);
+            self.log(line, LogStream::Stdout);
         }
     }
 
@@ -1413,7 +1458,7 @@ impl Worker {
                 Some(i) => (&rest[..=i], &rest[i + 1..]),
                 None => (rest, ""),
             };
-            self.ide_line(line.to_string(), log, collect);
+            self.ide_line(line, log, collect);
             rest = remain;
         }
         // An unterminated buffered traceback still counts as stderr.
@@ -1458,7 +1503,7 @@ impl Worker {
                 return Ok(());
             }
             let chunk = ide.output()?;
-            let text = self.stdout_decoder.decode(&chunk, false);
+            let text = self.stdout_decoder.decode(&chunk, Utf8Chunk::Streaming);
             if text.is_empty() {
                 quiet += 1;
                 if quiet >= 15 {
@@ -1503,7 +1548,7 @@ impl Worker {
                     quiet = 0;
                     out_seen = true;
                 }
-                let text = this.stdout_decoder.decode(&chunk, false);
+                let text = this.stdout_decoder.decode(&chunk, Utf8Chunk::Streaming);
                 let mut sink = String::new();
                 this.ide_emit(&text, log, &mut sink)?;
                 stdout.push_str(&sink);
@@ -1521,7 +1566,7 @@ impl Worker {
                         || started.elapsed() > Duration::from_secs(3));
                 if finished {
                     let tail = ide.output()?;
-                    let text = this.stdout_decoder.decode(&tail, true);
+                    let text = this.stdout_decoder.decode(&tail, Utf8Chunk::Final);
                     let mut sink = String::new();
                     this.ide_emit(&text, log, &mut sink)?;
                     this.ide_finalize(log, &mut sink)?;
@@ -1543,7 +1588,7 @@ impl Worker {
         Ok(stdout)
     }
 
-    fn do_disconnect(&mut self) -> Result<Value> {
+    fn do_disconnect(&mut self) -> Value {
         self.active_generation = self.shared.generation.load(Ordering::SeqCst);
         if self.transport.is_some() {
             if self.mode == ConnMode::Ide {
@@ -1553,7 +1598,7 @@ impl Worker {
                 {
                     let mut ide = self.ide_session();
                     let _ = ide.stop();
-                    let _ = ide.framebuffer(false);
+                    let _ = ide.disable_framebuffer();
                     let _ = ide.reset();
                 }
                 self.restoring_io = false;
@@ -1571,7 +1616,7 @@ impl Worker {
             s.flash_capacity_verified = false;
             s.capabilities = DeviceCapabilities::default();
         });
-        Ok(Value::Null)
+        Value::Null
     }
 
     fn do_execute(&mut self, args: &Map<String, Value>) -> Result<Value> {
@@ -1615,7 +1660,9 @@ impl Worker {
                         self.update(|s| s.phase = DevicePhase::Error);
                         e
                     }
-                    ReplError::Device(m) | ReplError::Timeout(m) => {
+                    ReplError::Device(m)
+                    | ReplError::Io { message: m, .. }
+                    | ReplError::Timeout(m) => {
                         self.update(|s| s.phase = DevicePhase::Error);
                         ReplError::protocol(if m.is_empty() {
                             "Serial code upload failed.".into()
@@ -1653,7 +1700,7 @@ impl Worker {
                 let mut stopped = false;
                 while Instant::now() < deadline {
                     let chunk = ide.output()?;
-                    let text = this.stdout_decoder.decode(&chunk, false);
+                    let text = this.stdout_decoder.decode(&chunk, Utf8Chunk::Streaming);
                     let mut sink = String::new();
                     this.ide_emit(&text, true, &mut sink)?;
                     if !ide.running()? {
@@ -1705,10 +1752,15 @@ impl Worker {
         };
         self.require(false)?;
         let check = self.connect_check();
+        let fb_mode = if enabled {
+            FramebufferMode::Enabled
+        } else {
+            FramebufferMode::Disabled
+        };
         self.with_transport(|this, t| {
             IdeSession::new(t, check, this.ide_read_timeout(OPERATION_TIMEOUT))
                 .with_stall_timeout(this.read_stall_timeout)
-                .framebuffer(enabled)
+                .framebuffer(fb_mode)
         })?;
         // Restart fps measurement so pausing/resuming does not report a
         // stale frame interval.
@@ -1737,8 +1789,8 @@ impl Worker {
                 let stat = self.stat_remote("/flash/gc2145_board.py")?;
                 match stat {
                     Some(st)
-                        if self.stat_field(&st, 6) <= 65536
-                            && (self.stat_field(&st, 0) & 0x4000) == 0 => {}
+                        if Self::stat_field(&st, 6) <= 65536
+                            && (Self::stat_field(&st, 0) & 0x4000) == 0 => {}
                     Some(_) => {
                         return Err(err_device(
                             "Existing /flash/gc2145_board.py has an invalid size (maximum 64 KiB).",
@@ -1947,18 +1999,18 @@ impl Worker {
 
     fn do_list_files(&mut self, args: &Map<String, Value>) -> Result<Value> {
         self.require(true)?;
-        let path = remote_path(args.get("path").or(Some(&json!("/flash"))), false)?;
+        let path = remote_path(
+            args.get("path").or(Some(&json!("/flash"))),
+            PathAccess::Read,
+        )?;
         let p = py_quote_str(&path);
         let value = self.eval(&format!(
             "[(n, tuple(os.stat({p} + '/' + n))) for n in os.listdir({p})]"
         ))?;
-        let items = match value {
-            PyValue::List(items) => items,
-            _ => {
-                return Err(err_device(
-                    "Device directory listing returned malformed data.",
-                ));
-            }
+        let PyValue::List(items) = value else {
+            return Err(err_device(
+                "Device directory listing returned malformed data.",
+            ));
         };
         let mut result = Vec::new();
         for item in items {
@@ -1975,8 +2027,8 @@ impl Worker {
             }
             let stat = fields.get(1).and_then(PyValue::as_tuple);
             let Some(stat) = stat else { continue };
-            let size = self.stat_field(stat, 6).max(0) as u64;
-            let directory = (self.stat_field(stat, 0) & 0x4000) != 0;
+            let size = u64::try_from(Self::stat_field(stat, 6)).unwrap_or(0);
+            let directory = (Self::stat_field(stat, 0) & 0x4000) != 0;
             result.push(json!({
                 "name": name,
                 "path": format!("{}/{}", path.trim_end_matches('/'), name),
@@ -1987,7 +2039,7 @@ impl Worker {
         result.sort_by(|a, b| {
             let da = a["directory"].as_bool().unwrap_or(false);
             let db = b["directory"].as_bool().unwrap_or(false);
-            (da != true).cmp(&(db != true)).then_with(|| {
+            (!da).cmp(&(!db)).then_with(|| {
                 a["name"]
                     .as_str()
                     .unwrap_or("")
@@ -1999,15 +2051,16 @@ impl Worker {
 
     fn do_read_file(&mut self, args: &Map<String, Value>) -> Result<Value> {
         self.require(true)?;
-        let path = remote_path(args.get("path"), false)?;
+        let path = remote_path(args.get("path"), PathAccess::Read)?;
         let stat = self.stat_remote(&path)?;
         let Some(stat) = stat else {
             return Err(err_device(format!("Device file does not exist: {path}")));
         };
-        if (self.stat_field(&stat, 0) & 0x4000) != 0 {
+        if (Self::stat_field(&stat, 0) & 0x4000) != 0 {
             return Err(err_device("Cannot read a directory as a file."));
         }
-        if self.stat_field(&stat, 6) > MAX_FILE_BYTES as i64 {
+        let max_file_bytes = i64::try_from(MAX_FILE_BYTES).expect("2 MiB transfer limit fits i64");
+        if Self::stat_field(&stat, 6) > max_file_bytes {
             return Err(err_device("File exceeds the 2 MiB transfer limit."));
         }
         let mut result = Vec::new();
@@ -2015,7 +2068,7 @@ impl Worker {
         if self.mode == ConnMode::Ide {
             // Fresh `<stdin>` scope per EXEC_SCRIPT: open/seek/read/close in
             // one self-contained script per chunk.
-            let size = self.stat_field(&stat, 6).max(0) as usize;
+            let size = usize::try_from(Self::stat_field(&stat, 6)).unwrap_or(0);
             while result.len() < size {
                 self.check()?;
                 let text = self.exec(
@@ -2050,7 +2103,7 @@ impl Worker {
             // The file must not have changed size during the transfer.
             let after = self.stat_remote(&path)?;
             match after {
-                Some(s) if self.stat_field(&s, 6) == size as i64 => {}
+                Some(s) if usize::try_from(Self::stat_field(&s, 6)).ok() == Some(size) => {}
                 _ => {
                     return Err(err_device("Device file size changed during transfer."));
                 }
@@ -2108,7 +2161,7 @@ impl Worker {
         self.require(true)?;
         // Normalize only: the startup gate below consults confirmedStartup,
         // so remote_path's unconditional writing rejection is not used here.
-        let path = remote_path(args.get("path"), false)?;
+        let path = remote_path(args.get("path"), PathAccess::Read)?;
         if !(path.starts_with("/flash/") || path.starts_with("/sd/")) {
             return Err(err_device("Expected a file path under /flash or /sd."));
         }
@@ -2136,7 +2189,7 @@ impl Worker {
         let stat = self.stat_remote(&path)?;
         if stat
             .as_ref()
-            .is_some_and(|s| (self.stat_field(s, 0) & 0x4000) != 0)
+            .is_some_and(|s| (Self::stat_field(s, 0) & 0x4000) != 0)
         {
             return Err(err_device("Cannot overwrite a directory."));
         }
@@ -2145,7 +2198,7 @@ impl Worker {
                 "Device file already exists; explicit overwrite is required.",
             ));
         }
-        let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("/");
+        let dir = path.rsplit_once('/').map_or("/", |(d, _)| d);
         let temporary = format!("{}/{}", dir.trim_end_matches('/'), temp_name());
         if self.stat_remote(&temporary)?.is_some() {
             return Err(err_device(
@@ -2181,7 +2234,7 @@ impl Worker {
                         .next()
                         .and_then(|l| l.trim().parse::<i64>().ok())
                         .ok_or_else(|| err_device("Device write returned malformed data."))?;
-                    if count != chunk.len() as i64 {
+                    if usize::try_from(count).ok() != Some(chunk.len()) {
                         return Err(err_device("Device reported a short file write."));
                     }
                 }
@@ -2195,7 +2248,7 @@ impl Worker {
                 for chunk in data.chunks(512) {
                     let lit = py_quote_bytes(chunk);
                     let count = this.eval(&format!("_nodu_file.write({lit})"))?;
-                    if count.as_int() != Some(chunk.len() as i64) {
+                    if count.as_int().and_then(|n| usize::try_from(n).ok()) != Some(chunk.len()) {
                         return Err(err_device("Device reported a short file write."));
                     }
                 }
@@ -2204,7 +2257,7 @@ impl Worker {
             }
             let written = this.stat_remote(&temporary)?;
             match written {
-                Some(s) if this.stat_field(&s, 6) == data.len() as i64 => {}
+                Some(s) if usize::try_from(Self::stat_field(&s, 6)).ok() == Some(data.len()) => {}
                 _ => return Err(err_device("Device transfer size verification failed.")),
             }
             // Content verification: read the temporary back through the same
@@ -2241,18 +2294,17 @@ impl Worker {
             if opened {
                 let _ = self.close_remote_file();
             }
-            let kind = if e.is_protocol() || e.is_cancelled() {
-                e
-            } else {
-                err_device(e.to_string())
-            };
-            return Err(match kind {
+            return Err(match e {
                 ReplError::Protocol(m) => ReplError::protocol(format!(
                     "{m} Transfer may remain at {temporary}; no user file was deleted."
                 )),
                 ReplError::Cancelled(m) => ReplError::Cancelled(format!(
                     "{m} Transfer may remain at {temporary}; no user file was deleted."
                 )),
+                ReplError::Io { message: m, source } => ReplError::device_io(
+                    format!("{m} Transfer may remain at {temporary}; no user file was deleted."),
+                    source,
+                ),
                 ReplError::Device(m) | ReplError::Timeout(m) => err_device(format!(
                     "{m} Transfer may remain at {temporary}; no user file was deleted."
                 )),
@@ -2289,10 +2341,15 @@ impl Worker {
                 Some(i) => (chunk[..i].to_vec(), Some(chunk[i + 1..].to_vec())),
                 None => (chunk.clone(), None),
             };
-            let text = if stage == LogStream::Stdout {
-                self.stdout_decoder.decode(&before, pos.is_some())
+            let boundary = if pos.is_some() {
+                Utf8Chunk::Final
             } else {
-                self.stderr_decoder.decode(&before, pos.is_some())
+                Utf8Chunk::Streaming
+            };
+            let text = if stage == LogStream::Stdout {
+                self.stdout_decoder.decode(&before, boundary)
+            } else {
+                self.stderr_decoder.decode(&before, boundary)
             };
             self.log(&text, stage);
             let Some(after) = after else { return Ok(()) };
@@ -2349,7 +2406,7 @@ impl Worker {
             let mut ide = IdeSession::new(t, check, this.ide_read_timeout(OPERATION_TIMEOUT))
                 .with_stall_timeout(this.read_stall_timeout);
             let chunk = ide.output()?;
-            let text = this.stdout_decoder.decode(&chunk, false);
+            let text = this.stdout_decoder.decode(&chunk, Utf8Chunk::Streaming);
             let mut sink = String::new();
             this.ide_emit(&text, true, &mut sink)?;
             if this.state.running {
@@ -2364,7 +2421,7 @@ impl Worker {
                     // Script finished: flush the decoder and emit the
                     // trailing chunk minus firmware noise.
                     let tail = ide.output()?;
-                    let text = this.stdout_decoder.decode(&tail, true);
+                    let text = this.stdout_decoder.decode(&tail, Utf8Chunk::Final);
                     let mut sink = String::new();
                     this.ide_emit(&text, true, &mut sink)?;
                     this.ide_finalize(true, &mut sink)?;
@@ -2502,8 +2559,11 @@ fn unique_suffix() -> u64 {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0);
+        .map_or(0, |d| {
+            d.as_secs()
+                .wrapping_mul(1_000_000_000)
+                .wrapping_add(u64::from(d.subsec_nanos()))
+        });
     nanos ^ (u64::from(std::process::id()) << 16) ^ COUNTER.fetch_add(1, Ordering::SeqCst)
 }
 
@@ -2517,8 +2577,7 @@ fn py_str(v: &PyValue) -> String {
 fn now_millis() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 /// `readline`-equivalent with the Python line cap: a full line is consumed
@@ -2584,9 +2643,21 @@ fn do_format_script(args: &Map<String, Value>) -> Result<Value> {
         Some(Value::Bool(b)) => *b,
         _ => return Err(err_device("spacesToTabs must be a boolean.")),
     };
-    script::format(code, strip, tabs)
+    let options = script::FormatOptions {
+        comments: if strip {
+            script::CommentMode::Strip
+        } else {
+            script::CommentMode::Preserve
+        },
+        indent: if tabs {
+            script::IndentConversion::FourSpacesToTab
+        } else {
+            script::IndentConversion::Preserve
+        },
+    };
+    script::format(code, options)
         .map(Value::String)
-        .map_err(err_device)
+        .map_err(|e| err_device(e.to_string()))
 }
 
 fn request_id_of(value: &Value) -> Option<Value> {
@@ -2594,5 +2665,60 @@ fn request_id_of(value: &Value) -> Option<Value> {
         Some(Value::String(s)) => Some(Value::String(s.clone())),
         Some(Value::Number(n)) => Some(Value::Number(n.clone())),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+    use std::cmp::Ordering as CmpOrdering;
+
+    fn make_queued(priority: u8, sequence: u64, method: &str) -> Queued {
+        Queued {
+            priority,
+            sequence,
+            generation: 0,
+            id: RequestId::Int(i64::try_from(sequence).expect("test sequence fits i64")),
+            method: method.to_string(),
+            args: Map::new(),
+        }
+    }
+
+    #[test]
+    fn queued_partial_eq_is_consistent_with_ord_and_hash() {
+        let samples = [
+            make_queued(0, 1, "stop"),
+            make_queued(0, 1, "disconnect"),
+            make_queued(1, 1, "execute"),
+            make_queued(0, 2, "stop"),
+            make_queued(1, 2, "listFiles"),
+        ];
+        for a in &samples {
+            for b in &samples {
+                assert_eq!(
+                    a == b,
+                    a.cmp(b) == CmpOrdering::Equal,
+                    "Eq/Ord mismatch for ({}, {}) vs ({}, {})",
+                    a.priority,
+                    a.sequence,
+                    b.priority,
+                    b.sequence
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn queued_heap_pops_high_priority_then_fifo_sequence() {
+        let mut heap = BinaryHeap::new();
+        heap.push(make_queued(1, 1, "execute"));
+        heap.push(make_queued(1, 2, "readFile"));
+        heap.push(make_queued(0, 3, "stop"));
+        heap.push(make_queued(0, 4, "disconnect"));
+
+        let popped: Vec<(u8, u64)> = std::iter::from_fn(|| heap.pop())
+            .map(|q| (q.priority, q.sequence))
+            .collect();
+        assert_eq!(popped, vec![(0, 3), (0, 4), (1, 1), (1, 2)]);
     }
 }

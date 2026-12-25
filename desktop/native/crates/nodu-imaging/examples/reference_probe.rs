@@ -3,9 +3,9 @@ fn main() {
     let rgba: Vec<u8> = (0..257u32)
         .flat_map(|i| {
             [
-                (i % 256) as u8,
-                ((i * 37) % 256) as u8,
-                ((255 + 256 - i % 256) % 256) as u8,
+                u8::try_from(i % 256).expect("modulo 256 fits in u8"),
+                u8::try_from((i * 37) % 256).expect("modulo 256 fits in u8"),
+                u8::try_from((255 + 256 - i % 256) % 256).expect("modulo 256 fits in u8"),
                 255,
             ]
         })

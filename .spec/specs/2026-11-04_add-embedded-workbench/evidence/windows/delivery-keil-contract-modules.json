@@ -1,0 +1,12 @@
+{
+  "files": [
+    {
+      "file": "scope-extension/lib/node/nodu-delivery.js",
+      "sha256": "9e3cd08c050a95d425e18dfa70dcec0505b2a69f2a0cb380b0df8a888498139a"
+    },
+    {
+      "file": "scope-extension/test/workbench-delivery.cjs",
+      "sha256": "2de5498c77649342d96eba9396ea3871290ebe774c96c70807617b54d760ecad"
+    }
+  ]
+}

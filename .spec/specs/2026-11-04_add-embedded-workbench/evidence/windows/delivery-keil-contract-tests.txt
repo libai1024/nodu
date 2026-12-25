@@ -1,0 +1,12 @@
+✔ absolute configuration references include foreign roots and Windows paths without treating URLs as paths (0.9834ms)
+✔ delivery rejects an existing destination and destinations inside the source before export (8.9194ms)
+✔ cancelled export removes its unpublished staging directory (12.0803ms)
+✔ standalone F103/F407 deliveries rebuild active profiles and wiring at both staging and final destinations (28319.8332ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 28464.8431

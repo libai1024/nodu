@@ -12,6 +12,7 @@
 //! stream-poisoned recovery path in `handle()` still applies.
 
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -21,7 +22,8 @@ use std::time::{Duration, Instant};
 
 use nodu_kflash::error::FlashError;
 use nodu_kflash::firmware::{
-    self, BackupReceiver, CHUNK_BYTES, FLASH_BYTES, MAX_USER_FILE, WRITE_BYTES,
+    self, BackupReceiver, CHUNK_BYTES, DirectoryMode, FLASH_BYTES, FileOpenMode, MAX_USER_FILE,
+    WRITE_BYTES,
 };
 use nodu_kflash::{backup, probe};
 use nodu_protocol::{DevicePhase, LogStream, ProgressInfo};
@@ -31,7 +33,8 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    ConnMode, Event, SubmitState, Worker, err_device, now_millis, py_quote_str, remote_path,
+    ConnMode, Event, PathAccess, SubmitState, Worker, err_device, now_millis, py_quote_str,
+    remote_path,
 };
 
 type Result<T> = std::result::Result<T, ReplError>;
@@ -114,7 +117,7 @@ impl ProgressSink {
         let percent = completed
             .saturating_mul(100)
             .checked_div(total)
-            .map_or(100, |p| p.min(100)) as u32;
+            .map_or(100, |p| u32::try_from(p.min(100)).unwrap_or(100));
         let info = ProgressInfo {
             stage: stage.to_string(),
             completed,
@@ -177,7 +180,7 @@ impl Worker {
         let percent = completed
             .saturating_mul(100)
             .checked_div(total)
-            .map_or(100, |p| p.min(100)) as u32;
+            .map_or(100, |p| u32::try_from(p.min(100)).unwrap_or(100));
         self.update(|s| {
             s.progress = Some(ProgressInfo {
                 stage: stage.to_string(),
@@ -323,10 +326,9 @@ impl Worker {
             let buffered = if ctx.line_buffer.is_empty() {
                 Value::Null
             } else {
-                backup::frame_metadata(
-                    &ctx.line_buffer,
-                    (CHUNK_BYTES as u64).min(size.saturating_sub(received)) as usize,
-                )
+                let max_chunk = CHUNK_BYTES
+                    .min(usize::try_from(size.saturating_sub(received)).unwrap_or(usize::MAX));
+                backup::frame_metadata(&ctx.line_buffer, max_chunk)
             };
             diag.insert("bufferedLine".to_string(), buffered);
             diag.insert("stderrBytes".to_string(), json!(ctx.error_buffer.len()));
@@ -408,11 +410,11 @@ impl Worker {
                             line.len() - line.iter().rev().take_while(|&&b| b == b'\r').count();
                         let stripped = &line[..stripped_len];
                         if !stripped.is_empty() {
-                            let mut meta = backup::frame_metadata(
-                                stripped,
-                                (CHUNK_BYTES as u64).min(size.saturating_sub(receiver.received()))
-                                    as usize,
+                            let max_chunk = CHUNK_BYTES.min(
+                                usize::try_from(size.saturating_sub(receiver.received()))
+                                    .unwrap_or(usize::MAX),
                             );
+                            let mut meta = backup::frame_metadata(stripped, max_chunk);
                             meta.as_object_mut().unwrap().insert(
                                 "trailingCR".to_string(),
                                 json!(line.len() - stripped.len()),
@@ -434,7 +436,7 @@ impl Worker {
                         return Err(fw_err("Backup line exceeded the bounded protocol size."));
                     }
                     if marker {
-                        if !ctx.line_buffer.iter().all(|b| b.is_ascii_whitespace()) {
+                        if !ctx.line_buffer.iter().all(u8::is_ascii_whitespace) {
                             return Err(fw_err("Incomplete backup line before raw REPL EOF."));
                         }
                         ctx.stage = "stderr";
@@ -540,12 +542,13 @@ impl Worker {
                 destination.display(),
                 firmware::unique_suffix()
             ),
-            true,
+            DirectoryMode::RequireFresh,
         )
         .map_err(fw_into)?;
         let mut digest = Sha256::new();
         let mut failures = 0u32;
-        let mut assembled = firmware::private_file(destination, true).map_err(fw_into)?;
+        let mut assembled =
+            firmware::private_file(destination, FileOpenMode::CreateNew).map_err(fw_into)?;
         let total = size.max(1);
         for offset in (0..total).step_by(64 * 1024) {
             self.check()?;
@@ -612,7 +615,7 @@ impl Worker {
         }
         drop(assembled);
         let expected = hex(&digest.finalize());
-        let dest_size = std::fs::metadata(destination).map(|m| m.len()).unwrap_or(0);
+        let dest_size = std::fs::metadata(destination).map_or(0, |m| m.len());
         if dest_size != size || firmware::file_sha256(destination).map_err(fw_into)? != expected {
             return Err(fw_err(
                 "Assembled snapshot local SHA256 verification failed.",
@@ -638,10 +641,7 @@ impl Worker {
         }
         // Retain failed attempt files when a retry succeeded; remove the
         // ranges dir only when nothing remains (Python `if not any(...)`).
-        if std::fs::read_dir(&ranges)
-            .map(|mut d| d.next().is_none())
-            .unwrap_or(false)
-        {
+        if std::fs::read_dir(&ranges).is_ok_and(|mut d| d.next().is_none()) {
             let _ = std::fs::remove_dir(&ranges);
         }
         Ok(expected)
@@ -689,15 +689,17 @@ impl Worker {
             Some(PyValue::Str(s)) => s.clone(),
             _ => String::new(),
         };
-        if size < 0
-            || digest.len() != 64
+        let Ok(size) = u64::try_from(size) else {
+            return Err(err_device("Invalid device file SHA256 response."));
+        };
+        if digest.len() != 64
             || !digest
                 .bytes()
                 .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
         {
             return Err(err_device("Invalid device file SHA256 response."));
         }
-        Ok((size as u64, digest))
+        Ok((size, digest))
     }
 
     /// `_remote_file_range_hash(path, offset, length)`.
@@ -791,21 +793,21 @@ impl Worker {
         self.fw_progress("verify-preserved-files", 0, files.len() as u64);
         for (index, entry) in files.iter().enumerate() {
             self.check()?;
-            let path = remote_path(entry.get("path"), false)?;
+            let path = remote_path(entry.get("path"), PathAccess::Read)?;
             let stat = self.stat_remote(&path)?;
             let is_dir = stat
                 .as_ref()
-                .map(|s| (self.stat_field(s, 0) & 0x4000) != 0)
-                .unwrap_or(false);
-            let stat_size = stat.as_ref().map(|s| self.stat_field(s, 6)).unwrap_or(-1);
+                .is_some_and(|s| (Self::stat_field(s, 0) & 0x4000) != 0);
+            let stat_size = stat.as_ref().map_or(-1, |s| Self::stat_field(s, 6));
             let want_size = entry.get("size").and_then(Value::as_i64).unwrap_or(-1);
             if stat.is_none() || is_dir || stat_size != want_size {
                 return Err(err_device(format!(
                     "Post-flash file is missing or changed size: {path}"
                 )));
             }
-            let (size, digest) = self.remote_file_hash(&path, want_size.max(0) as u64)?;
-            if size as i64 != want_size
+            let (size, digest) =
+                self.remote_file_hash(&path, u64::try_from(want_size).unwrap_or(0))?;
+            if i64::try_from(size).ok() != Some(want_size)
                 || digest != entry.get("sha256").and_then(Value::as_str).unwrap_or("")
             {
                 return Err(err_device(format!(
@@ -949,7 +951,7 @@ impl Worker {
                 {
                     continue;
                 }
-                let offset = partial.metadata().map(|m| m.len()).unwrap_or(0);
+                let offset = partial.metadata().map_or(0, |m| m.len());
                 if offset >= source_size {
                     continue;
                 }
@@ -971,7 +973,7 @@ impl Worker {
     /// `_verify_transfer_preflight(directory, plan)` — one range, no retry.
     fn verify_transfer_preflight(&mut self, directory: &Path, plan: &Value) -> Result<Value> {
         let path_raw = plan.get("path").and_then(Value::as_str).unwrap_or("");
-        let path = remote_path(Some(&json!(path_raw)), false)?;
+        let path = remote_path(Some(&json!(path_raw)), PathAccess::Read)?;
         let offset = plan.get("offset").and_then(Value::as_u64).unwrap_or(0);
         let length = plan.get("length").and_then(Value::as_u64).unwrap_or(0);
         let source_size = plan.get("sourceBytes").and_then(Value::as_u64).unwrap_or(0);
@@ -980,8 +982,11 @@ impl Worker {
         }
         let code = firmware::dump_script(length, Some(&path), offset).map_err(fw_into)?;
         let before = self.stat_remote(&path)?;
-        let before_size = before.as_ref().map(|s| self.stat_field(s, 6)).unwrap_or(-1);
-        if before.is_none() || before_size != source_size as i64 || offset + length > source_size {
+        let before_size = before.as_ref().map_or(-1, |s| Self::stat_field(s, 6));
+        if before.is_none()
+            || u64::try_from(before_size).ok() != Some(source_size)
+            || offset + length > source_size
+        {
             return Err(err_device("Transfer preflight source size changed."));
         }
         let target = directory.join("transfer-preflight.raw.bin");
@@ -992,8 +997,8 @@ impl Worker {
             ));
         }
         let after = self.stat_remote(&path)?;
-        let after_size = after.as_ref().map(|s| self.stat_field(s, 6)).unwrap_or(-1);
-        if after.is_none() || after_size != source_size as i64 {
+        let after_size = after.as_ref().map_or(-1, |s| Self::stat_field(s, 6));
+        if after.is_none() || u64::try_from(after_size).ok() != Some(source_size) {
             return Err(err_device("Transfer preflight source size changed."));
         }
         self.check()?;
@@ -1046,8 +1051,7 @@ impl Worker {
             let files_len = old
                 .get("files")
                 .and_then(Value::as_array)
-                .map(|f| f.len())
-                .unwrap_or(usize::MAX);
+                .map_or(usize::MAX, Vec::len);
             if !old.is_object()
                 || old.get("version") != Some(&json!(1))
                 || old.get("stateSaved") != Some(&Value::Bool(true))
@@ -1081,7 +1085,6 @@ impl Worker {
 
     /// `_cached_preservation_source(cache, relative, size, digest)`.
     fn cached_preservation_source(
-        &mut self,
         cache: Option<&Value>,
         relative: &str,
         size: u64,
@@ -1117,7 +1120,7 @@ impl Worker {
         let root_resolved = root.canonicalize().unwrap_or_default();
         if !resolved.starts_with(&root_resolved)
             || !source.is_file()
-            || source.metadata().map(|m| m.len()).unwrap_or(u64::MAX) != size
+            || source.metadata().map_or(u64::MAX, |m| m.len()) != size
             || firmware::file_sha256(&source).ok()? != digest
         {
             return None;
@@ -1135,10 +1138,13 @@ impl Worker {
     ) -> Result<()> {
         let mut remaining = size;
         let mut original = std::fs::File::open(source).map_err(|e| err_device(e.to_string()))?;
-        let mut copied = firmware::private_file(destination, true).map_err(fw_into)?;
+        let mut copied =
+            firmware::private_file(destination, FileOpenMode::CreateNew).map_err(fw_into)?;
         while remaining > 0 {
             self.check()?;
-            let mut buf = vec![0u8; (1024 * 1024usize).min(remaining as usize)];
+            let chunk_len =
+                (1024 * 1024usize).min(usize::try_from(remaining).unwrap_or(usize::MAX));
+            let mut buf = vec![0u8; chunk_len];
             let n = original
                 .read(&mut buf)
                 .map_err(|e| err_device(e.to_string()))?;
@@ -1184,8 +1190,11 @@ impl Worker {
                 "An absolute managed backup directory is required before RAM probing.",
             ));
         }
-        let directory =
-            firmware::private_directory(&format!("{dir_str}.pre-probe"), true).map_err(fw_into)?;
+        let directory = firmware::private_directory(
+            &format!("{dir_str}.pre-probe"),
+            DirectoryMode::RequireFresh,
+        )
+        .map_err(fw_into)?;
         let manifest_path = directory.join("manifest.json");
         let mut manifest = Map::new();
         manifest.insert("version".to_string(), json!(1));
@@ -1277,7 +1286,7 @@ impl Worker {
                 let percent = (completed.get() + received)
                     .saturating_mul(100)
                     .checked_div(total)
-                    .map_or(100, |p| p as i64);
+                    .map_or(100, |p| i64::try_from(p).unwrap_or(100));
                 if percent != last_percent.get() {
                     last_percent.set(percent);
                     sink.report("preserve-before-probe", completed.get() + received, total);
@@ -1306,11 +1315,14 @@ impl Worker {
                 }
                 for entry in &pending {
                     this.check()?;
-                    let remote = remote_path(entry.get("path"), false)?;
+                    let remote = remote_path(entry.get("path"), PathAccess::Read)?;
                     let local = directory.join("files").join(remote.trim_start_matches('/'));
                     if let Some(parent) = local.parent() {
-                        firmware::private_directory(parent.to_str().unwrap_or(""), false)
-                            .map_err(fw_into)?;
+                        firmware::private_directory(
+                            parent.to_str().unwrap_or(""),
+                            DirectoryMode::ReuseExisting,
+                        )
+                        .map_err(fw_into)?;
                     }
                     let old_entry = cached_files.get(&remote);
                     let old_digest = old_entry
@@ -1323,7 +1335,7 @@ impl Worker {
                         .and_then(|e| e.get("size"))
                         .and_then(Value::as_u64);
                     let source = if old_size == Some(entry_size) {
-                        this.cached_preservation_source(
+                        Self::cached_preservation_source(
                             cache.as_ref(),
                             &format!("files/{}", remote.trim_start_matches('/')),
                             entry_size,
@@ -1334,13 +1346,13 @@ impl Worker {
                     };
                     let mut digest = old_digest.clone().unwrap_or_default();
                     let mut reused = false;
-                    if let (Some(src), Some(dg)) = (source, old_digest.as_deref()) {
-                        if this.remote_file_hash(&remote, entry_size)? == (entry_size, dg.to_string())
-                        {
-                            this.copy_revalidated_preservation(&src, &local, entry_size, dg)?;
-                            reused = true;
-                            progress(entry_size, entry_size);
-                        }
+                    if let (Some(src), Some(dg)) = (source, old_digest.as_deref())
+                        && this.remote_file_hash(&remote, entry_size)?
+                            == (entry_size, dg.to_string())
+                    {
+                        this.copy_revalidated_preservation(&src, &local, entry_size, dg)?;
+                        reused = true;
+                        progress(entry_size, entry_size);
                     }
                     if !reused {
                         digest = this.receive_snapshot(&local, entry_size, Some(&remote), &mut progress)?;
@@ -1388,7 +1400,7 @@ impl Worker {
                     .and_then(|m| m.get("candidateFlashSha256"))
                     .and_then(Value::as_str)
                     .map(str::to_string);
-                let source = this.cached_preservation_source(
+                let source = Self::cached_preservation_source(
                     cache.as_ref(),
                     "flash-prefix-candidate.raw.bin",
                     FLASH_BYTES,
@@ -1440,11 +1452,12 @@ impl Worker {
                 let boot_path = directory.join("original-boot-region.raw.bin");
                 {
                     let mut stream =
-                        firmware::private_file(&boot_path, true).map_err(fw_into)?;
+                        firmware::private_file(&boot_path, FileOpenMode::CreateNew)
+                            .map_err(fw_into)?;
                     stream
                         .write_all(&original_boot)
                         .and_then(|()| stream.sync_all())
-                        .map_err(|e| FlashError::device(e.to_string()))
+                        .map_err(FlashError::from)
                         .map_err(fw_into)?;
                 }
                 manifest.insert("candidateFlashBytes".to_string(), json!(FLASH_BYTES));
@@ -1562,14 +1575,14 @@ impl Worker {
         let probe_result: nodu_kflash::Result<Value> = {
             let factory = self.transport_factory.clone();
             let open = move |p: &str| -> std::io::Result<Box<dyn nodu_serial::Transport>> {
-                factory(p, 115200).map_err(|e| std::io::Error::other(e.to_string()))
+                factory(p, 115_200).map_err(|e| std::io::Error::other(e.to_string()))
             };
             let mut check = self.fw_check();
             let mut log = self.fw_log();
             probe::probe(
                 open,
                 &port,
-                image,
+                &image,
                 &mut check,
                 &mut log,
                 Some(&request_nonce),
@@ -1676,7 +1689,7 @@ impl Worker {
             {
                 let mut ide = this.ide_session();
                 let _ = ide.stop();
-                let _ = ide.framebuffer(false);
+                let _ = ide.disable_framebuffer();
                 let _ = ide.reset();
             }
             // Let the board leave IDE mode and reach the REPL banner.
@@ -1684,8 +1697,8 @@ impl Worker {
             // Release the exclusive port handle before reopening (macOS
             // TIOCEXCL would otherwise return EBUSY).
             drop(this.transport.take());
-            this.transport = Some((this.transport_factory)(&port, 115200)?);
-            this.baud = 115200;
+            this.transport = Some((this.transport_factory)(&port, 115_200)?);
+            this.baud = 115_200;
             this.mode = ConnMode::Raw;
             this.raw_stage = None;
             this.session().enter_raw_repl(Duration::from_secs(10))?;
@@ -1722,8 +1735,8 @@ impl Worker {
         self.deadline = Some(Instant::now() + Duration::from_secs(25));
         self.restoring_io = true;
         let result = (|this: &mut Self| -> Result<()> {
-            this.transport = Some((this.transport_factory)(&port, 115200)?);
-            this.baud = 115200;
+            this.transport = Some((this.transport_factory)(&port, 115_200)?);
+            this.baud = 115_200;
             this.mode = ConnMode::Raw;
             this.session().enter_raw_repl(Duration::from_secs(10))?;
             this.raw_stage = None;
@@ -1759,7 +1772,8 @@ impl Worker {
         let backup_dir = args.get("backupDir").and_then(Value::as_str);
         self.ensure_flash_capacity(backup_dir)?;
         let directory =
-            firmware::private_directory(backup_dir.unwrap_or(""), true).map_err(fw_into)?;
+            firmware::private_directory(backup_dir.unwrap_or(""), DirectoryMode::RequireFresh)
+                .map_err(fw_into)?;
         self.backup_record = None;
         self.update(|s| s.preview = false);
         let created = now_millis();
@@ -1824,7 +1838,7 @@ impl Worker {
                 let percent = (completed.get() + received)
                     .saturating_mul(100)
                     .checked_div(total)
-                    .map_or(100, |p| p as i64);
+                    .map_or(100, |p| i64::try_from(p).unwrap_or(100));
                 if percent != last_percent.get() {
                     last_percent.set(percent);
                     sink.report("backup", completed.get() + received, total);
@@ -1846,11 +1860,14 @@ impl Worker {
                 );
                 for entry in &pending {
                     this.check()?;
-                    let remote = remote_path(entry.get("path"), false)?;
+                    let remote = remote_path(entry.get("path"), PathAccess::Read)?;
                     let local = directory.join("files").join(remote.trim_start_matches('/'));
                     if let Some(parent) = local.parent() {
-                        firmware::private_directory(parent.to_str().unwrap_or(""), false)
-                            .map_err(fw_into)?;
+                        firmware::private_directory(
+                            parent.to_str().unwrap_or(""),
+                            DirectoryMode::ReuseExisting,
+                        )
+                        .map_err(fw_into)?;
                     }
                     let entry_size = entry.get("size").and_then(Value::as_u64).unwrap_or(0);
                     let digest =
@@ -2107,7 +2124,7 @@ impl Worker {
         self.fw_progress("verify-backup", 3, 3);
         let port = self.state.port.clone().unwrap_or_default();
         let profile = self.state.board_profile.clone();
-        let original_baud = if self.baud > 0 { self.baud } else { 115200 };
+        let original_baud = if self.baud > 0 { self.baud } else { 115_200 };
         self.check()?;
         let deadline = self
             .deadline
@@ -2127,7 +2144,7 @@ impl Worker {
             drop(this.transport.take());
             let factory = this.transport_factory.clone();
             let open = move |p: &str| -> std::io::Result<Box<dyn nodu_serial::Transport>> {
-                factory(p, 115200).map_err(|e| std::io::Error::other(e.to_string()))
+                factory(p, 115_200).map_err(|e| std::io::Error::other(e.to_string()))
             };
             let mut sink = this.progress_sink();
             let mut log = this.fw_log();
@@ -2288,7 +2305,7 @@ fn repl_type_name(e: &ReplError) -> &'static str {
         ReplError::Cancelled(_) => "Cancelled",
         ReplError::Protocol(_) => "ProtocolError",
         ReplError::Timeout(_) => "TimeoutError",
-        ReplError::Device(_) => "DeviceError",
+        ReplError::Device(_) | ReplError::Io { .. } => "DeviceError",
     }
 }
 
@@ -2297,7 +2314,11 @@ fn pyrepr_parse(text: &str) -> Result<PyValue> {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
 }
 
 #[cfg(test)]
@@ -2331,7 +2352,7 @@ mod tests {
         worker.probe_reconnect().unwrap();
 
         assert_eq!(worker.mode, ConnMode::Raw);
-        assert_eq!(worker.baud, 115200);
+        assert_eq!(worker.baud, 115_200);
         assert_eq!(worker.state.phase, DevicePhase::Connected);
         assert_eq!(worker.state.protocol.as_deref(), Some("raw"));
         assert!(!worker.state.preview);
@@ -2365,7 +2386,7 @@ mod tests {
         worker.ide_to_raw().unwrap();
 
         assert_eq!(worker.mode, ConnMode::Raw);
-        assert_eq!(worker.baud, 115200);
+        assert_eq!(worker.baud, 115_200);
         assert_eq!(worker.state.phase, DevicePhase::Connected);
         assert_eq!(worker.state.protocol.as_deref(), Some("raw"));
         assert!(!worker.state.preview);

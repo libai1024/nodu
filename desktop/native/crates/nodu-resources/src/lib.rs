@@ -28,45 +28,70 @@ const IO_CHUNK: usize = 64 * 1024;
 pub enum Error {
     Cancelled,
     Message(String),
+    WithSource {
+        message: String,
+        source: Box<dyn std::error::Error + Send + Sync + 'static>,
+    },
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Cancelled => f.write_str("cancelled"),
-            Self::Message(message) => f.write_str(message),
+            Self::Message(message) | Self::WithSource { message, .. } => f.write_str(message),
         }
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::WithSource { source, .. } => Some(source.as_ref()),
+            Self::Cancelled | Self::Message(_) => None,
+        }
+    }
+}
 
 impl Error {
     /// Plain-message error (argument / I/O / protocol failures).
     pub fn msg(text: impl Into<String>) -> Self {
         Self::Message(text.into())
     }
+
+    /// Error retaining an underlying causal error (`std::error::Error::source`).
+    pub fn with_source(
+        text: impl Into<String>,
+        source: impl std::error::Error + Send + Sync + 'static,
+    ) -> Self {
+        Self::WithSource {
+            message: text.into(),
+            source: Box::new(source),
+        }
+    }
 }
 
 impl From<io::Error> for Error {
     fn from(e: io::Error) -> Self {
-        Self::Message(e.to_string())
+        let msg = e.to_string();
+        Self::with_source(msg, e)
     }
 }
 
 impl From<zip::result::ZipError> for Error {
     fn from(e: zip::result::ZipError) -> Self {
-        Self::Message(format!("cannot read resource archive: {e}"))
+        let msg = format!("cannot read resource archive: {e}");
+        Self::with_source(msg, e)
     }
 }
 
 impl From<ureq::Error> for Error {
     fn from(e: ureq::Error) -> Self {
-        Self::Message(match e {
+        let msg = match &e {
             ureq::Error::StatusCode(code) => format!("network request failed with status {code}"),
             ureq::Error::Http(http) => format!("network request failed: {http}"),
             other => format!("network request failed: {other}"),
-        })
+        };
+        Self::with_source(msg, e)
     }
 }
 
@@ -122,13 +147,12 @@ fn ensure_safe_url(url: &str) -> Result<()> {
     match uri.scheme_str() {
         Some("https") => return Ok(()),
         Some("http") => {
-            let authority = uri.authority();
-            if let Some(authority) = authority {
-                if !authority.as_str().contains('@') {
-                    let host = authority.host();
-                    if host == "127.0.0.1" || host == "localhost" {
-                        return Ok(());
-                    }
+            if let Some(authority) = uri.authority()
+                && !authority.as_str().contains('@')
+            {
+                let host = authority.host();
+                if host == "127.0.0.1" || host == "localhost" {
+                    return Ok(());
                 }
             }
         }
@@ -176,6 +200,11 @@ fn fetch_version(agent: &ureq::Agent, url: &str) -> Result<Version> {
 
 /// `check-version` / `check-resources`: compare the fetched version to the
 /// installed/recorded one.
+///
+/// # Errors
+///
+/// Returns [`Error`] if `url` is not a permitted HTTPS (or loopback HTTP) URL, the HTTP
+/// request fails, or the response exceeds 64 bytes or is not a valid `x.y.z` [`Version`].
 pub fn check(url: &str, installed: Version) -> Result<CheckResult> {
     ensure_safe_url(url)?;
     let agent = agent_for(url, VERSION_TIMEOUT);
@@ -409,8 +438,8 @@ fn extract_zip(archive_path: &Path, staging: &Path) -> Result<()> {
         }
         // unix_mode file-type bits: allow regular files and dirs only.
         if let Some(mode) = entry.unix_mode() {
-            let kind = mode & 0o170000;
-            if kind != 0 && kind != 0o100000 && kind != 0o040000 {
+            let kind = mode & 0o170_000;
+            if kind != 0 && kind != 0o100_000 && kind != 0o040_000 {
                 return Err(Error::msg(format!(
                     "archive entry {name} is not a regular file or directory"
                 )));
@@ -503,16 +532,30 @@ pub enum InstallEvent {
     Phase(&'static str),
 }
 
+/// Whether [`install`] must fetch and verify a companion `<url>.sha256` file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChecksumPolicy {
+    Optional,
+    Required,
+}
+
 /// `install`: download `template`(%1 %2 %3 -> version) to a sibling temp
 /// file, optionally verify `<url>.sha256`, extract to a sibling staging dir,
 /// swap in place, then write the version file. Cancellation (or any error)
 /// leaves the old resources and the old version untouched.
+///
+/// # Errors
+///
+/// Returns [`Error::Cancelled`] if `cancel` triggers before swap-in, or [`Error`] if the
+/// expanded URL is rejected, downloading or `<url>.sha256` verification fails, the ZIP
+/// archive violates safety or size bounds, or staging swap-in or version-file persistence
+/// fails.
 pub fn install(
     template: &str,
     version: Version,
     dest: &Path,
     version_file: &Path,
-    require_sha256: bool,
+    checksum: ChecksumPolicy,
     events: &dyn Fn(InstallEvent),
     cancel: &dyn Fn() -> bool,
 ) -> Result<()> {
@@ -541,7 +584,7 @@ pub fn install(
             download(&agent, &url, &mut file, &progress, cancel)?;
         }
         events(InstallEvent::Phase("installing"));
-        if require_sha256 {
+        if checksum == ChecksumPolicy::Required {
             let expected = fetch_expected_sha(&agent, &url)?;
             if sha256_file(&temp)? != expected {
                 return Err(Error::msg("archive sha256 does not match the .sha256 file"));
@@ -566,6 +609,12 @@ pub fn install(
 
 /// `reset`: copy the bundled resource tree through the same staging+swap so
 /// a failed copy cannot destroy existing resources; then write the version.
+///
+/// # Errors
+///
+/// Returns [`Error`] if `bundled` is missing, contains symlinks or non-regular entries,
+/// exceeds entry or size limits, or staging copy, swap-in, or version-file persistence
+/// fails.
 pub fn reset(bundled: &Path, dest: &Path, version_file: &Path, version: Version) -> Result<()> {
     if !bundled.is_dir() {
         return Err(Error::msg(format!(

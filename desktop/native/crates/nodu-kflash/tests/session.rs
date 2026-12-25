@@ -5,6 +5,7 @@
 // Transcripts (every write, pin toggle, baud change, buffer reset) plus log
 // lines and final results must match exactly.
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -204,7 +205,7 @@ fn probe_happy() {
             Ok(Box::new(ScriptedTransport::new(port_events)))
         },
         "FAKE0",
-        image,
+        &image,
         &mut || Ok(()),
         &mut |s| logs.push(s.to_string()),
         Some(&"a".repeat(32)),
@@ -243,7 +244,7 @@ fn flash_happy() {
         &mut |kind, i, t, _suffix| progress.push((kind.to_string(), i, t)),
         &mut |s| logs.push(s.to_string()),
         &kill,
-        Some(Instant::now() + Duration::from_secs(60)),
+        Instant::now() + Duration::from_secs(60),
     );
 
     match result {
@@ -255,5 +256,9 @@ fn flash_happy() {
 }
 
 fn hex(data: &[u8]) -> String {
-    data.iter().map(|b| format!("{b:02x}")).collect()
+    let mut out = String::with_capacity(data.len() * 2);
+    for &b in data {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
 }

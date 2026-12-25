@@ -25,6 +25,7 @@ body:not(.mac) .nodu-titlebar-settings { right: 142px; }
     padding-right: 40px;
 }
 .nodu-minimal-preferences-trigger {
+    position: relative;
     display: grid;
     place-items: center;
     width: 28px;
@@ -36,6 +37,16 @@ body:not(.mac) .nodu-titlebar-settings { right: 142px; }
     background: transparent;
     cursor: pointer;
     flex-shrink: 0;
+}
+.nodu-minimal-preferences-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--theia-scope-accent);
+    pointer-events: none;
 }
 .nodu-minimal-preferences-trigger .codicon { font-size: 18px; }
 .nodu-minimal-preferences-trigger:hover,
@@ -133,3 +144,52 @@ body:not(.mac) .nodu-titlebar-settings { right: 142px; }
 }
 .nodu-minimal-preferences-all:hover { background: var(--theia-toolbar-hoverBackground); }
 .nodu-minimal-preferences-error { padding: 4px 6px; color: var(--theia-errorForeground); }
+.nodu-minimal-preferences-update {
+    margin-top: 6px;
+    padding-top: 4px;
+    border-top: 1px solid var(--theia-panel-border);
+}
+.nodu-minimal-preferences-update + .nodu-minimal-preferences-all,
+.nodu-minimal-preferences-update + .nodu-minimal-preferences-error + .nodu-minimal-preferences-all {
+    margin-top: 4px;
+}
+.nodu-minimal-preferences-update-row {
+    gap: 8px;
+    min-height: 32px;
+}
+.nodu-minimal-preferences-update-label {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--theia-descriptionForeground);
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+}
+.nodu-minimal-preferences-update-action {
+    flex-shrink: 0;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--theia-input-border, var(--theia-panel-border));
+    border-radius: 4px;
+    background: var(--theia-input-background);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.nodu-minimal-preferences-update-action:hover:not(:disabled) {
+    background: var(--theia-toolbar-hoverBackground);
+}
+.nodu-minimal-preferences-update-action.is-ready {
+    border-color: transparent;
+    background: var(--theia-button-background);
+    color: var(--theia-button-foreground);
+}
+.nodu-minimal-preferences-update-action.is-ready:hover:not(:disabled) {
+    background: var(--theia-button-hoverBackground);
+}
+.nodu-minimal-preferences-update-hint {
+    padding: 2px 6px 4px;
+    color: var(--theia-editorWarning-foreground);
+    font-size: 11px;
+    line-height: 15px;
+    overflow-wrap: anywhere;
+}

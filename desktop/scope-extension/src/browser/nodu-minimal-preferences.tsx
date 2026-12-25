@@ -1,9 +1,86 @@
 // SPDX-License-Identifier: MIT
 import * as React from '@theia/core/shared/react';
 import { createPortal } from 'react-dom';
+import type { NoduUpdateSnapshot } from '../common/nodu-update-protocol';
 import '../../style/minimal-preferences.css';
 
 type PreferenceAction = () => void | Promise<void>;
+
+function formatPatchBytes(bytes: number | undefined): string {
+    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) {
+        return '';
+    }
+    if (bytes < 1024) {
+        return `${Math.round(bytes)} B`;
+    }
+    if (bytes < 1024 * 1024) {
+        return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function describeMinimalUpdate(snapshot: NoduUpdateSnapshot | undefined): {
+    versionLabel: string;
+    buttonLabel: string;
+    buttonKind?: 'check' | 'apply';
+    buttonReady?: boolean;
+    buttonDisabled?: boolean;
+    hint?: string;
+} {
+    const version = snapshot?.currentVersion ? `版本 ${snapshot.currentVersion}` : '版本更新';
+    if (!snapshot || snapshot.phase === 'idle') {
+        return { versionLabel: version, buttonLabel: '检查更新', buttonKind: 'check' };
+    }
+    const size = formatPatchBytes(snapshot.downloadedBytes ?? snapshot.estimatedDownloadBytes);
+    const target = snapshot.targetVersion ? ` v${snapshot.targetVersion}` : '';
+    const sizeSuffix = size ? ` (${size})` : '';
+    switch (snapshot.phase) {
+        case 'checking':
+            return { versionLabel: '检查更新中…', buttonLabel: '检查中…', buttonDisabled: true };
+        case 'up_to_date':
+            return { versionLabel: `${version} · 最新`, buttonLabel: '检查更新', buttonKind: 'check' };
+        case 'available':
+        case 'staging':
+            return {
+                versionLabel: snapshot.targetVersion ? `正在暂存 v${snapshot.targetVersion}…` : '正在暂存更新…',
+                buttonLabel: '暂存中…',
+                buttonDisabled: true,
+            };
+        case 'ready':
+            return {
+                versionLabel: version,
+                buttonLabel: snapshot.strategy === 'frontend_reload'
+                    ? `刷新界面更新${target}${sizeSuffix}`
+                    : `重启更新${target}${sizeSuffix}`,
+                buttonKind: 'apply',
+                buttonReady: true,
+                hint: snapshot.coordinatorBusy ? (snapshot.message || '请等待编译、烧录或调试结束后再重启更新。') : undefined,
+            };
+        case 'applying':
+            return { versionLabel: '正在应用更新…', buttonLabel: '更新中…', buttonDisabled: true };
+        case 'readonly_install':
+            return {
+                versionLabel: `${version} · 只读`,
+                buttonLabel: '检查更新',
+                buttonKind: 'check',
+                hint: snapshot.message || '当前安装目录为只读，请联系管理员或前往下载页手动升级。',
+            };
+        case 'full_installer_required':
+            return {
+                versionLabel: snapshot.targetVersion ? `发现 v${snapshot.targetVersion}` : version,
+                buttonLabel: '检查更新',
+                buttonKind: 'check',
+                hint: snapshot.message || '请前往下载页获取完整安装包。',
+            };
+        case 'error':
+            return {
+                versionLabel: `${version} · 失败`,
+                buttonLabel: '检查更新',
+                buttonKind: 'check',
+                hint: snapshot.message,
+            };
+    }
+}
 
 export function MinimalThemeIcon({ theme }: { theme: 'light' | 'dark' }): React.ReactElement {
     return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
@@ -31,6 +108,9 @@ export interface NoduMinimalPreferencesProps {
     onOpen?(): void;
     scopeKey: string;
     layoutNode?: HTMLElement;
+    updateSnapshot?: NoduUpdateSnapshot;
+    onCheckUpdate?(): void | Promise<void>;
+    onApplyUpdate?(): void | Promise<void>;
 }
 
 /** Open below the right-aligned trigger, keeping the whole card in the viewport. */
@@ -129,7 +209,7 @@ export function NoduMinimalPreferences(props: NoduMinimalPreferencesProps): Reac
         view?.addEventListener('resize', place);
         doc.addEventListener('scroll', place, true);
         return () => { observer.disconnect(); view?.removeEventListener('resize', place); doc.removeEventListener('scroll', place, true); };
-    }, [visible, error, props.layoutNode]);
+    }, [visible, error, props.layoutNode, props.updateSnapshot]);
 
     React.useLayoutEffect(() => {
         if (!visible || !position || !panel.current || focused.current) { return; }
@@ -173,6 +253,11 @@ export function NoduMinimalPreferences(props: NoduMinimalPreferencesProps): Reac
         <button type="button" className="nodu-minimal-preferences-toggle" role="switch" aria-label={label}
             aria-checked={value} aria-disabled={busy || undefined} onClick={() => { void perform(action); }}><span/></button>;
 
+    const updateReady = props.updateSnapshot?.phase === 'ready';
+    const showUpdate = props.updateSnapshot !== undefined || !!props.onCheckUpdate || !!props.onApplyUpdate;
+    const updateView = showUpdate ? describeMinimalUpdate(props.updateSnapshot) : undefined;
+    const updateAction = updateView?.buttonKind === 'apply' ? props.onApplyUpdate : updateView?.buttonKind === 'check' ? props.onCheckUpdate : undefined;
+
     return <>
         <button type="button" className="nodu-minimal-preferences-trigger" ref={trigger}
             aria-label="设置" title="设置" aria-haspopup="dialog" aria-expanded={visible}
@@ -181,7 +266,7 @@ export function NoduMinimalPreferences(props: NoduMinimalPreferencesProps): Reac
             onKeyDown={event => {
                 if (['ArrowRight', 'ArrowDown'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); if (!visible) { show(); } }
                 else if (event.key === 'Escape' && visible) { event.preventDefault(); event.stopPropagation(); close(); }
-            }}><i className="codicon codicon-settings-gear" aria-hidden="true"/></button>
+            }}><i className="codicon codicon-settings-gear" aria-hidden="true"/>{updateReady && <span className="nodu-minimal-preferences-dot" aria-hidden="true"/>}</button>
         {visible && trigger.current && createPortal(
             <div id={id} ref={panel} role="dialog" aria-label="设置" tabIndex={-1}
                 className="nodu-minimal-preferences" aria-busy={busy}
@@ -204,6 +289,19 @@ export function NoduMinimalPreferences(props: NoduMinimalPreferencesProps): Reac
                 <div className="nodu-minimal-preferences-row"><span>缩进</span><div className="nodu-minimal-preferences-segments">
                     {[2, 4, 8].map(size => <React.Fragment key={size}>{segment(String(size), props.tabSize === size, () => props.onTabSize(size))}</React.Fragment>)}
                 </div></div>
+                {showUpdate && updateView && <div className="nodu-minimal-preferences-update">
+                    <div className="nodu-minimal-preferences-row nodu-minimal-preferences-update-row">
+                        <span className="nodu-minimal-preferences-update-label">{updateView.versionLabel}</span>
+                        <button type="button"
+                            className={`nodu-minimal-preferences-update-action${updateView.buttonReady ? ' is-ready' : ''}`}
+                            disabled={updateView.buttonDisabled || !updateAction}
+                            aria-disabled={busy || undefined}
+                            onClick={() => { if (updateAction) { void perform(updateAction); } }}>
+                            {updateView.buttonLabel}
+                        </button>
+                    </div>
+                    {updateView.hint && <div className="nodu-minimal-preferences-update-hint" role="status">{updateView.hint}</div>}
+                </div>}
                 {error && <div className="nodu-minimal-preferences-error" role="alert">设置未保存，请重试</div>}
                 <button type="button" className="nodu-minimal-preferences-all" aria-disabled={busy || undefined}
                     onClick={() => { void perform(props.onAllSettings, true); }}>全部设置<i className="codicon codicon-chevron-right" aria-hidden="true"/></button>

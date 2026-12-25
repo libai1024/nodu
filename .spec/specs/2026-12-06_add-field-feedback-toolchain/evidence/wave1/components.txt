@@ -1,0 +1,29 @@
+✔ component manifest is self-describing and every referenced file exists (2.879583ms)
+✔ new F103 board packs carry sourced facts and the shared HSE clock implementation (1.4015ms)
+▶ host tests: RTT layout and ring buffers, printf-lite against libc, scaffold failure reporting
+  ✔ all component cases pass under the sanitizers the compiler supports (1415.545ms)
+  ✔ a deliberate failure is reported with its location and does not stop later cases (778.550917ms)
+  ✔ sanitizers abort a memory error; turning them off is reported (2277.080084ms)
+✔ host tests: RTT layout and ring buffers, printf-lite against libc, scaffold failure reporting (4482.495667ms)
+▶ components and board packs build with the real Arm toolchain and no warnings
+  ✔ kit-f103: every component option set compiles cleanly (1400.234208ms)
+  ✔ kit-f407: every component option set compiles cleanly (2277.005625ms)
+  ✔ bluepill-f103c8: board pack builds with HSE 72 MHz and its verified LED (2759.155208ms)
+  ✔ lckfb-dkx-f103c8: board pack builds with HSE 72 MHz and its verified LED (2899.955833ms)
+  ✔ printf-lite against newlib printf: real flash sizes on F103 (8161.411375ms)
+✔ components and board packs build with the real Arm toolchain and no warnings (17612.719458ms)
+ℹ flash bytes (text + data):
+baseline                     debug   3160 B  release   2704 B  (RAM 2656 B)
+newlib printf                debug   7044 B  release   6576 B  (RAM 3088 B)
+newlib printf + printfFloat  debug  17576 B  release  17104 B  (RAM 3456 B)
+nodu_printf                  debug   6760 B  release   5824 B  (RAM 2672 B)
+nodu_printf without %f       debug   5152 B  release   4348 B  (RAM 2672 B)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 22183.900208
+exit=0

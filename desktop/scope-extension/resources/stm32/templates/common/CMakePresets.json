@@ -10,6 +10,13 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     },
     {
+      "name": "size-debug",
+      "displayName": "Size Debug（-Os -g3）",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/size-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "NODU_OPTIMIZE": "s" }
+    },
+    {
       "name": "release",
       "displayName": "Release（-Os）",
       "inherits": "debug",
@@ -19,6 +26,7 @@
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
+    { "name": "size-debug", "configurePreset": "size-debug" },
     { "name": "release", "configurePreset": "release" }
   ]
 }

@@ -1,0 +1,36 @@
+{
+  "date_local": "2026-11-05",
+  "host": "DESKTOP-F2B1361",
+  "os": "Windows 10 19045.7807",
+  "node": "v24.12.0",
+  "validation_directory": "D:\\nodu-workbench-validation-20261105",
+  "import_cloud_tests": {
+    "passed": 32,
+    "failed": 0,
+    "skipped": 0
+  },
+  "other_service_tests": {
+    "passed": 37,
+    "failed": 0,
+    "skipped": 10
+  },
+  "real_profiles_delivery_r2": {
+    "passed": 11,
+    "failed": 0,
+    "skipped": 1
+  },
+  "normal_entry_acceptance": "passed",
+  "real_windows_gdb_mi": "passed: ELF symbols, sizeof(int), local breakpoint; no target connection",
+  "windows_process_tree_cancellation": "passed",
+  "fixed_findings": [
+    "Windows JSON-escaped historical import paths now redacted in delivery reports",
+    "Real profile compiler test now selects .exe on Windows"
+  ],
+  "scope": "Software tests and builds in an isolated validation directory; existing installation/toolchains read only; no board flashing, no physical target debugging, no live cloud writes",
+  "remaining": [
+    "Windows desktop UI/installer validation",
+    "Real hardware debug/physical peripheral tests",
+    "Real OneNET credentials and platform/device control validation"
+  ],
+  "log_encoding": "Downloaded text logs normalized to UTF-8"
+}

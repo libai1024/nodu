@@ -4,6 +4,7 @@ import type { ThemeService } from '@theia/core/lib/browser/theming';
 import type { PreferenceService } from '@theia/core/lib/common/preferences/preference-service';
 import { PreferenceScope } from '@theia/core/lib/common/preferences/preference-scope';
 import { NODU_REOPEN_LAST_PREF } from '../common/nodu-launcher-protocol';
+import { formatUpdateBytes, type NoduUpdateSnapshot } from '../common/nodu-update-protocol';
 import { SCOPE_LIGHT_THEME_ID, SCOPE_THEME_ID } from '../browser/scope-theme';
 
 export interface LauncherMenuState { x: number; y: number; items: Array<{ label: string; disabled?: boolean; run(): void }> }
@@ -39,15 +40,94 @@ export function RowMenu({ state, close }: { state: LauncherMenuState; close(): v
     </div>;
 }
 
-export function SettingsPage({ themes, preferences, onError }: {
-    themes: ThemeService; preferences?: PreferenceService; onError(message: string): void;
+export function describeLauncherUpdate(snapshot: NoduUpdateSnapshot | undefined): {
+    detail: string;
+    tone: 'normal' | 'accent' | 'warn' | 'error';
+    actionLabel?: string;
+    actionKind?: 'check' | 'apply';
+    actionPrimary?: boolean;
+    actionDisabled?: boolean;
+} {
+    const cur = snapshot?.currentVersion ? `当前 v${snapshot.currentVersion}` : '当前版本';
+    if (!snapshot || snapshot.phase === 'idle') {
+        return { detail: cur, tone: 'normal', actionLabel: '检查更新', actionKind: 'check' };
+    }
+    const target = snapshot.targetVersion ? `v${snapshot.targetVersion}` : '新版本';
+    const size = formatUpdateBytes(snapshot.downloadedBytes ?? snapshot.estimatedDownloadBytes);
+    switch (snapshot.phase) {
+        case 'checking':
+            return { detail: `${cur} · 正在检查更新…`, tone: 'normal', actionLabel: '检查中…', actionDisabled: true };
+        case 'up_to_date':
+            return { detail: `${cur} · 已是最新版本`, tone: 'normal', actionLabel: '检查更新', actionKind: 'check' };
+        case 'available':
+        case 'staging':
+            return {
+                detail: `${cur} · 正在下载增量包 ${target}${size ? ` (${size})` : ''}…`,
+                tone: 'normal',
+                actionLabel: '暂存中…',
+                actionDisabled: true,
+            };
+        case 'ready': {
+            const actionLabel = snapshot.strategy === 'frontend_reload' ? '刷新界面生效' : '重启并更新';
+            if (snapshot.coordinatorBusy) {
+                return {
+                    detail: snapshot.message || '正在进行编译、烧录或在线调试，请等待硬件操作结束后再重启更新。',
+                    tone: 'warn',
+                    actionLabel,
+                    actionKind: 'apply',
+                    actionPrimary: true,
+                };
+            }
+            return {
+                detail: `${cur} · ${target} 已就绪${size ? `（补丁 ${size}）` : ''}`,
+                tone: 'accent',
+                actionLabel,
+                actionKind: 'apply',
+                actionPrimary: true,
+            };
+        }
+        case 'applying':
+            return { detail: `正在应用更新 ${target}…`, tone: 'accent', actionLabel: '更新中…', actionDisabled: true };
+        case 'readonly_install':
+            return {
+                detail: snapshot.message || '当前安装目录为只读，请联系管理员或前往下载页手动升级。',
+                tone: 'warn',
+                actionLabel: '检查更新',
+                actionKind: 'check',
+            };
+        case 'full_installer_required':
+            return {
+                detail: `发现 ${target} · ${snapshot.message || '请前往下载页获取完整安装包。'}`,
+                tone: 'warn',
+                actionLabel: '检查更新',
+                actionKind: 'check',
+            };
+        case 'error':
+            return {
+                detail: snapshot.message || '检查更新失败，请稍后重试。',
+                tone: 'error',
+                actionLabel: '检查更新',
+                actionKind: 'check',
+            };
+    }
+}
+
+export function SettingsPage({ themes, preferences, onError, updateSnapshot, onCheckUpdate, onApplyUpdate }: {
+    themes: ThemeService;
+    preferences?: PreferenceService;
+    onError(message: string): void;
+    updateSnapshot?: NoduUpdateSnapshot;
+    onCheckUpdate?(): void | Promise<void>;
+    onApplyUpdate?(): void | Promise<void>;
 }): React.ReactElement {
     const isDark = (): boolean => themes.getCurrentTheme().type.toLowerCase().includes('dark');
     const [dark, setDark] = React.useState(isDark);
     const [reopen, setReopen] = React.useState(false);
     const [loading, setLoading] = React.useState(true);
     const [saving, setSaving] = React.useState(false);
+    const [updating, setUpdating] = React.useState(false);
     const pending = React.useRef(false);
+    const updatePending = React.useRef(false);
     const mounted = React.useRef(true);
     const report = React.useRef(onError);
     report.current = onError;
@@ -76,7 +156,22 @@ export function SettingsPage({ themes, preferences, onError }: {
             if (mounted.current) { report.current(error instanceof Error ? error.message : String(error)); }
         } finally { pending.current = false; if (mounted.current) { setSaving(false); } }
     };
-    return <section className="nodu-launcher-page nodu-launcher-settings" aria-label="设置" aria-busy={loading || saving}>
+    const runUpdateAction = async (action: (() => void | Promise<void>) | undefined): Promise<void> => {
+        if (!action || updatePending.current) { return; }
+        updatePending.current = true; setUpdating(true);
+        try {
+            await action();
+        } catch (error) {
+            if (mounted.current) { report.current(error instanceof Error ? error.message : String(error)); }
+        } finally {
+            updatePending.current = false;
+            if (mounted.current) { setUpdating(false); }
+        }
+    };
+    const showUpdate = updateSnapshot !== undefined || !!onCheckUpdate || !!onApplyUpdate;
+    const updateInfo = showUpdate ? describeLauncherUpdate(updateSnapshot) : undefined;
+    const updateHandler = updateInfo?.actionKind === 'apply' ? onApplyUpdate : updateInfo?.actionKind === 'check' ? onCheckUpdate : undefined;
+    return <section className="nodu-launcher-page nodu-launcher-settings" aria-label="设置" aria-busy={loading || saving || updating}>
         <header className="nodu-launcher-head"><h1>设置</h1></header>
         <div className="nodu-launcher-card">
             <div className="nodu-launcher-field">
@@ -94,6 +189,18 @@ export function SettingsPage({ themes, preferences, onError }: {
                     <span className="nodu-launcher-switch-text">启动时重新打开上次的项目</span>
                 </label>
             </div>
+            {showUpdate && updateInfo && <div className="nodu-launcher-field nodu-launcher-update-field">
+                <div className="nodu-launcher-field-label">
+                    <strong>版本与更新</strong>
+                    <small className={`nodu-launcher-update-detail is-${updateInfo.tone}`} role="status">{updateInfo.detail}</small>
+                </div>
+                {updateInfo.actionLabel && <button type="button"
+                    className={`nodu-launcher-button ${updateInfo.actionPrimary ? 'primary' : 'secondary'}`}
+                    disabled={updating || updateInfo.actionDisabled || !updateHandler}
+                    onClick={() => void runUpdateAction(updateHandler)}>
+                    {updateInfo.actionLabel}
+                </button>}
+            </div>}
         </div>
     </section>;
 }

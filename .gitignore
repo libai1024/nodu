@@ -30,6 +30,12 @@ backups/
 /.impeccable/review/**/*.txt
 /.impeccable/review/**/*.jsonl
 
+# Local agent run logs and tool workspaces.
+/.claude/
+/.devin/
+/.spec/specs/**/agents/runs/
+/.spec/specs/2026-12-07_v2-rust-architecture/
+
 # Host executable is not a frozen RISC-V artifact.
 /tools/flash-probe/**/build/test_protocol
 
@@ -54,6 +60,12 @@ backups/
 /artifacts/minimal-action-redesign-20261028/
 /artifacts/windows-f103-20261028/
 /artifacts/windows-esp32-20261029/
+/artifacts/nodu-promo-20261029/
+/artifacts/windows-full-release-20261030/
+/artifacts/windows-full-release-20261031/
+/artifacts/keil-classroom-20261101/
+/artifacts/release-0.2.4-20261102/
+/artifacts/keil-build-contract-20261102/
 
 # Locally staged embedded runtime; source files remain versioned.
 /desktop/scope-extension/resources/toolkits/

@@ -13,7 +13,71 @@ import { SCOPE_LIGHT_THEME_ID, SCOPE_THEME_ID } from './scope-theme';
 import { NoduTutorModel } from './nodu-tutor-model';
 import { AISettingsPanel } from './nodu-ai-provider-settings';
 import { MinimalThemeIcon, NoduMinimalPreferencesProps } from './nodu-minimal-preferences';
+import type { NoduUpdateMain, NoduUpdateSnapshot } from '../common/nodu-update-protocol';
 import '../../style/professional-settings.css';
+
+function formatProPatchBytes(bytes: number | undefined): string {
+    if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) { return ''; }
+    if (bytes < 1024) { return `${Math.round(bytes)} B`; }
+    if (bytes < 1024 * 1024) { return `${(bytes / 1024).toFixed(1)} KB`; }
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function describeProUpdate(snapshot: NoduUpdateSnapshot | undefined): {
+    summary: string;
+    buttonLabel: string;
+    buttonKind?: 'check' | 'apply';
+    buttonReady?: boolean;
+    buttonDisabled?: boolean;
+} {
+    const cur = snapshot?.currentVersion ? `当前 v${snapshot.currentVersion}` : '当前版本';
+    if (!snapshot || snapshot.phase === 'idle') {
+        return { summary: cur, buttonLabel: '检查更新', buttonKind: 'check' };
+    }
+    const size = formatProPatchBytes(snapshot.downloadedBytes ?? snapshot.estimatedDownloadBytes);
+    const target = snapshot.targetVersion ? ` v${snapshot.targetVersion}` : '';
+    const sizeSuffix = size ? ` (${size})` : '';
+    switch (snapshot.phase) {
+        case 'checking':
+            return { summary: `${cur} · 正在检查更新…`, buttonLabel: '检查中…', buttonDisabled: true };
+        case 'up_to_date':
+            return { summary: `${cur} · 已是最新版本`, buttonLabel: '检查更新', buttonKind: 'check' };
+        case 'available':
+        case 'staging':
+            return { summary: `${cur} · 正在暂存${target}${sizeSuffix}…`, buttonLabel: '暂存中…', buttonDisabled: true };
+        case 'ready':
+            return {
+                summary: snapshot.coordinatorBusy
+                    ? (snapshot.message || '正在进行编译、烧录或在线调试，请等待硬件操作结束后再重启更新。')
+                    : `${cur} · 新版本${target} 已就绪${sizeSuffix}`,
+                buttonLabel: snapshot.strategy === 'frontend_reload'
+                    ? `刷新界面更新${target}${sizeSuffix}`
+                    : `重启更新${target}${sizeSuffix}`,
+                buttonKind: 'apply',
+                buttonReady: true,
+            };
+        case 'applying':
+            return { summary: `正在应用更新${target}…`, buttonLabel: '更新中…', buttonDisabled: true };
+        case 'readonly_install':
+            return {
+                summary: snapshot.message || '当前安装目录为只读，请联系管理员或前往下载页手动升级。',
+                buttonLabel: '检查更新',
+                buttonKind: 'check',
+            };
+        case 'full_installer_required':
+            return {
+                summary: `发现${target} · ${snapshot.message || '请前往下载页获取完整安装包。'}`,
+                buttonLabel: '检查更新',
+                buttonKind: 'check',
+            };
+        case 'error':
+            return {
+                summary: snapshot.message || '检查更新失败，请稍后重试。',
+                buttonLabel: '检查更新',
+                buttonKind: 'check',
+            };
+    }
+}
 
 // Keep the existing 'ai' deep link for provider configuration commands.
 export type ProfessionalSettingsPage = 'general' | 'ai' | 'teaching';
@@ -36,6 +100,9 @@ interface ProfessionalSettingsProps extends SettingsValues {
     onPage(page: ProfessionalSettingsPage): void;
     close(): void;
     allSettings(): void;
+    updateSnapshot?: NoduUpdateSnapshot;
+    onCheckUpdate?(): void | Promise<void>;
+    onApplyUpdate?(): void | Promise<void>;
 }
 
 /** One modal surface; provider/key editing stays owned by AISettingsPanel. */
@@ -114,6 +181,25 @@ export function ProfessionalSettingsDialog(props: ProfessionalSettingsProps): Re
                     {[2, 4, 8].map(size => <React.Fragment key={size}>{segment(String(size), props.tabSize === size, () => props.onTabSize(size))}</React.Fragment>)}
                 </div></div>
                 </div>
+                {(props.updateSnapshot !== undefined || !!props.onCheckUpdate || !!props.onApplyUpdate) && (() => {
+                    const info = describeProUpdate(props.updateSnapshot);
+                    const action = info.buttonKind === 'apply' ? props.onApplyUpdate : info.buttonKind === 'check' ? props.onCheckUpdate : undefined;
+                    return <div className="nodu-professional-settings-group">
+                        <div className="nodu-minimal-preferences-row">
+                            <div>
+                                <span>版本与更新</span>
+                                <p className="nodu-professional-settings-description" role="status">{info.summary}</p>
+                            </div>
+                            <button type="button"
+                                className={`nodu-minimal-preferences-update-action${info.buttonReady ? ' is-ready' : ''}`}
+                                disabled={info.buttonDisabled || !action}
+                                aria-disabled={busy || undefined}
+                                onClick={() => { if (action) { void perform(action); } }}>
+                                {info.buttonLabel}
+                            </button>
+                        </div>
+                    </div>;
+                })()}
                 {error && props.page === 'general' && <div className="nodu-minimal-preferences-error" role="alert">设置未保存，请重试</div>}
                 <button type="button" className="nodu-minimal-preferences-all" onClick={props.allSettings}>全部设置<i className="codicon codicon-chevron-right" aria-hidden="true"/></button>
             </section>
@@ -158,7 +244,23 @@ export class NoduProfessionalSettings {
     private anchor?: HTMLElement;
     private page: ProfessionalSettingsPage = 'general';
     private inert: { node: HTMLElement; previous: boolean }[] = [];
+    private updater?: NoduUpdateMain;
+    private updateSnapshot?: NoduUpdateSnapshot;
     get isOpen(): boolean { return !!this.host; }
+    get currentUpdateSnapshot(): NoduUpdateSnapshot | undefined { return this.updateSnapshot; }
+
+    setUpdater(updater: NoduUpdateMain | undefined): void {
+        this.updater = updater;
+        if (updater) { void this.refreshUpdate(); }
+    }
+    async refreshUpdate(): Promise<void> {
+        if (!this.updater) { return; }
+        try {
+            this.updateSnapshot = await this.updater.getSnapshot();
+            this.render();
+            this.changed.fire();
+        } catch { /* Non-blocking update snapshot fetch. */ }
+    }
 
     toggle(page: ProfessionalSettingsPage = 'general', anchor?: HTMLElement): void {
         if (this.host) { this.close(); } else { this.open(page, anchor); }
@@ -184,6 +286,7 @@ export class NoduProfessionalSettings {
         this.listeners.push(this.tutor.onDidChange(() => this.render()));
         this.render(); this.changed.fire();
         void this.tutor.refreshSettings();
+        if (this.updater) { void this.refreshUpdate(); }
     }
     close(restoreFocus = true): void {
         if (!this.host) { return; }
@@ -206,6 +309,11 @@ export class NoduProfessionalSettings {
             autoSave={this.preferences.get<string>('files.autoSave', 'afterDelay') !== 'off'} onAutoSave={value => preference('files.autoSave', value ? 'afterDelay' : 'off')}
             wordWrap={this.preferences.get<string>('editor.wordWrap', 'off') !== 'off'} onWordWrap={value => preference('editor.wordWrap', value ? 'on' : 'off')}
             tabSize={this.preferences.get<number>('editor.tabSize', 4)} onTabSize={value => preference('editor.tabSize', value)}
+            {...(this.updater ? {
+                updateSnapshot: this.updateSnapshot,
+                onCheckUpdate: async () => { this.updateSnapshot = await this.updater!.checkAndStage({ manual: true }); this.render(); this.changed.fire(); },
+                onApplyUpdate: async () => { this.updateSnapshot = await this.updater!.applyStaged(); this.render(); this.changed.fire(); },
+            } : {})}
             allSettings={() => { this.close(); void this.commands.executeCommand('preferences:open').catch(() => this.messages.error('无法打开全部设置')); }}/>);
     }
 }

@@ -5,13 +5,34 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+# Integration-test doubles only: a probe list from NODU_TEST_PROBES and the
+# `nodu-fake-openocd` binary. Release builds (scripts/build-native.cjs) never enable it.
+test-doubles = ["nodu-probe/mock"]
+
+[[bin]]
+name = "nodu-embedded"
+path = "src/main.rs"
+
+[[bin]]
+name = "nodu-fake-openocd"
+path = "src/fake_openocd.rs"
+required-features = ["test-doubles"]
+
 [dependencies]
+nodu-target.workspace = true
+nodu-ai-bus.workspace = true
+nodu-coordinator.workspace = true
+nodu-probe.workspace = true
+nodu-font.workspace = true
 nodu-serial.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serialport.workspace = true
 sha2.workspace = true
 base64.workspace = true
+fastrand.workspace = true
+tokio.workspace = true
 fs2 = "0.4"
 regex = "1"
 
@@ -19,6 +40,7 @@ regex = "1"
 nix = { version = "0.26", default-features = false, features = ["signal"] }
 
 [dev-dependencies]
+nodu-probe = { workspace = true, features = ["mock"] }
 tempfile.workspace = true
 
 [lints]

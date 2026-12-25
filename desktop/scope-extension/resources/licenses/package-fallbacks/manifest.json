@@ -3,6 +3,53 @@
   "packages": [
     {
       "kind": "cargo",
+      "name": "gloo-timers",
+      "version": "0.4.1",
+      "upstreamCommit": "74e5ff6cb542a1d63200d8dea77c88926b203eb7",
+      "materials": [
+        {
+          "path": "rustwasm_gloo/74e5ff6cb542a1d63200d8dea77c88926b203eb7/LICENSE-MIT",
+          "sha256": "5a6f5443ea473f130adbdcf84254761d1292bc79759b5253915d4b5e7afbef66",
+          "source": "https://raw.githubusercontent.com/rustwasm/gloo/74e5ff6cb542a1d63200d8dea77c88926b203eb7/LICENSE-MIT"
+        },
+        {
+          "path": "rustwasm_gloo/74e5ff6cb542a1d63200d8dea77c88926b203eb7/LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "source": "https://raw.githubusercontent.com/rustwasm/gloo/74e5ff6cb542a1d63200d8dea77c88926b203eb7/LICENSE-APACHE"
+        }
+      ]
+    },
+    {
+      "kind": "cargo",
+      "name": "r-efi",
+      "version": "5.3.0",
+      "upstreamCommit": "97b55bed1c2c91dcbf787674849f05337ff80b33",
+      "materialBasis": "Upstream package declaration and original attribution; standard license text supplied from SPDX license-list-data v3.27.0 because upstream did not ship a standalone full license file.",
+      "materials": [
+        {
+          "path": "r-efi_r-efi/97b55bed1c2c91dcbf787674849f05337ff80b33/AUTHORS",
+          "sha256": "ff92bed461f50338dd703a9ba9aee496a425957873df1d91192776e4bdf5dda7",
+          "source": "https://raw.githubusercontent.com/r-efi/r-efi/97b55bed1c2c91dcbf787674849f05337ff80b33/AUTHORS"
+        },
+        {
+          "path": "r-efi_r-efi/97b55bed1c2c91dcbf787674849f05337ff80b33/README.md",
+          "sha256": "420f65fec3ba2e89d49da51b222d2881d26959037a7b7d3794143db4bd4627b1",
+          "source": "https://raw.githubusercontent.com/r-efi/r-efi/97b55bed1c2c91dcbf787674849f05337ff80b33/README.md"
+        },
+        {
+          "path": "r-efi_r-efi/97b55bed1c2c91dcbf787674849f05337ff80b33/Cargo.toml",
+          "sha256": "57b6d9b9a1b6524f6b4dcc1dd24970ac03e6959786a6cfedaec9ba52878b4d3e",
+          "source": "https://raw.githubusercontent.com/r-efi/r-efi/97b55bed1c2c91dcbf787674849f05337ff80b33/Cargo.toml"
+        },
+        {
+          "path": "spdx/d46e94e2c78ceede1cfc63cfa0396472d2798d4c/MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
+          "source": "https://raw.githubusercontent.com/spdx/license-list-data/d46e94e2c78ceede1cfc63cfa0396472d2798d4c/text/MIT.txt"
+        }
+      ]
+    },
+    {
+      "kind": "cargo",
       "name": "r-efi",
       "version": "6.0.0",
       "upstreamCommit": "7e1b0322d31d625f81a5656096330934f9cd835d",
@@ -32,7 +79,59 @@
     },
     {
       "kind": "cargo",
-      "name": "ts-rs",
+      "name": "rig-derive",
+      "version": "0.47.2",
+      "upstreamCommit": "681638ff4d5d9dc84b115568947da9396a055a5c",
+      "materials": [
+        {
+          "path": "0xPlaygrounds_rig/681638ff4d5d9dc84b115568947da9396a055a5c/LICENSE",
+          "sha256": "42cf0f78132fe1de338cbff947bf5b9f7d2d8a377cb827c9df9e90b4b9499ef7",
+          "source": "https://raw.githubusercontent.com/0xPlaygrounds/rig/681638ff4d5d9dc84b115568947da9396a055a5c/LICENSE"
+        }
+      ]
+    },
+    {
+      "kind": "cargo",
+      "name": "rig-http",
+      "version": "0.47.2",
+      "upstreamCommit": "681638ff4d5d9dc84b115568947da9396a055a5c",
+      "materials": [
+        {
+          "path": "0xPlaygrounds_rig/681638ff4d5d9dc84b115568947da9396a055a5c/LICENSE",
+          "sha256": "42cf0f78132fe1de338cbff947bf5b9f7d2d8a377cb827c9df9e90b4b9499ef7",
+          "source": "https://raw.githubusercontent.com/0xPlaygrounds/rig/681638ff4d5d9dc84b115568947da9396a055a5c/LICENSE"
+        }
+      ]
+    },
+    {
+      "kind": "cargo",
+      "name": "rig-reqwest",
+      "version": "0.47.2",
+      "upstreamCommit": "681638ff4d5d9dc84b115568947da9396a055a5c",
+      "materials": [
+        {
+          "path": "0xPlaygrounds_rig/681638ff4d5d9dc84b115568947da9396a055a5c/LICENSE",
+          "sha256": "42cf0f78132fe1de338cbff947bf5b9f7d2d8a377cb827c9df9e90b4b9499ef7",
+          "source": "https://raw.githubusercontent.com/0xPlaygrounds/rig/681638ff4d5d9dc84b115568947da9396a055a5c/LICENSE"
+        }
+      ]
+    },
+    {
+      "kind": "cargo",
+      "name": "rig-tungstenite",
+      "version": "0.47.2",
+      "upstreamCommit": "681638ff4d5d9dc84b115568947da9396a055a5c",
+      "materials": [
+        {
+          "path": "0xPlaygrounds_rig/681638ff4d5d9dc84b115568947da9396a055a5c/LICENSE",
+          "sha256": "42cf0f78132fe1de338cbff947bf5b9f7d2d8a377cb827c9df9e90b4b9499ef7",
+          "source": "https://raw.githubusercontent.com/0xPlaygrounds/rig/681638ff4d5d9dc84b115568947da9396a055a5c/LICENSE"
+        }
+      ]
+    },
+    {
+      "kind": "cargo",
+      "name": "ts-rs-macros",
       "version": "11.1.0",
       "upstreamCommit": "1dce5297090804082e9639d2b7d851ba815aa359",
       "materials": [
@@ -45,7 +144,7 @@
     },
     {
       "kind": "cargo",
-      "name": "ts-rs-macros",
+      "name": "ts-rs",
       "version": "11.1.0",
       "upstreamCommit": "1dce5297090804082e9639d2b7d851ba815aa359",
       "materials": [
@@ -405,7 +504,7 @@
     },
     {
       "kind": "npm",
-      "name": "@theia/ai-core",
+      "name": "@theia/ai-core-ui",
       "version": "1.76.0",
       "upstreamCommit": "b9b54c500b46515512e2b44371bc0c7122947bed",
       "materials": [
@@ -428,7 +527,7 @@
     },
     {
       "kind": "npm",
-      "name": "@theia/ai-core-ui",
+      "name": "@theia/ai-core",
       "version": "1.76.0",
       "upstreamCommit": "b9b54c500b46515512e2b44371bc0c7122947bed",
       "materials": [
@@ -612,7 +711,7 @@
     },
     {
       "kind": "npm",
-      "name": "@theia/editor",
+      "name": "@theia/editor-preview",
       "version": "1.76.0",
       "upstreamCommit": "b9b54c500b46515512e2b44371bc0c7122947bed",
       "materials": [
@@ -635,7 +734,7 @@
     },
     {
       "kind": "npm",
-      "name": "@theia/editor-preview",
+      "name": "@theia/editor",
       "version": "1.76.0",
       "upstreamCommit": "b9b54c500b46515512e2b44371bc0c7122947bed",
       "materials": [
@@ -911,7 +1010,7 @@
     },
     {
       "kind": "npm",
-      "name": "@theia/plugin",
+      "name": "@theia/plugin-ext-vscode",
       "version": "1.76.0",
       "upstreamCommit": "b9b54c500b46515512e2b44371bc0c7122947bed",
       "materials": [
@@ -957,7 +1056,7 @@
     },
     {
       "kind": "npm",
-      "name": "@theia/plugin-ext-vscode",
+      "name": "@theia/plugin-utils",
       "version": "1.76.0",
       "upstreamCommit": "b9b54c500b46515512e2b44371bc0c7122947bed",
       "materials": [
@@ -980,7 +1079,7 @@
     },
     {
       "kind": "npm",
-      "name": "@theia/plugin-utils",
+      "name": "@theia/plugin",
       "version": "1.76.0",
       "upstreamCommit": "b9b54c500b46515512e2b44371bc0c7122947bed",
       "materials": [
@@ -1344,35 +1443,6 @@
     },
     {
       "kind": "npm",
-      "name": "buffer-alloc",
-      "version": "1.2.0",
-      "upstreamCommit": "a0d55382c805f3b117a055e0be203f13f2519cc5",
-      "materialBasis": "Upstream package declaration and original attribution; standard license text supplied from SPDX license-list-data v3.27.0 because upstream did not ship a standalone full license file.",
-      "materials": [
-        {
-          "path": "LinusU_buffer-alloc/a0d55382c805f3b117a055e0be203f13f2519cc5/package.json",
-          "sha256": "d607efec5e54b94b612bd7065186e00f1591fade12aaf41a170606d02f6ac670",
-          "source": "https://raw.githubusercontent.com/LinusU/buffer-alloc/a0d55382c805f3b117a055e0be203f13f2519cc5/package.json"
-        },
-        {
-          "path": "LinusU_buffer-alloc/a0d55382c805f3b117a055e0be203f13f2519cc5/README.md",
-          "sha256": "84842655309217474329ece059c2d1941d35bc29e4b34baa702c61951d7e20f5",
-          "source": "https://raw.githubusercontent.com/LinusU/buffer-alloc/a0d55382c805f3b117a055e0be203f13f2519cc5/README.md"
-        },
-        {
-          "path": "LinusU_buffer-alloc/a0d55382c805f3b117a055e0be203f13f2519cc5/readme.md",
-          "sha256": "84842655309217474329ece059c2d1941d35bc29e4b34baa702c61951d7e20f5",
-          "source": "https://raw.githubusercontent.com/LinusU/buffer-alloc/a0d55382c805f3b117a055e0be203f13f2519cc5/readme.md"
-        },
-        {
-          "path": "spdx/d46e94e2c78ceede1cfc63cfa0396472d2798d4c/MIT.txt",
-          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
-          "source": "https://raw.githubusercontent.com/spdx/license-list-data/d46e94e2c78ceede1cfc63cfa0396472d2798d4c/text/MIT.txt"
-        }
-      ]
-    },
-    {
-      "kind": "npm",
       "name": "buffer-alloc-unsafe",
       "version": "1.1.0",
       "upstreamCommit": "93c66c6a1e0f812a55128036004d6ff8a561fd98",
@@ -1392,6 +1462,35 @@
           "path": "LinusU_buffer-alloc-unsafe/93c66c6a1e0f812a55128036004d6ff8a561fd98/readme.md",
           "sha256": "965f6d7b3de0559bac1d54fa1bc6320139593feb9e82a2d3258fdcbd729b627b",
           "source": "https://raw.githubusercontent.com/LinusU/buffer-alloc-unsafe/93c66c6a1e0f812a55128036004d6ff8a561fd98/readme.md"
+        },
+        {
+          "path": "spdx/d46e94e2c78ceede1cfc63cfa0396472d2798d4c/MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5",
+          "source": "https://raw.githubusercontent.com/spdx/license-list-data/d46e94e2c78ceede1cfc63cfa0396472d2798d4c/text/MIT.txt"
+        }
+      ]
+    },
+    {
+      "kind": "npm",
+      "name": "buffer-alloc",
+      "version": "1.2.0",
+      "upstreamCommit": "a0d55382c805f3b117a055e0be203f13f2519cc5",
+      "materialBasis": "Upstream package declaration and original attribution; standard license text supplied from SPDX license-list-data v3.27.0 because upstream did not ship a standalone full license file.",
+      "materials": [
+        {
+          "path": "LinusU_buffer-alloc/a0d55382c805f3b117a055e0be203f13f2519cc5/package.json",
+          "sha256": "d607efec5e54b94b612bd7065186e00f1591fade12aaf41a170606d02f6ac670",
+          "source": "https://raw.githubusercontent.com/LinusU/buffer-alloc/a0d55382c805f3b117a055e0be203f13f2519cc5/package.json"
+        },
+        {
+          "path": "LinusU_buffer-alloc/a0d55382c805f3b117a055e0be203f13f2519cc5/README.md",
+          "sha256": "84842655309217474329ece059c2d1941d35bc29e4b34baa702c61951d7e20f5",
+          "source": "https://raw.githubusercontent.com/LinusU/buffer-alloc/a0d55382c805f3b117a055e0be203f13f2519cc5/README.md"
+        },
+        {
+          "path": "LinusU_buffer-alloc/a0d55382c805f3b117a055e0be203f13f2519cc5/readme.md",
+          "sha256": "84842655309217474329ece059c2d1941d35bc29e4b34baa702c61951d7e20f5",
+          "source": "https://raw.githubusercontent.com/LinusU/buffer-alloc/a0d55382c805f3b117a055e0be203f13f2519cc5/readme.md"
         },
         {
           "path": "spdx/d46e94e2c78ceede1cfc63cfa0396472d2798d4c/MIT.txt",

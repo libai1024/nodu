@@ -1,0 +1,20 @@
+▶ STM32 build model: external CMake, libraries, hooks, reserved Flash, size and upgrades
+  ✔ new projects use build files version 2 and scan ThirdParty/ and Lib/ (35.622083ms)
+  ✔ cmake --preset debug works outside Nodu after one Nodu build (2553.609541ms)
+  ✔ libraries compile as nodu_lib_<name> with -w and feed the size report (1178.7085ms)
+  ✔ preBuild hooks run once per build in Nodu and in an outside cmake --build (2463.680542ms)
+  ✔ size-debug builds with -Os -g3 in build/size-debug and sizes add up (2804.459834ms)
+  ✔ flash.reserveTailKiB is enforced by the linker, the artifact store and downloads (1908.895792ms)
+  ✔ F407 reserves whole tail sectors only (1531.256542ms)
+  ✔ old projects keep building and upgrade without overwriting edited files (3167.9245ms)
+  ✔ linked 72 MHz projects stay recognizable; external projects are not upgraded (197.64025ms)
+✔ STM32 build model: external CMake, libraries, hooks, reserved Flash, size and upgrades (16217.034917ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16290.108333
+exit=0

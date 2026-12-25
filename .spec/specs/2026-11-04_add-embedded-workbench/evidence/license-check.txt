@@ -1,0 +1,5 @@
+
+> scope-studio@0.2.4 check:licenses
+> node scripts/check-licenses.cjs
+
+check-licenses: scanned 1681 files under desktop/ — clean.

@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "id": "GD32F103C8Tx",
+  "name": "GD32F103C8T6",
+  "vendor": "GigaDevice",
+  "family": "gd32f1",
+  "series": "GD32F10x",
+  "define": "GD32F10X_MD",
+  "core": "Cortex-M3",
+  "cpuFlags": [
+    "-mcpu=cortex-m3",
+    "-mfloat-abi=soft"
+  ],
+  "flash": {
+    "base": 134217728,
+    "size": 65536,
+    "eraseUnit": "1 KB 页",
+    "pageSize": 1024
+  },
+  "ram": {
+    "base": 536870912,
+    "size": 20480
+  },
+  "memoryRegions": [
+    {
+      "kind": "Flash",
+      "name": "FLASH",
+      "base": 134217728,
+      "size": 65536,
+      "capabilities": [
+        "read",
+        "execute"
+      ]
+    },
+    {
+      "kind": "MainRam",
+      "name": "SRAM",
+      "base": 536870912,
+      "size": 20480,
+      "capabilities": [
+        "read",
+        "write",
+        "execute",
+        "dma"
+      ]
+    }
+  ],
+  "deviceId": 1040,
+  "compatibleIds": [
+    {
+      "vendor": "GigaDevice",
+      "id": 1040,
+      "cpnHint": "GD32F103C8T6",
+      "evidence": "GD32F10x User Manual §14.3 DBG_ID (0xE0042000 low 12-bit 0x410, Bank0 64x1 KB pages, 20 KB SRAM); requires explicit GigaDevice target selection and RCU/FMC setup rather than implicit STM32F103 fallback"
+    }
+  ],
+  "registers": {
+    "idcode": 3758366720,
+    "flashSize": 536868832,
+    "uid": 536868840,
+    "rdp": {
+      "address": 1073881116,
+      "mask": 2,
+      "level0": 0
+    }
+  },
+  "openocdTarget": "target/stm32f1x.cfg",
+  "bootUart": {
+    "instance": "USART0",
+    "tx": "PA9",
+    "rx": "PA10"
+  },
+  "notes": "GigaDevice GD32F103 中容量（64 KB 零等待区 Flash + 20 KB SRAM）；必须显式作为 GD32 目标工程构建。",
+  "gpioPorts": "ABCD",
+  "elfCpu": "7-M",
+  "ramKiB": 20
+}

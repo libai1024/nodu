@@ -1,0 +1,30 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Runs the bundled Nodu CLI with the application's Electron in Node mode.
+# Order: NODU_CLI_RUNTIME, the enclosing Nodu.app, then node on PATH.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+dir=$(cd "$(dirname "$self")" && pwd -P)
+cli=$dir/nodu-cli.cjs
+[ -f "$cli" ] || cli=$dir/../../lib/node/cli/main.js
+runtime=${NODU_CLI_RUNTIME:-}
+if [ -z "$runtime" ]; then
+  contents=$(cd "$dir/../../../../../../.." 2>/dev/null && pwd -P)
+  if [ -n "$contents" ] && [ -d "$contents/MacOS" ]; then
+    for candidate in "$contents/MacOS/Nodu" "$contents"/MacOS/*; do
+      if [ -f "$candidate" ] && [ -x "$candidate" ]; then runtime=$candidate; break; fi
+    done
+  fi
+fi
+[ -n "$runtime" ] || runtime=$(command -v node 2>/dev/null)
+if [ -z "$runtime" ]; then
+  echo "nodu: 找不到 Nodu 应用或 Node.js，可设置 NODU_CLI_RUNTIME 指向可执行文件。" >&2
+  exit 3
+fi
+ELECTRON_RUN_AS_NODE=1 exec "$runtime" "$cli" "$@"

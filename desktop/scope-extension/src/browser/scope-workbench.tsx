@@ -63,6 +63,7 @@ import { firmwareStatusText, fpsStatusText, serialPortStatusText } from '../comm
 import { BOARD_MENU, TOOLS_MENU_GROUPS } from '../common/nodu-tools-menu';
 import { ContextMenuRenderer } from '@theia/core/lib/browser/context-menu-renderer';
 import { isOSX, isWindows } from '@theia/core/lib/common/os';
+import type { NoduUpdateMain, NoduUpdateSnapshot } from '../common/nodu-update-protocol';
 import '@theia/core/lib/electron-common/electron-api';
 export { ScopeLayoutState } from './scope-layout-state';
 
@@ -123,6 +124,33 @@ export class ScopeToolbar extends ReactWidget {
     @inject(ApplicationShell) protected readonly shell!: ApplicationShell;
     @inject(NoduArduinoModel) protected readonly arduino!: NoduArduinoModel;
     private readonly selectedActions = new Map<string, MinimalAction>();
+    private updater?: NoduUpdateMain;
+    private updateSnapshot?: NoduUpdateSnapshot;
+
+    setUpdater(updater: NoduUpdateMain | undefined): void {
+        this.updater = updater;
+        if (updater) { void this.refreshUpdate(); }
+    }
+
+    async refreshUpdate(): Promise<void> {
+        if (!this.updater) { return; }
+        try {
+            this.updateSnapshot = await this.updater.getSnapshot();
+            this.update();
+        } catch { /* Update probe never blocks toolbar controls. */ }
+    }
+
+    private async checkUpdate(): Promise<void> {
+        if (!this.updater) { return; }
+        this.updateSnapshot = await this.updater.checkAndStage({ manual: true });
+        this.update();
+    }
+
+    private async applyUpdate(): Promise<void> {
+        if (!this.updater) { return; }
+        this.updateSnapshot = await this.updater.applyStaged();
+        this.update();
+    }
 
     @postConstruct()
     protected init(): void {
@@ -134,7 +162,12 @@ export class ScopeToolbar extends ReactWidget {
         this.toDispose.push(this.layoutState.onDidChange(() => this.update()));
         this.toDispose.push(this.themes.onDidColorThemeChange(() => this.update()));
         this.toDispose.push(this.preferences.onPreferenceChanged(() => this.update()));
-        this.toDispose.push(this.professionalSettings.onDidChange(() => this.update()));
+        this.toDispose.push(this.professionalSettings.onDidChange(() => {
+            if (this.professionalSettings.currentUpdateSnapshot) {
+                this.updateSnapshot = this.professionalSettings.currentUpdateSnapshot;
+            }
+            this.update();
+        }));
         // Hint and anchor changes fire often; the toolbar only shows whether a plan exists and the panel is open.
         this.toDispose.push(this.tutor.onDidChange(() => this.update()));
         const outside = (event: PointerEvent): void => {
@@ -165,7 +198,7 @@ export class ScopeToolbar extends ReactWidget {
         return <React.Fragment>
             {this.layoutState.mode === 'simple' ? this.renderMinimal() : this.renderProfessional()}
             {(!this.embedded.isEsp || this.embedded.isArduino) && <NoduToolbarPopover open={this.layoutState.deviceOpen} simple={this.layoutState.mode === 'simple'} compact={this.embedded.isArduino || this.layoutState.mode === 'simple' && this.embedded.isC} owner={this.node}>
-                {this.embedded.isArduino ? <NoduArduinoDevicePanel model={this.arduino} open={this.layoutState.deviceOpen} exec={id => { this.layoutState.setDeviceOpen(false); this.execute(id); }}/> : this.embedded.isC
+                {this.embedded.unknownProject ? <section className="scope-device-section" aria-label="选择项目芯片"><h2>选择项目芯片</h2><p>当前目录没有明确的芯片配置。</p><div className="scope-device-actions"><button className="theia-button" onClick={() => { this.layoutState.setDeviceOpen(false); this.execute('nodu.project.selectChip'); }}>选择芯片…</button><button className="theia-button secondary" onClick={() => this.execute('nodu.project.open')}>打开项目…</button></div></section> : this.embedded.isArduino ? <NoduArduinoDevicePanel model={this.arduino} open={this.layoutState.deviceOpen} exec={id => { this.layoutState.setDeviceOpen(false); this.execute(id); }}/> : this.embedded.isC
                     ? <NoduCDevicePanel model={this.embedded} simple={this.layoutState.mode === 'simple'}
                         exec={id => { this.layoutState.setDeviceOpen(false); this.execute(id); }}
                         confirm={(title, msg, ok) => new ConfirmDialog({ title, msg, ok, cancel: '取消' }).open().then(value => {
@@ -175,7 +208,7 @@ export class ScopeToolbar extends ReactWidget {
                         showOutput={() => { this.layoutState.setDeviceOpen(false); this.execute(C_COMMANDS.showOutput); }} />
                     : <NoduDevicePanel model={this.device} files={this.files} dialogs={this.dialogs} editors={this.editors}
                         compact={this.layoutState.mode === 'simple'} onConnected={() => this.layoutState.setDeviceOpen(false)}
-                        showLogs={() => this.execute('scope.show-logs')} showBoardGuide={() => this.execute('scope.board-guide')} />}
+                        selectProjectChip={() => { this.layoutState.setDeviceOpen(false); this.execute('nodu.project.selectChip'); }} showLogs={() => this.execute('scope.show-logs')} showBoardGuide={() => this.execute('scope.board-guide')} />}
             </NoduToolbarPopover>}
         </React.Fragment>;
     }
@@ -216,13 +249,13 @@ export class ScopeToolbar extends ReactWidget {
                         aria-expanded={this.layoutState.deviceOpen} aria-pressed={this.layoutState.deviceOpen} onClick={toggleDevice}>{icon('circuit-board')}</button>
                 </div>}
                 {this.embedded.isArduino && <button className="nodu-minimal-tool" aria-label="库管理" title="库管理" onClick={() => this.execute(ARDUINO_COMMANDS.libraries)}>{icon('library')}</button>}
-                {!c && !this.embedded.isEsp && <button className="nodu-minimal-tool" aria-label="图像" title="图像" aria-pressed={this.layoutState.visionVisible} onClick={() => this.execute('scope.toggle-vision')}>{icon('device-camera')}</button>}
+                {!c && !this.embedded.isEsp && !this.embedded.unknownProject && <button className="nodu-minimal-tool" aria-label="图像" title="图像" aria-pressed={this.layoutState.visionVisible} onClick={() => this.execute('scope.toggle-vision')}>{icon('device-camera')}</button>}
                 <button className="nodu-minimal-tool" aria-label="终端与输出" title="终端与输出" aria-pressed={panelVisible}
                     onClick={() => this.execute(c ? C_COMMANDS.togglePanel : 'scope.toggle-console')}>{icon('terminal')}</button>
             </div>
             {this.renderSettings()}
             <div className="nodu-minimal-primary">
-                <NoduMinimalAction action={action} allowSelection={c || this.embedded.isArduino} busy={busy} disabled={this.embedded.isArduino ? this.arduino.loading || this.arduino.configuring : savingOptions} scopeKey={scope}
+                <NoduMinimalAction action={action} allowSelection={c || this.embedded.isArduino} busy={busy} disabled={this.embedded.unknownProject || !!this.embedded.project?.manifest?.build?.sourceOnly || (this.embedded.isArduino ? this.arduino.loading || this.arduino.configuring : savingOptions)} scopeKey={scope}
                     stopDisabled={!c && !this.embedded.isEsp && !this.device.canStop}
                     onSelect={next => { this.selectedActions.set(scope, next); try { localStorage.setItem(`nodu.minimal-action:${scope}`, next); } catch { /* Keep the session selection. */ } this.update(); }}
                     onExecute={() => this.embedded.isArduino ? this.executeArduino(action) : this.execute(c ? action === 'build' ? C_COMMANDS.build : action === 'flash' ? C_COMMANDS.flash : C_COMMANDS.run : this.embedded.isEsp ? 'task:run:build' : 'scope.run-current')}
@@ -234,9 +267,11 @@ export class ScopeToolbar extends ReactWidget {
 
     private renderPreferences(): React.ReactNode {
         if (this.layoutState.mode === 'pro') {
+            const updateReady = this.updateSnapshot?.phase === 'ready';
             return <button type="button" className="nodu-minimal-preferences-trigger" aria-label="设置" title="设置" aria-haspopup="dialog"
                 aria-expanded={this.professionalSettings.isOpen} onClick={event => this.professionalSettings.toggle('general', event.currentTarget)}>
                 <i className="codicon codicon-settings-gear" aria-hidden="true"/>
+                {updateReady && <span className="nodu-minimal-preferences-dot" aria-hidden="true"/>}
             </button>;
         }
         const scope = this.embedded.project?.path ?? this.layoutState.projectPath;
@@ -248,7 +283,14 @@ export class ScopeToolbar extends ReactWidget {
                     autoSave={this.preferences.get<string>('files.autoSave', 'afterDelay') !== 'off'} onAutoSave={value => preference('files.autoSave', value ? 'afterDelay' : 'off')}
                     wordWrap={this.preferences.get<string>('editor.wordWrap', 'off') !== 'off'} onWordWrap={value => preference('editor.wordWrap', value ? 'on' : 'off')}
                     tabSize={this.preferences.get<number>('editor.tabSize', 4)} onTabSize={value => preference('editor.tabSize', value)}
-                    onAllSettings={() => this.execute('preferences:open')} onOpen={() => this.layoutState.setDeviceOpen(false)} scopeKey={scope} />;
+                    onAllSettings={() => this.execute('preferences:open')}
+                    onOpen={() => { this.layoutState.setDeviceOpen(false); if (this.updater) { void this.refreshUpdate(); } }}
+                    {...(this.updater ? {
+                        updateSnapshot: this.updateSnapshot,
+                        onCheckUpdate: () => this.checkUpdate(),
+                        onApplyUpdate: () => this.applyUpdate(),
+                    } : {})}
+                    scopeKey={scope} />;
     }
 
     /** Use the same corner in both modes; native titlebars share the editor-area fallback. */
@@ -274,6 +316,7 @@ export class ScopeToolbar extends ReactWidget {
     }
 
     private renderProfessional(): React.ReactNode {
+        if (this.embedded.unknownProject) return <header className="nodu-professional-bar" aria-label="Nodu 工具栏">{this.renderProjectLogo()}<button className="scope-action scope-device-chip" onClick={() => this.execute('nodu.project.selectChip')}><i className="codicon codicon-chip" aria-hidden="true"/>选择芯片…</button><span>未指定项目芯片</span>{this.renderSettings()}</header>;
         return <>
             {this.renderProjectLogo()}
             {this.embedded.isC ? this.renderC() : this.embedded.isArduino ? this.renderArduino() : this.renderPythonOrEsp()}
@@ -618,9 +661,9 @@ export class ScopeWorkbenchContribution implements FrontendApplicationContributi
 
     protected updateStatus(): void {
         if (this.layoutState.mode === 'simple') {
-            const text = this.embedded.isC ? this.embedded.project!.chip.name : this.embedded.isEsp ? this.embedded.espChip.toUpperCase() : 'K210';
+            const text = this.embedded.isC ? this.embedded.project!.chip.name : this.embedded.isEsp ? this.embedded.espChip.toUpperCase() : this.embedded.unknownProject ? '选择芯片' : 'K210';
             void this.status.setElement('scope:minimal-target', { text: `$(chip) ${text}`, className: `nodu-chip-status nodu-project-icon--${projectIconIdentity(text).vendor}`, alignment: StatusBarAlignment.LEFT, priority: 1100,
-                command: this.embedded.isEsp ? undefined : 'scope.show-devices', tooltip: '设备' });
+                command: this.embedded.isEsp ? undefined : this.embedded.unknownProject ? 'nodu.project.selectChip' : 'scope.show-devices', tooltip: '设备' });
         } else { this.status.removeElement('scope:minimal-target'); }
         if (this.embedded.isC) {
             for (const item of ['scope:device', 'scope:demo', 'scope:firmware', 'scope:serial-port', 'scope:fps']) {

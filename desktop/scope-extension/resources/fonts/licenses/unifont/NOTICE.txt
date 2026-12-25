@@ -1,0 +1,6 @@
+GNU Unifont 18.0.01
+https://unifoundry.com/unifont/
+
+Copyright (C) 1998-2026 Roman Czyborra, Paul Hardy, Qianqian Fang, Andrew Miller, Johnnie Weaver, David Corbett, Ælla Chiana Moskopp, Rebecca Bettencourt, Minseo Lee, Ho-Seok Ee, et al.
+
+The Unifont glyphs are dual-licensed under the SIL Open Font License, Version 1.1 and under the GNU General Public License version 2 or later with the GNU font embedding exception (see COPYING). Nodu distributes this subset under the SIL Open Font License, Version 1.1 (see OFL-1.1.txt).

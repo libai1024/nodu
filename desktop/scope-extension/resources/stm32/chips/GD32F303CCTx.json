@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "id": "GD32F303CCTx",
+  "name": "GD32F303CCT6",
+  "vendor": "GigaDevice",
+  "family": "gd32f3",
+  "series": "GD32F30x",
+  "define": "GD32F30X_HD",
+  "core": "Cortex-M4F",
+  "cpuFlags": [
+    "-mcpu=cortex-m4",
+    "-mfpu=fpv4-sp-d16",
+    "-mfloat-abi=hard"
+  ],
+  "flash": {
+    "base": 134217728,
+    "size": 262144,
+    "eraseUnit": "2 KB 页",
+    "pageSize": 2048
+  },
+  "ram": {
+    "base": 536870912,
+    "size": 49152
+  },
+  "memoryRegions": [
+    {
+      "kind": "Flash",
+      "name": "FLASH",
+      "base": 134217728,
+      "size": 262144,
+      "capabilities": [
+        "read",
+        "execute"
+      ]
+    },
+    {
+      "kind": "MainRam",
+      "name": "SRAM",
+      "base": 536870912,
+      "size": 49152,
+      "capabilities": [
+        "read",
+        "write",
+        "execute",
+        "dma"
+      ]
+    }
+  ],
+  "deviceId": 1044,
+  "compatibleIds": [
+    {
+      "vendor": "GigaDevice",
+      "id": 1044,
+      "cpnHint": "GD32F303CCT6",
+      "evidence": "GD32F30x User Manual §14.3 DBG_ID (0xE0042000 low 12-bit 0x414, Cortex-M4F, Bank0 128x2 KB pages, 48 KB SRAM); requires explicit GD32F30x firmware library and clock tree"
+    }
+  ],
+  "registers": {
+    "idcode": 3758366720,
+    "flashSize": 536868832,
+    "uid": 536868840,
+    "rdp": {
+      "address": 1073881116,
+      "mask": 2,
+      "level0": 0
+    }
+  },
+  "debugUnavailableReason": "随包 OpenOCD 工具链未内置经实板验证的 GD32F30x（Cortex-M4F）FMC 驱动与目标脚本，禁止隐式回退 target/stm32f1x.cfg",
+  "bootUart": {
+    "instance": "USART0",
+    "tx": "PA9",
+    "rx": "PA10"
+  },
+  "notes": "GigaDevice GD32F303 大容量（Cortex-M4F，256 KB Bank0 2 KB 页 Flash + 48 KB SRAM）；随包 OpenOCD 未内置经验证 GD32F30x 目标脚本，在线调试显式不可用。",
+  "gpioPorts": "ABCDE",
+  "elfCpu": "7E-M",
+  "ramKiB": 48
+}

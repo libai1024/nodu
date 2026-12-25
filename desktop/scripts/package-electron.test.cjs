@@ -317,3 +317,121 @@ test('portable profile respects explicit isolation and rejects an escaping data 
         assert.equal(fs.existsSync(path.join(root, 'Data')), false);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('macOS STM32 edition has a distinct identity without relaxing full release naming', () => {
+    const p = require('./package-electron.cjs');
+    assert.doesNotThrow(() => p.validateProfileHost('stm32', 'darwin'));
+    assert.doesNotThrow(() => p.validateProfileHost('stm32', 'win32'));
+    assert.throws(() => p.validateProfileHost('stm32', 'linux'));
+    assert.throws(() => p.validateProfileHost('esp32-validation', 'darwin'));
+    assert.equal(p.macArtifactStem('0.2.3', 'arm64', 'stm32'), 'Nodu-0.2.3-stm32-mac-arm64');
+    assert.equal(p.macArtifactStem('0.2.3', 'arm64', 'full'), 'Nodu-0.2.3-mac-arm64');
+});
+
+test('packaged app requires the nodu command launchers and the bundled CLI', () => {
+    const p = require('./package-electron.cjs');
+    assert.deepEqual(p.CLI_INPUTS, [
+        'scope-extension/resources/cli/nodu',
+        'scope-extension/resources/cli/nodu.cmd',
+        'scope-extension/resources/cli/nodu-cli.cjs',
+    ]);
+    const source = fs.readFileSync(path.join(__dirname, 'package-electron.cjs'), 'utf8');
+    const requireInputs = source.slice(source.indexOf('function requireInputs('), source.indexOf('\nfunction ', source.indexOf('function requireInputs(') + 1));
+    assert.match(requireInputs, /required\.push\(\.\.\.CLI_INPUTS\)/);
+    const desktop = path.resolve(__dirname, '..');
+    for (const launcher of p.CLI_INPUTS.slice(0, 2)) assert.ok(fs.existsSync(path.join(desktop, launcher)), launcher);
+    if (process.platform !== 'win32') {
+        assert.ok(fs.statSync(path.join(desktop, p.CLI_INPUTS[0])).mode & 0o111, 'POSIX launcher must be executable');
+    }
+    assert.match(fs.readFileSync(path.join(desktop, '.gitignore'), 'utf8'), /^scope-extension\/resources\/cli\/nodu-cli\.cjs$/m);
+    const scripts = JSON.parse(fs.readFileSync(path.join(desktop, 'package.json'), 'utf8')).scripts;
+    assert.equal(scripts['build:cli'], 'node scripts/build-cli.cjs');
+    for (const name of ['build:electron', 'build:browser']) assert.match(scripts[name], /npm run compile && npm run build:cli && /, name);
+});
+
+test('packaged app builds nodu-cli.cjs inside workDesktop and copies it from workDesktop rather than host resources', async () => {
+    const p = require('./package-electron.cjs');
+    const cli = require('./build-cli.cjs');
+    assert.equal(p.included('scope-extension/resources/cli/nodu-cli.cjs'), false, 'generated host bundle must not be copied as a source input');
+    assert.equal(p.included('scope-extension/resources/cli/nodu'), true);
+    assert.equal(p.included('scope-extension/resources/cli/nodu.cmd'), true);
+    assert.equal(p.included('scripts/build-cli.cjs'), true);
+    const source = fs.readFileSync(path.join(__dirname, 'package-electron.cjs'), 'utf8');
+    const buildWorkspace = source.slice(source.indexOf('async function buildWorkspace('), source.indexOf('\n// ----', source.indexOf('async function buildWorkspace(') + 1));
+    assert.match(buildWorkspace, /compile[\s\S]*build-cli\.cjs/);
+    const buildAppInput = source.slice(source.indexOf('function buildAppInput('), source.indexOf('\n// ----', source.indexOf('function buildAppInput(') + 1));
+    assert.match(buildAppInput, /copyCliResources\(workDesktop,\s*resDest\)/);
+
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-isolated-cli-'));
+    try {
+        const workDesktop = path.join(root, 'work', 'desktop');
+        const resDest = path.join(root, 'app', 'node_modules', '@scope', 'studio-extension', 'resources');
+        fs.mkdirSync(path.join(workDesktop, 'scope-extension', 'lib', 'node', 'cli'), { recursive: true });
+        fs.mkdirSync(path.join(workDesktop, 'scope-extension', 'resources', 'cli'), { recursive: true });
+        fs.writeFileSync(path.join(workDesktop, 'scope-extension', 'resources', 'cli', 'nodu'), '#!/bin/sh\n');
+        fs.writeFileSync(path.join(workDesktop, 'scope-extension', 'resources', 'cli', 'nodu.cmd'), '@echo off\r\n');
+        fs.writeFileSync(path.join(workDesktop, 'scope-extension', 'lib', 'node', 'cli', 'bin.js'),
+            'if (process.argv.includes("version")) console.log(JSON.stringify({ result: { name: "nodu", version: "0.2.4-isolated" } }));\n');
+        assert.throws(() => p.copyCliResources(workDesktop, resDest), /missing isolated CLI build output/);
+        const built = await cli.build({ desktop: workDesktop, throwOnError: true });
+        assert.equal(built.version, '0.2.4-isolated');
+        p.copyCliResources(workDesktop, resDest);
+        const bundled = fs.readFileSync(path.join(resDest, 'cli', 'nodu-cli.cjs'), 'utf8');
+        assert.match(bundled, /0\.2\.4-isolated/);
+        if (process.platform !== 'win32') {
+            assert.ok(fs.statSync(path.join(resDest, 'cli', 'nodu')).mode & 0o111);
+        }
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('all desktop profiles (including stm32) require and bundle both vscode-clangd and nodu-arduino-language plugins', () => {
+    const p = require('./package-electron.cjs');
+    assert.deepEqual(p.BUNDLED_PLUGIN_DIRS, ['vscode-clangd', 'nodu-arduino-language']);
+    assert.ok(p.REQUIRED_PLUGIN_INPUTS.includes('plugins/vscode-clangd/package.json'));
+    assert.ok(p.REQUIRED_PLUGIN_INPUTS.includes('plugins/nodu-arduino-language/package.json'));
+    assert.ok(p.REQUIRED_PLUGIN_INPUTS.includes('plugins/nodu-arduino-language/extension.cjs'));
+    assert.ok(p.REQUIRED_PLUGIN_INPUTS.includes('plugins/nodu-arduino-language/grammar/manifest.json'));
+    assert.ok(p.REQUIRED_PLUGIN_INPUTS.includes('plugins/nodu-arduino-language/grammar/syntaxes/cpp.tmLanguage.json'));
+
+    const source = fs.readFileSync(path.join(__dirname, 'package-electron.cjs'), 'utf8');
+    const requireInputs = source.slice(
+        source.indexOf('function requireInputs('),
+        source.indexOf('\nfunction ', source.indexOf('function requireInputs(') + 1)
+    );
+    const beforeIncludeArduinoInputs = requireInputs.slice(0, requireInputs.indexOf('if (includeArduino) {\n'));
+    assert.match(
+        beforeIncludeArduinoInputs,
+        /required\.push\(\.\.\.REQUIRED_PLUGIN_INPUTS\)/,
+        'REQUIRED_PLUGIN_INPUTS must be enforced outside if (includeArduino) so --profile stm32 never omits nodu-arduino-language'
+    );
+
+    const buildAppInput = source.slice(
+        source.indexOf('function buildAppInput('),
+        source.indexOf('\n// ----', source.indexOf('function buildAppInput(') + 1)
+    );
+    assert.match(buildAppInput, /copyBundledPlugins\(desktop,\s*appInput\)/);
+    assert.equal(buildAppInput.includes('plugins/vscode-clangd'), false, 'must not copy only vscode-clangd in stm32 profile');
+
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-bundled-plugins-'));
+    try {
+        const fakeDesktop = path.join(root, 'desktop');
+        const appInput = path.join(root, 'app-input');
+        for (const pluginName of p.BUNDLED_PLUGIN_DIRS) {
+            const dir = path.join(fakeDesktop, 'plugins', pluginName);
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: pluginName }) + '\n');
+            fs.writeFileSync(path.join(dir, '.DS_Store'), 'junk');
+        }
+        fs.mkdirSync(path.join(fakeDesktop, 'plugins', 'stray-unvetted-dir'), { recursive: true });
+
+        p.copyBundledPlugins(fakeDesktop, appInput);
+        assert.equal(fs.existsSync(path.join(appInput, 'plugins', 'vscode-clangd', 'package.json')), true);
+        assert.equal(fs.existsSync(path.join(appInput, 'plugins', 'nodu-arduino-language', 'package.json')), true);
+        assert.equal(fs.existsSync(path.join(appInput, 'plugins', 'nodu-arduino-language', '.DS_Store')), false);
+        assert.equal(fs.existsSync(path.join(appInput, 'plugins', 'stray-unvetted-dir')), false);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
