@@ -730,23 +730,43 @@ async fn http_e2e_frontend_reload_zero_blob_downloads_multi_version_jump_and_rol
     assert!(receipt.rolled_back);
     assert_eq!(receipt.error_code.as_deref(), Some("swap_rolled_back"));
 
-    // Re-stage (since 2 files were moved out of staging before fault rolled them back) and test codesign failure rollback
-    let restaged = stage_update(&StageOptions {
-        app_root: jump_client.clone(),
-        current_version: "2.0.0".parse().expect("2.0.0"),
-        platform: platform.to_owned(),
-        feed_url: server.base_url.clone(),
-        staging_root: None,
-        current_runtime_version: None,
-        trust_root: trust,
-        version_policy: VersionPolicy::UpgradeOnly,
-    })
-    .await
-    .expect("re-stage 2.0.2");
+    // The previous plan must be reusable offline, but every retry still checks its bytes.
+    let plan: serde_json::Value =
+        serde_json::from_slice(&fs::read(&jump_stage.plan_path).expect("read plan")).expect("plan");
+    let staged = Path::new(plan["stagingTxDir"].as_str().expect("staging directory"))
+        .join("files")
+        .join(
+            plan["writes"][0]["path"]
+                .as_str()
+                .expect("first staged path"),
+        );
+    let payload = fs::read(&staged).expect("rollback must restore the staged file");
+    let mut corrupt = payload.clone();
+    corrupt[0] ^= 1;
+    fs::write(&staged, corrupt).expect("modify staged payload");
+    let err = apply_plan(&fault_opts).expect_err("refuse invalid staged file");
+    assert_eq!(err.code(), "digest_mismatch");
+    assert_eq!(
+        pre_swap_scan,
+        scan_app_tree(&jump_client).expect("intact live tree")
+    );
+    fs::write(&staged, payload).expect("restore staged payload");
 
     #[cfg(unix)]
     {
-        let mut bad_codesign_opts = ApplyOptions::new(restaged.plan_path.clone());
+        use std::os::unix::fs::PermissionsExt;
+        let original = fs::metadata(&staged).expect("mode").permissions();
+        let changed = fs::Permissions::from_mode(original.mode() ^ 0o111);
+        fs::set_permissions(&staged, changed).expect("change staged mode");
+        let err = apply_plan(&fault_opts).expect_err("reject staged mode change");
+        assert_eq!(err.code(), "invalid_argument");
+        assert_eq!(
+            pre_swap_scan,
+            scan_app_tree(&jump_client).expect("intact live tree")
+        );
+        fs::set_permissions(&staged, original).expect("restore permissions");
+
+        let mut bad_codesign_opts = ApplyOptions::new(jump_stage.plan_path.clone());
         bad_codesign_opts.trust_root = trust;
         bad_codesign_opts.signature_mode = BundleSignatureMode::AdHoc;
         bad_codesign_opts.bundle_root = Some(jump_client.clone());
@@ -759,20 +779,7 @@ async fn http_e2e_frontend_reload_zero_blob_downloads_multi_version_jump_and_rol
         );
     }
 
-    // Finally re-stage and commit cleanly while waiting for an external fs2 lock file held by a simulated parent process!
-    let final_stage = stage_update(&StageOptions {
-        app_root: jump_client.clone(),
-        current_version: "2.0.0".parse().expect("2.0.0"),
-        platform: platform.to_owned(),
-        feed_url: server.base_url.clone(),
-        staging_root: None,
-        current_runtime_version: None,
-        trust_root: trust,
-        version_policy: VersionPolicy::UpgradeOnly,
-    })
-    .await
-    .expect("final stage 2.0.2");
-
+    // Retry the same plan after both failures, waiting for the simulated parent lock.
     let parent_lock_path = temp.path().join("parent-session.lock");
     let parent_lock_file = OpenOptions::new()
         .create(true)
@@ -790,7 +797,7 @@ async fn http_e2e_frontend_reload_zero_blob_downloads_multi_version_jump_and_rol
         let _ = FileExt::unlock(&parent_lock_file);
     });
 
-    let mut commit_opts = ApplyOptions::new(final_stage.plan_path);
+    let mut commit_opts = ApplyOptions::new(jump_stage.plan_path);
     commit_opts.trust_root = trust;
     commit_opts.wait_lock_file = Some(parent_lock_path);
     commit_opts.wait_timeout = Duration::from_secs(5);
@@ -798,6 +805,8 @@ async fn http_e2e_frontend_reload_zero_blob_downloads_multi_version_jump_and_rol
     unlock_handle.join().expect("join unlock thread");
 
     assert_eq!(commit_rep.applied_version.to_string(), "2.0.2");
+    assert_eq!(server.blob_request_count(), 4);
+    assert!(!jump_stage.staging_tx_dir.exists());
     assert!(!jump_client.join("lib/backend/legacy-helper.js").exists());
     assert!(jump_client.join("lib/backend/new-worker.js").exists());
     assert_eq!(
@@ -1105,29 +1114,7 @@ fn cli_subcommands_end_to_end_json_contract() {
         b"const v = 1;\n"
     );
 
-    // Re-stage and apply cleanly via CLI
-    let restage_out = Command::new(bin)
-        .args([
-            "stage",
-            "--app-root",
-            v1_dir.to_str().expect("utf8"),
-            "--current-version",
-            "1.0.0",
-            "--platform",
-            "darwin-arm64",
-            "--feed-url",
-            &feed_url,
-            "--trust-public-key-hex",
-            &pub_hex,
-            "--json",
-        ])
-        .output()
-        .expect("re-stage");
-    assert!(restage_out.status.success());
-    let restage_json: serde_json::Value =
-        serde_json::from_slice(&restage_out.stdout).expect("json");
-    let new_plan_path = restage_json["planPath"].as_str().expect("planPath");
-
+    // Retry directly using the surviving plan and payload.
     let sentinel_two = temp.path().join("cli-sentinel-commit.lock");
     fs::write(&sentinel_two, b"busy").expect("write sentinel two");
 
@@ -1135,7 +1122,7 @@ fn cli_subcommands_end_to_end_json_contract() {
         .args([
             "apply",
             "--plan",
-            new_plan_path,
+            plan_path,
             "--app-root",
             v1_dir.to_str().expect("utf8"),
             "--trust-public-key-hex",
@@ -1729,7 +1716,7 @@ async fn codesign_rollback_restores_code_signature_and_relaunch_runs_on_rollback
         app_root: app_root.clone(),
         current_version: "2.0.0".parse().expect("2.0.0"),
         platform: platform.to_owned(),
-        feed_url: feed_url.clone(),
+        feed_url,
         staging_root: None,
         current_runtime_version: None,
         trust_root: trust,
@@ -1777,7 +1764,7 @@ printf 'changed-main' > "$5/Contents/MacOS/Nodu"
         true,
     );
 
-    let mut rollback_opts = ApplyOptions::new(stage_one.plan_path);
+    let mut rollback_opts = ApplyOptions::new(stage_one.plan_path.clone());
     rollback_opts.trust_root = trust;
     rollback_opts.bundle_root = Some(bundle_root.clone());
     rollback_opts.signature_mode = BundleSignatureMode::AdHoc;
@@ -1813,35 +1800,28 @@ printf 'changed-main' > "$5/Contents/MacOS/Nodu"
         "cleanup sentinel must be removed before relaunch on rollback"
     );
 
-    // Wait briefly for detached `relaunch-probe.sh` to write its marker file.
-    for _ in 0..50 {
-        if rollback_marker.exists() {
-            break;
+    // Wait for the detached process to finish writing, including on a loaded CI host.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match fs::read_to_string(&rollback_marker) {
+            Ok(marker) if !marker.is_empty() => {
+                assert_eq!(marker, "relaunched-clean");
+                break;
+            }
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => panic!("{err}"),
+            _ => assert!(
+                std::time::Instant::now() < deadline,
+                "rollback relaunch timed out"
+            ),
         }
         thread::sleep(Duration::from_millis(20));
     }
-    assert_eq!(
-        fs::read_to_string(&rollback_marker).expect("rollback relaunch marker must exist"),
-        "relaunched-clean"
-    );
 
     // Also verify case where `_CodeSignature` did NOT exist prior to `codesign`, and failing `codesign` created it:
     // rollback MUST delete the newly created partial `_CodeSignature` directory!
     fs::remove_dir_all(bundle_root.join("Contents/_CodeSignature"))
         .expect("remove _CodeSignature to test pre-absent case");
-    let stage_absent_sig = stage_update(&StageOptions {
-        app_root: app_root.clone(),
-        current_version: "2.0.0".parse().expect("2.0.0"),
-        platform: platform.to_owned(),
-        feed_url: feed_url.clone(),
-        staging_root: None,
-        current_runtime_version: None,
-        trust_root: trust,
-        version_policy: VersionPolicy::UpgradeOnly,
-    })
-    .await
-    .expect("stage for pre-absent _CodeSignature");
-    let mut absent_sig_opts = ApplyOptions::new(stage_absent_sig.plan_path);
+    let mut absent_sig_opts = ApplyOptions::new(stage_one.plan_path.clone());
     absent_sig_opts.trust_root = trust;
     absent_sig_opts.bundle_root = Some(bundle_root.clone());
     absent_sig_opts.signature_mode = BundleSignatureMode::AdHoc;
@@ -1854,22 +1834,9 @@ printf 'changed-main' > "$5/Contents/MacOS/Nodu"
         "partial _CodeSignature created by failing codesign must be removed when pre-absent"
     );
 
-    // Now re-stage and commit with a non-existent relaunch binary: commit MUST succeed with `relaunch_warning`!
-    let stage_two = stage_update(&StageOptions {
-        app_root: app_root.clone(),
-        current_version: "2.0.0".parse().expect("2.0.0"),
-        platform: platform.to_owned(),
-        feed_url,
-        staging_root: None,
-        current_runtime_version: None,
-        trust_root: trust,
-        version_policy: VersionPolicy::UpgradeOnly,
-    })
-    .await
-    .expect("re-stage 2.0.1");
-
+    // Commit the same plan after both signing failures and check relaunch diagnostics.
     fs::write(&sentinel_path, b"updating-2").expect("write sentinel 2");
-    let mut commit_opts = ApplyOptions::new(stage_two.plan_path);
+    let mut commit_opts = ApplyOptions::new(stage_one.plan_path);
     commit_opts.trust_root = trust;
     commit_opts.cleanup_sentinel = Some(sentinel_path.clone());
     commit_opts.relaunch = Some(RelaunchCommand {

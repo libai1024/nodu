@@ -500,7 +500,12 @@ async fn stage_into_tx_dir(
                 &options.app_root,
                 &mut delta_reconstructed_files,
             )? {
-                write_and_verify_staged_file(&tx_files_dir, manifest_entry, &reconstructed_bytes)?;
+                write_and_verify_staged_file(
+                    &options.app_root,
+                    &tx_files_dir,
+                    manifest_entry,
+                    &reconstructed_bytes,
+                )?;
                 staged_from_pak.insert(manifest_entry.path.clone());
             }
             Ok(())
@@ -534,7 +539,12 @@ async fn stage_into_tx_dir(
                 blob_requests += 1;
                 decompress_zblob(&blob_raw, entry.size, &entry.sha256, &entry.path)?
             };
-            write_and_verify_staged_file(&tx_files_dir, entry, &reconstructed_bytes)?;
+            write_and_verify_staged_file(
+                &options.app_root,
+                &tx_files_dir,
+                entry,
+                &reconstructed_bytes,
+            )?;
         }
 
         writes.push(StagedWriteOp {
@@ -594,6 +604,7 @@ async fn stage_into_tx_dir(
 }
 
 fn write_and_verify_staged_file(
+    app_root: &Path,
     tx_files_dir: &Path,
     entry: &ManifestEntry,
     reconstructed_bytes: &[u8],
@@ -626,22 +637,39 @@ fn write_and_verify_staged_file(
             actual: disk_sha_hex,
         });
     }
+    verify_payload_mode(&staged_file_path, entry.exec, app_root)
+}
+
+/// A separate staging volume (e.g. exFAT) may expose only synthetic Unix
+/// permissions. Those bytes cannot be renamed into the installation. The
+/// cross-volume path must set and verify permissions again on the install disk.
+pub(crate) fn verify_payload_mode(
+    path: &Path,
+    expected: ExecutableMode,
+    install_volume: &Path,
+) -> Result<(), UpdateError> {
     #[cfg(unix)]
     {
-        use crate::manifest::detect_executable_mode;
-        let meta = fs::metadata(&staged_file_path).map_err(|err| {
-            UpdateError::from_io("verifying staged file permissions", &staged_file_path, err)
-        })?;
-        let actual_exec = detect_executable_mode(&staged_file_path, &meta);
-        if actual_exec != entry.exec {
-            return Err(UpdateError::InvalidArgument {
-                message: format!(
-                    "staged executable mode mismatch for '{}': expected {:?}, got {:?}",
-                    entry.path, entry.exec, actual_exec
-                ),
-            });
+        use std::os::unix::fs::MetadataExt;
+        let meta = fs::symlink_metadata(path)
+            .map_err(|err| UpdateError::from_io("verifying update file permissions", path, err))?;
+        let actual = crate::manifest::detect_executable_mode(path, &meta);
+        if actual != expected {
+            let install = fs::metadata(install_volume).map_err(|err| {
+                UpdateError::from_io("checking installation volume", install_volume, err)
+            })?;
+            if meta.dev() == install.dev() {
+                return Err(UpdateError::InvalidArgument {
+                    message: format!(
+                        "executable mode mismatch for '{}': expected {expected:?}, got {actual:?}",
+                        path.display()
+                    ),
+                });
+            }
         }
     }
+    #[cfg(not(unix))]
+    let _ = (path, expected, install_volume);
     Ok(())
 }
 

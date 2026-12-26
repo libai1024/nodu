@@ -128,6 +128,8 @@ jobs:
           if (!(Test-Path "$env:RUNNER_TEMP/native.done")) { throw 'Native build failed' }
           git status --short
           if (git status --porcelain) { throw 'Dirty release tree' }
+      - name: Verify offline CLI retry after a rolled-back Windows update
+        run: node --test scripts/incremental-update.e2e.test.cjs
       - name: Package production Theia and Electron
         run: npm run package:electron -- --arch x64
       - name: Create and install the single-file offline installer

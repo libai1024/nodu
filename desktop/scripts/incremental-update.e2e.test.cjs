@@ -448,24 +448,8 @@ test('E2E sandbox rehearsal: (a) 2.0.0->2.0.1 UI button text <10KB FrontendReloa
         );
     }
 
-    // Re-stage and perform real clean `nodu update apply --json` (isolated 0700 out-of-process runner) to 2.0.2
-    await execFileAsync(
-        process.execPath,
-        [
-            cliBundle,
-            'update',
-            'stage',
-            '--app-root',
-            liveInstall.appRoot,
-            '--feed-url',
-            feedServer.url,
-            '--trust-key',
-            trustPublicKeyHex,
-            '--json',
-        ],
-        { encoding: 'utf8', env: cliEnv }
-    );
-
+    // Apply the rolled-back plan through the bundled CLI without another stage or feed request.
+    const requestsBeforeRetry = [...feedServer.requests];
     const { stdout: applyCliRaw } = await execFileAsync(
         process.execPath,
         [
@@ -485,6 +469,7 @@ test('E2E sandbox rehearsal: (a) 2.0.0->2.0.1 UI button text <10KB FrontendReloa
         .split('\n')
         .map(l => JSON.parse(l))
         .at(-1).result;
+    assert.deepEqual(feedServer.requests, requestsBeforeRetry);
     assert.equal(applyRes.ok, true);
     assert.equal(applyRes.appliedVersion, '2.0.2');
     assert.equal(applyRes.strategy, 'out_of_process_restart');

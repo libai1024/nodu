@@ -27,7 +27,7 @@ use crate::paths::{
 use crate::repo::write_file_atomic;
 use crate::stager::{
     MAX_MANIFEST_CAP_BYTES, MAX_SIGNATURE_BYTES, STAGED_MANIFEST_FILE_NAME,
-    STAGED_MANIFEST_SIG_FILE_NAME, StagePlan, apply_executable_mode,
+    STAGED_MANIFEST_SIG_FILE_NAME, StagePlan, apply_executable_mode, verify_payload_mode,
 };
 
 /// Default timeout (`20s`) when waiting for parent PID exit, external lock release, or `apply.lock`.
@@ -165,11 +165,19 @@ enum JournalOp {
     },
     InstalledTarget {
         dest: PathBuf,
+        // Only a rename consumes the staged file. Cross-volume copies keep their source.
+        moved_from: Option<PathBuf>,
     },
     SignatureSnapshot {
         path: PathBuf,
         backup: Option<PathBuf>,
     },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum RollbackStage {
+    Restored,
+    Incomplete,
 }
 
 /// Executes a verified [`StagePlan`] transactionally after cryptographically re-verifying the staged
@@ -353,6 +361,13 @@ pub fn apply_plan(options: &ApplyOptions) -> Result<ApplyReport, UpdateError> {
             remove_cleanup_sentinel(options.cleanup_sentinel.as_deref());
             return Err(err);
         }
+        // The parent process or another update could have changed the payload while we waited.
+        if let Err(err) =
+            verify_writes_against_signed_manifest(&plan, &manifest, &staged_files_root)
+        {
+            remove_cleanup_sentinel(options.cleanup_sentinel.as_deref());
+            return Err(err);
+        }
         verified_removes = match verify_tree_and_recompute_removes(
             &plan.app_root,
             &plan,
@@ -391,7 +406,7 @@ pub fn apply_plan(options: &ApplyOptions) -> Result<ApplyReport, UpdateError> {
     let receipt_path = state_dir.join("last-result.json");
     let mut journal = Vec::new();
 
-    if let Err(swap_reason) = execute_swap_transaction(
+    if let Err(mut swap_reason) = execute_swap_transaction(
         &plan,
         &verified_removes,
         &staged_files_root,
@@ -402,7 +417,23 @@ pub fn apply_plan(options: &ApplyOptions) -> Result<ApplyReport, UpdateError> {
     ) {
         let _ = fs::remove_dir_all(&swap_tmp_dir);
         match rollback_journal(&journal) {
-            Ok(()) => {
+            Ok(stage) => {
+                if stage == RollbackStage::Incomplete {
+                    // Leave foreign files alone. Invalidate only the exact plan we read.
+                    if fs::canonicalize(&canon_plan_path).as_deref().ok() == Some(&canon_plan_path)
+                        && read_bounded_file(
+                            &canon_plan_path,
+                            MAX_MANIFEST_CAP_BYTES,
+                            "stage-plan.json",
+                        )
+                        .is_ok_and(|bytes| bytes == raw_plan)
+                    {
+                        let _ = fs::remove_file(&canon_plan_path);
+                    }
+                    swap_reason.push_str(
+                        ". Could not restore the staged update. Stage it again before retrying.",
+                    );
+                }
                 let _ = fs::remove_dir_all(&rollback_dir);
                 remove_cleanup_sentinel(options.cleanup_sentinel.as_deref());
                 let mut receipt = ApplyReceipt {
@@ -734,14 +765,18 @@ fn verify_writes_against_signed_manifest<'a>(
         let staged_meta = fs::symlink_metadata(&staged_file).map_err(|err| {
             UpdateError::from_io("inspecting staged payload file", &staged_file, err)
         })?;
-        if staged_meta.file_type().is_symlink() || !staged_meta.is_file() {
+        if staged_meta.file_type().is_symlink()
+            || !staged_meta.is_file()
+            || !has_original_parent(&staged_file)
+        {
             return Err(UpdateError::PathEscape {
                 path: write_op.path.clone(),
-                reason: "staged payload entry must be a regular file, not a symlink or directory"
+                reason: "staged payload must be a regular file under its original directory"
                     .to_owned(),
             });
         }
 
+        verify_payload_mode(&staged_file, write_op.exec, &plan.app_root)?;
         let (size, sha) = sha256_file(&staged_file)?;
         if size != manifest_entry.size {
             return Err(UpdateError::SizeLimitExceeded {
@@ -1049,8 +1084,14 @@ fn execute_swap_transaction(
             });
         }
 
-        move_staged_fresh_inode(&staged, &dest, write_op.exec, swap_tmp_dir)?;
-        journal.push(JournalOp::InstalledTarget { dest });
+        let moved_from = move_staged_fresh_inode(
+            &staged,
+            &dest,
+            write_op.exec,
+            &write_op.target_sha256,
+            swap_tmp_dir,
+        )?;
+        journal.push(JournalOp::InstalledTarget { dest, moved_from });
 
         completed_ops += 1;
         if options.fault_after_ops == Some(completed_ops) {
@@ -1137,33 +1178,31 @@ fn create_dirs_recorded(
     Ok(())
 }
 
+// Staged paths are rooted at the canonical transaction directory. Resolving a
+// redirected ancestor must never allow reading, moving or restoring payloads there.
+fn has_original_parent(path: &Path) -> bool {
+    path.parent()
+        .is_some_and(|parent| fs::canonicalize(parent).as_deref().ok() == Some(parent))
+}
+
 fn move_staged_fresh_inode(
     staged: &Path,
     dest: &Path,
     exec: ExecutableMode,
+    expected_sha256: &str,
     swap_tmp_dir: &Path,
-) -> Result<(), String> {
+) -> Result<Option<PathBuf>, String> {
+    if !has_original_parent(staged) {
+        return Err(format!(
+            "staged directory changed for '{}'",
+            staged.display()
+        ));
+    }
     match fs::rename(staged, dest) {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok(Some(staged.to_owned())),
         Err(err) if is_cross_device_error(&err) => {
-            let bounce = swap_tmp_dir.join(format!("inode-{:016x}", fastrand::u64(..)));
-            fs::copy(staged, &bounce).map_err(|copy_err| {
-                format!(
-                    "failed cross-device staging copy '{}' -> '{}': {copy_err}",
-                    staged.display(),
-                    bounce.display()
-                )
-            })?;
-            apply_executable_mode(&bounce, exec).map_err(|perm_err| perm_err.to_string())?;
-            if let Err(ren_err) = fs::rename(&bounce, dest) {
-                let _ = fs::remove_file(&bounce);
-                return Err(format!(
-                    "failed renaming cross-device bounce file into '{}': {ren_err}",
-                    dest.display()
-                ));
-            }
-            let _ = fs::remove_file(staged);
-            Ok(())
+            copy_to_install_volume(staged, dest, exec, expected_sha256, swap_tmp_dir)?;
+            Ok(None)
         }
         Err(err) => Err(format!(
             "failed moving staged file '{}' into '{}': {err}",
@@ -1171,6 +1210,41 @@ fn move_staged_fresh_inode(
             dest.display()
         )),
     }
+}
+
+fn copy_to_install_volume(
+    staged: &Path,
+    dest: &Path,
+    exec: ExecutableMode,
+    expected_sha256: &str,
+    swap_tmp_dir: &Path,
+) -> Result<(), String> {
+    let bounce = swap_tmp_dir.join(format!("inode-{:016x}", fastrand::u64(..)));
+    fs::copy(staged, &bounce).map_err(|copy_err| {
+        format!(
+            "failed cross-device staging copy '{}' -> '{}': {copy_err}",
+            staged.display(),
+            bounce.display()
+        )
+    })?;
+    apply_executable_mode(&bounce, exec).map_err(|perm_err| perm_err.to_string())?;
+    verify_payload_mode(&bounce, exec, swap_tmp_dir).map_err(|err| err.to_string())?;
+    let (_, copied_sha) = sha256_file(&bounce).map_err(|err| err.to_string())?;
+    if !encode_hex_lower(&copied_sha).eq_ignore_ascii_case(expected_sha256) {
+        return Err(format!(
+            "cross-device copy digest mismatch for '{}'",
+            dest.display()
+        ));
+    }
+    if let Err(ren_err) = fs::rename(&bounce, dest) {
+        let _ = fs::remove_file(&bounce);
+        return Err(format!(
+            "failed renaming cross-device bounce file into '{}': {ren_err}",
+            dest.display()
+        ));
+    }
+    // Keep the original until the whole transaction commits.
+    Ok(())
 }
 
 fn is_cross_device_error(err: &io::Error) -> bool {
@@ -1270,8 +1344,32 @@ fn snapshot_path_iterative(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn rollback_journal(journal: &[JournalOp]) -> Result<(), String> {
+// Relink before unlinking the installed file. Unlike rename, hard_link fails
+// atomically if an unrelated file has appeared at the old staging path.
+fn restore_staged_payload(dest: &Path, staged: &Path) -> bool {
+    if !has_original_parent(staged)
+        || !fs::symlink_metadata(dest).is_ok_and(|meta| meta.is_file() && !meta.is_symlink())
+    {
+        return false;
+    }
+    match fs::hard_link(dest, staged) {
+        Ok(()) => true,
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => false,
+        // Some removable filesystems have no hard links. Never truncate a competing file.
+        Err(_) => copy_without_replacing(dest, staged).is_ok(),
+    }
+}
+
+fn copy_without_replacing(dest: &Path, staged: &Path) -> io::Result<()> {
+    let mut source = File::open(dest)?;
+    let mut target = File::create_new(staged)?;
+    io::copy(&mut source, &mut target)?;
+    target.set_permissions(source.metadata()?.permissions())
+}
+
+fn rollback_journal(journal: &[JournalOp]) -> Result<RollbackStage, String> {
     let mut errors = Vec::new();
+    let mut stage = RollbackStage::Restored;
     for op in journal.iter().rev() {
         match op {
             JournalOp::SignatureSnapshot { path, backup } => {
@@ -1314,7 +1412,13 @@ fn rollback_journal(journal: &[JournalOp]) -> Result<(), String> {
                     }
                 }
             }
-            JournalOp::InstalledTarget { dest } => {
+            JournalOp::InstalledTarget { dest, moved_from } => {
+                if let Some(staged) = moved_from
+                    && !restore_staged_payload(dest, staged)
+                {
+                    // Recovery of the old application takes precedence over offline retry.
+                    stage = RollbackStage::Incomplete;
+                }
                 if fs::symlink_metadata(dest).is_ok()
                     && let Err(err) = fs::remove_file(dest)
                 {
@@ -1348,7 +1452,7 @@ fn rollback_journal(journal: &[JournalOp]) -> Result<(), String> {
         }
     }
     if errors.is_empty() {
-        Ok(())
+        Ok(stage)
     } else {
         Err(errors.join("; "))
     }
@@ -1503,5 +1607,113 @@ fn acquire_exclusive_lock(
             });
         }
         thread::sleep(POLL_INTERVAL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copied_payload_survives_rollback_without_replacing_its_source() {
+        let dir = tempfile::tempdir().expect("temp");
+        let staged = dir.path().join("stage");
+        let dest = dir.path().join("destination");
+        fs::write(&staged, b"payload").expect("stage");
+        let digest = crate::manifest::sha256_hex(b"payload");
+        let mismatch = crate::manifest::sha256_hex(b"wrong");
+        assert!(
+            copy_to_install_volume(
+                &staged,
+                &dest,
+                ExecutableMode::Regular,
+                &mismatch,
+                dir.path()
+            )
+            .is_err()
+        );
+        assert!(!dest.exists());
+        copy_to_install_volume(&staged, &dest, ExecutableMode::Regular, &digest, dir.path())
+            .expect("copy");
+        assert_eq!(fs::read(&dest).expect("copy"), b"payload");
+        let op = JournalOp::InstalledTarget {
+            dest: dest.clone(),
+            moved_from: None,
+        };
+        assert_eq!(rollback_journal(&[op]).unwrap(), RollbackStage::Restored);
+        assert!(!dest.exists());
+        assert_eq!(fs::read(&staged).expect("source"), b"payload");
+    }
+
+    #[test]
+    fn fallback_copy_is_exclusive_even_on_filesystems_without_hard_links() {
+        let dir = tempfile::tempdir().expect("temp");
+        let dest = dir.path().join("current");
+        let staged = dir.path().join("staged");
+        fs::write(&dest, b"patched").expect("content");
+        copy_without_replacing(&dest, &staged).expect("copy");
+        fs::write(&dest, b"other").expect("new content");
+        let err = copy_without_replacing(&dest, &staged).expect_err("already occupied");
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(staged).expect("stored"), b"patched");
+    }
+
+    fn rollback_into_conflicting_path(staged: PathBuf) {
+        let dir = tempfile::tempdir().expect("temp");
+        let dest = dir.path().join("destination");
+        let backup = dir.path().join("backup");
+        fs::write(&dest, b"patched").expect("new");
+        fs::write(&backup, b"original").expect("old");
+        let ops = [
+            JournalOp::BackedUpOrigin {
+                dest: dest.clone(),
+                backup,
+            },
+            JournalOp::InstalledTarget {
+                dest: dest.clone(),
+                moved_from: Some(staged),
+            },
+        ];
+        assert_eq!(rollback_journal(&ops).unwrap(), RollbackStage::Incomplete);
+        assert_eq!(fs::read(&dest).expect("original"), b"original");
+    }
+
+    #[test]
+    fn recovery_prioritizes_the_installation_and_does_not_replace_foreign_files() {
+        let dir = tempfile::tempdir().expect("temp");
+        let staged = dir
+            .path()
+            .canonicalize()
+            .expect("canonical")
+            .join("foreign");
+        fs::write(&staged, b"unrelated").expect("foreign");
+        rollback_into_conflicting_path(staged.clone());
+        assert_eq!(fs::read(&staged).expect("intact"), b"unrelated");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn redirected_staging_parent_cannot_receive_or_supply_payloads() {
+        let dir = tempfile::tempdir().expect("temp");
+        let root = dir.path().canonicalize().expect("canonical");
+        let outside = root.join("outside");
+        fs::create_dir(&outside).expect("outside");
+        std::os::unix::fs::symlink(&outside, root.join("stage")).expect("redirect");
+        let staged = root.join("stage/file");
+        rollback_into_conflicting_path(staged.clone());
+        assert!(!outside.join("file").exists());
+        fs::write(outside.join("file"), b"foreign").expect("foreign file");
+        assert!(
+            move_staged_fresh_inode(
+                &staged,
+                &root.join("dest"),
+                ExecutableMode::Regular,
+                "",
+                &root
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read(outside.join("file")).expect("intact"), b"foreign");
+        assert!(!root.join("dest").exists());
     }
 }

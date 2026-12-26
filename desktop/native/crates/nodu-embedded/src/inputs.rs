@@ -4,9 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -59,6 +57,105 @@ fn fingerprint(path: &Path) -> Outcome<String> {
     ))
 }
 
+// CMake can quote the entire -T argument or only the filename. Read complete
+// arguments before interpreting GCC options. This never executes a command or
+// expands variables. Backslashes in Windows paths must survive tokenization.
+fn link_words(flags: &str) -> Outcome<Vec<String>> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quote = None;
+    let mut started = false;
+    let mut chars = flags.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if quote.is_none() && ch.is_ascii_whitespace() {
+            if started {
+                words.push(std::mem::take(&mut word));
+                started = false;
+            }
+            continue;
+        }
+        started = true;
+        match ch {
+            '$' if matches!(chars.peek(), Some(' ' | ':' | '$')) => {
+                word.push(chars.next().ok_or_else(invalid)?);
+            }
+            '\\' if quote != Some('\'') && chars.peek() == Some(&'$') => {
+                // A literal dollar can be escaped by both Ninja and the shell.
+                chars.next();
+                chars.next_if_eq(&'$');
+                word.push('$');
+            }
+            '\\' if quote.is_none() && matches!(chars.peek(), Some(' ' | '"' | '\'')) => {
+                word.push(chars.next().ok_or_else(invalid)?);
+            }
+            '\'' | '"' if quote.is_none() => quote = Some(ch),
+            _ if quote == Some(ch) => quote = None,
+            _ => word.push(ch),
+        }
+    }
+    if quote.is_some() {
+        return Err(invalid());
+    }
+    if started {
+        words.push(word);
+    }
+    Ok(words)
+}
+
+fn linker_scripts(dir: &Path, graph: &str) -> Outcome<BTreeSet<PathBuf>> {
+    let mut paths = BTreeSet::new();
+    for flags in graph
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("LINK_FLAGS ="))
+    {
+        let mut expecting_script = false;
+        for word in link_words(flags)? {
+            if word == "-Xlinker" {
+                continue;
+            }
+            // Only -Wl, arguments are comma-separated. A plain script path may
+            // itself contain a comma.
+            let forwarded = word.strip_prefix("-Wl,");
+            for arg in forwarded
+                .unwrap_or(&word)
+                .split(|c| forwarded.is_some() && c == ',')
+            {
+                let name = if expecting_script {
+                    expecting_script = false;
+                    arg
+                } else if matches!(arg, "-T" | "--script") {
+                    expecting_script = true;
+                    continue;
+                } else if let Some(name) = arg.strip_prefix("--script=") {
+                    name
+                } else if let Some(name) = arg.strip_prefix("-T") {
+                    // GNU ld also has section-address options such as -Ttext=0x8000000.
+                    if ["text", "text-segment", "data", "bss"]
+                        .iter()
+                        .any(|section| {
+                            name == *section
+                                || name.split_once('=').is_some_and(|(key, _)| key == *section)
+                        })
+                    {
+                        continue;
+                    }
+                    name
+                } else {
+                    continue;
+                };
+                if name.is_empty() {
+                    return Err(invalid());
+                }
+                paths.insert(dir.join(name));
+            }
+        }
+        if expecting_script {
+            return Err(invalid());
+        }
+    }
+    Ok(paths)
+}
+
 impl Inputs {
     pub(crate) fn read(project: &Project) -> Option<Self> {
         let file = fs::File::open(Self::path(project)).ok()?;
@@ -105,12 +202,6 @@ impl Inputs {
     }
 
     pub(crate) fn capture(project: &Project, toolkit: &Toolkit, source: &str) -> Outcome<Self> {
-        static LINK: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(
-                r#"(?:^|[\s,"])(?:-T|--script[=,])[,]?\s*(?:"([^"]+)"|'([^']+)'|([^\s,"']+))"#,
-            )
-            .expect("literal GNU linker flags")
-        });
         let dir = project.build_dir();
         let mut paths = BTreeSet::new();
         let deps = ninja(toolkit, &dir, &["deps"])?;
@@ -133,21 +224,7 @@ impl Inputs {
         // CMake passes -T in the link command even if the script is not LINK_DEPENDS.
         let graph = fs::read_to_string(dir.join("build.ninja"))
             .map_err(|e| Failure::io("读取构建图", &e))?;
-        for line in graph
-            .lines()
-            .filter(|s| s.trim_start().starts_with("LINK_FLAGS ="))
-        {
-            for m in LINK.captures_iter(line) {
-                let name = m
-                    .iter()
-                    .skip(1)
-                    .flatten()
-                    .next()
-                    .ok_or_else(invalid)?
-                    .as_str();
-                paths.insert(dir.join(name.replace("$ ", " ").replace("$:", ":")));
-            }
-        }
+        paths.extend(linker_scripts(&dir, &graph)?);
         if paths.len() > 50_000 {
             return Err(invalid());
         }
@@ -175,6 +252,96 @@ pub(crate) fn fresh(project: &Project, current: &Value, source: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn quoted_link_options_track_full_script_path_and_reject_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let script = tmp.path().join("验证 工程/Linker/STM32F103C8Tx_FLASH.ld");
+        fs::create_dir_all(script.parent().unwrap()).unwrap();
+        fs::write(&script, "12345").unwrap();
+        let graph = format!(
+            r#"  LINK_FLAGS = -mthumb "-T{}" -Wl,--gc-sections"#,
+            script.display()
+        );
+        let paths = linker_scripts(tmp.path(), &graph).unwrap();
+        assert_eq!(paths, BTreeSet::from([script.clone()]));
+        let inputs = Inputs {
+            source: "s".into(),
+            files: BTreeMap::from([(script.clone(), fingerprint(&script).unwrap())]),
+        };
+        assert!(inputs.matches("s"));
+        fs::write(&script, "54321").unwrap();
+        assert!(!inputs.matches("s"));
+        fs::remove_file(&script).unwrap();
+        assert!(!inputs.matches("s"));
+        assert_eq!(fingerprint(&script).unwrap_err().code, "unverifiedInputs");
+    }
+
+    #[test]
+    fn linker_scripts_support_cmake_ninja_and_gcc_argument_forms() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        for (flags, name) in [
+            (r#"-T"with space.ld""#, "with space.ld"),
+            (r#"-T "with space.ld""#, "with space.ld"),
+            ("'-Twith space.ld'", "with space.ld"),
+            (r#""-Tmy project's map.ld""#, "my project's map.ld"),
+            (r#""-TC:\My Projects\flash.ld""#, r"C:\My Projects\flash.ld"),
+            (
+                r#""--script=C$:/My Projects/main.ld""#,
+                "C:/My Projects/main.ld",
+            ),
+            ("-Wl,--gc-sections,-T,plain.ld,-Map=a.map", "plain.ld"),
+            ("-Wl,--script,'my folder/board.ld'", "my folder/board.ld"),
+            (
+                r#""-Wl,--script=my dir/board.ld,-Map=out.map""#,
+                "my dir/board.ld",
+            ),
+            (
+                r#"-Xlinker -T -Xlinker "my dir/board.ld""#,
+                "my dir/board.ld",
+            ),
+            ("--script 'custom dir/boot.ld'", "custom dir/boot.ld"),
+            ("-Tmy$ dir/a$$b.ld", "my dir/a$b.ld"),
+            (r#""-Twith spaces/a\$$b,1.ld""#, "with spaces/a$b,1.ld"),
+            (
+                "-Wl,-Ttext=0x08000000 -Wl,-Tdata,0x20000000 -Tapp.ld",
+                "app.ld",
+            ),
+            (r"-Tmy\ dir/board.ld", "my dir/board.ld"),
+        ] {
+            let graph = format!("  LINK_FLAGS = {flags}");
+            assert_eq!(
+                linker_scripts(dir, &graph).unwrap(),
+                BTreeSet::from([dir.join(name)]),
+                "{flags}"
+            );
+        }
+        let graph =
+            "  LINK_FLAGS = -Ta.ld -Wl,--script=b.ld\nLINK_FLAGS = -Ta.ld\nOTHER = -Tignored.ld";
+        assert_eq!(
+            linker_scripts(dir, graph).unwrap(),
+            BTreeSet::from([dir.join("a.ld"), dir.join("b.ld")])
+        );
+    }
+
+    #[test]
+    fn incomplete_linker_options_are_not_dropped() {
+        for flags in [
+            "-T",
+            "--script=",
+            r#""-Tmissing quote.ld"#,
+            "-Wl,--script,",
+            "-T ''",
+        ] {
+            let graph = format!("LINK_FLAGS = {flags}");
+            assert_eq!(
+                linker_scripts(Path::new("."), &graph).unwrap_err().code,
+                "unverifiedInputs",
+                "{flags}"
+            );
+        }
+    }
+
     #[test]
     fn outside_inputs_are_checked_even_at_equal_length_and_time() {
         let tmp = tempfile::tempdir().unwrap();

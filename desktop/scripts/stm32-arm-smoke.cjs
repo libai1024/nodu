@@ -116,9 +116,15 @@ async function inspectProjects(Server, parent, toolkit) {
         assert.equal(checked.fileCount, JSON.parse(manifest).files.length);
         const again = await call('checkToolkit', { full: false });
         assert.equal(again.fullCheckedAt, checked.checkedAt);
+        // CMake quotes the entire -T argument here. Exercise dependency
+        // verification on a real build, even when the runner's path has no spaces.
+        fs.mkdirSync(parent, { recursive: true });
+        const projectParent = fs.mkdtempSync(path.join(parent, 'Arm '));
         for (const [board, target] of [['chip-f103c8@1', 'STM32F103C8Tx'], ['chip-f407zg@1', 'STM32F407ZGTx']]) {
             // Only create and compile. The project method is configuration data.
-            const created = await call('createProject', { parent, name: 'verify_' + target, board, template: 'empty', method: 'stlink' });
+            const created = await call('createProject', { parent: projectParent, name: 'verify_' + target, board, template: 'empty', method: 'stlink' });
+            assert.equal(path.relative(fs.realpathSync(projectParent), fs.realpathSync(path.dirname(created.path))), '');
+            assert.ok(path.basename(path.dirname(created.path)).includes(' '));
             const result = await call('build', { path: created.path });
             assert.ok(result.ok && !result.stale, JSON.stringify([result.phase, result.diagnostics?.slice(0, 2), result.output?.slice(-750)]));
             const { receipt, artifact, capacity } = result;
@@ -127,12 +133,13 @@ async function inspectProjects(Server, parent, toolkit) {
             assert.equal(receipt.bundle, artifact.bundleSha256);
             assert.equal(receipt.toolchain, checked.version);
             assert.ok(capacity.FLASH.used > 0 && capacity.FLASH.used <= capacity.FLASH.size && artifact.binaryBytes > 0);
+            assert.match(receipt.dependencyDigest, /^[\da-f]{64}$/);
             assert.match(receipt.elfSha256, /^[\da-f]{64}$/);
             assert.match(receipt.binarySha256, /^[\da-f]{64}$/);
             records.push({ target, flashBytes: capacity.FLASH.used, binaryBytes: artifact.binaryBytes,
                 binarySha256: receipt.binarySha256, elfSha256: receipt.elfSha256 });
         }
-        return { version: checked.version, fileCount: checked.fileCount, cachedCheck: true, inPlace, digest, records };
+        return { version: checked.version, fileCount: checked.fileCount, cachedCheck: true, parentContainsSpace: true, inPlace, digest, records };
     } finally { await server.onStop(); }
 }
 

@@ -8,7 +8,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { release, gcc, cortexM, omitWindows } = require('./stm32-arm-multilib.json');
 const { checkArmLibraries, skipDarwinLibrary, unusedWindowsLibrary } = require('./stm32-arm-multilib.cjs');
-const { profiles, checkLibrary } = require('./stm32-arm-smoke.cjs');
+const { profiles, checkLibrary, inspectProjects } = require('./stm32-arm-smoke.cjs');
 const { copyToolkit, validateToolkit } = require('./package-stm32.cjs');
 
 const gccRoot = 'arm-gnu/lib/gcc/arm-none-eabi/' + gcc;
@@ -135,4 +135,56 @@ test('probe rejects unresolved names, a default library or a matching path in an
         fs.writeFileSync(path.join(root, id + '.json'), JSON.stringify({ id, cpuFlags: ['-mcpu=cortex-m3', '-B/custom'] }));
     }
     assert.throws(() => profiles(root), /Unexpected CPU flags/);
+});
+
+test('installed STM32 smoke compiles both targets in a directory with a space and checks input receipts', async t => {
+    const root = temporary(t);
+    const previous = process.env.NODU_DACIR_HOME;
+    process.env.NODU_DACIR_HOME = path.join(root, 'shared');
+    t.after(() => {
+        if (previous === undefined) delete process.env.NODU_DACIR_HOME;
+        else process.env.NODU_DACIR_HOME = previous;
+    });
+    const toolkit = path.join(root, 'toolkit');
+    fs.mkdirSync(toolkit);
+    fs.writeFileSync(path.join(toolkit, 'toolkit.json'), '{"files":[{"path":"arm-gcc"}]}');
+    let stopped = 0;
+    const projects = [], hash = 'a'.repeat(64);
+    class Fixture {
+        async call(method, args) {
+            if (method === 'checkToolkit') {
+                return { ok: true, result: { ok: true, root: toolkit, full: args.full, version: 'test',
+                    checkedAt: 42, fullCheckedAt: 42, fileCount: 1 } };
+            }
+            if (method === 'createProject') {
+                assert.ok(path.basename(args.parent).includes(' '));
+                const dir = path.join(args.parent, args.name);
+                fs.mkdirSync(dir);
+                projects.push(dir);
+                return { ok: true, result: { path: dir } };
+            }
+            assert.equal(method, 'build');
+            assert.equal(args.path, projects.at(-1));
+            const target = path.basename(args.path).replace('verify_', '');
+            return { ok: true, result: { ok: true, buildId: 'test', capacity: { FLASH: { used: 8, size: 65536 } },
+                receipt: { target, toolchain: 'test', buildId: 'test', bundle: hash, binarySha256: hash, elfSha256: hash,
+                    dependencyDigest: hash },
+                artifact: { binaryBytes: 8, bundleSha256: hash } } };
+        }
+        async onStop() { stopped++; }
+    }
+    const result = await inspectProjects(Fixture, root, toolkit);
+    assert.equal(result.parentContainsSpace, true);
+    assert.deepEqual(result.records.map(row => row.target), ['STM32F103C8Tx', 'STM32F407ZGTx']);
+    assert.equal(new Set(projects).size, 2);
+    assert.equal(stopped, 1);
+    class MissingInputs extends Fixture {
+        async call(method, args) {
+            const reply = await super.call(method, args);
+            if (method === 'build') delete reply.result.receipt.dependencyDigest;
+            return reply;
+        }
+    }
+    await assert.rejects(inspectProjects(MissingInputs, root, toolkit), { code: 'ERR_ASSERTION' });
+    assert.equal(stopped, 2);
 });

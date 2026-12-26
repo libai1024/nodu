@@ -35,7 +35,7 @@ export NODU_STM32_RELEASE_TOOLKITS="$work/toolkits"
 在空白测试目录设置独立的 `NODU_DACIR_HOME`、`NODU_EMBEDDED_HOME`、`NODU_PROFILE_DIR`、`NODU_ARDUINO_HOME` 和 `NODU_PROJECTS_DIR`。成品验收应取消指向开发机二进制或工具包的环境覆盖。
 
 - `node --test scripts/package-stm32.test.cjs scripts/stm32-arm-multilib.test.cjs scripts/stm32-debug-offline.test.cjs` 与 `python3 scripts/test-stm32-release.py` 检查复制、拒绝错误库、来源与离线调试。
-- `stm32-arm-smoke.cjs` 从实际芯片描述取参数，用 GCC 查询库路径、检查链接映射、用 GDB 读 ELF，再生成 BIN。Windows 还执行 G++ 检查。跨主机上游库可能有差异，应分别和同主机完整工具包对照。
+- `stm32-arm-smoke.cjs` 从实际芯片描述取参数，用 GCC 查询库路径、检查链接映射、用 GDB 读 ELF，再生成 BIN。成品测试把 F103C8 和 F407ZG 两个独立工程放在带空格的目录，核实带引号的链接参数、构建凭据中的依赖摘要和固件。Windows 还执行 G++ 检查。跨主机上游库可能有差异，应分别和同主机完整工具包对照。
 - GitHub Windows 工作流的 `verify-only` 用两种已安装的应用分别检查首次使用、完整和快速校验以及 F103C8、F407ZG 工程的构建凭据。统计共享工具目录、安装目录及测试数据的逻辑长度。STM32 和 ESP32 使用独立目录，不能将两项的总量直接相加。
 
 以上步骤不连接调试器、不烧录。硬件与驱动需要单独验收。
