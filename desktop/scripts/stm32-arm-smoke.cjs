@@ -144,7 +144,61 @@ async function inspectProjects(Server, parent, toolkit) {
 }
 
 
-module.exports = { profiles, checkLibrary, inspectArm, inspectProjects };
+// Exercise the same workspace entry point as the new-project dialog. Model
+// an open, saved editor for linked builds. Never talk to the hardware.
+async function inspectF103Templates(Server, parent) {
+    const chip = 'STM32F103C8Tx';
+    const templates = ['empty', 'hello', 'linked-hal72',
+        'dacir-temperature-humidity', 'dacir-warehouse', 'dacir-esp8266'];
+    const folder = fs.mkdtempSync(path.join(parent, 'F103 '));
+    const server = new Server();
+    const call = async (method, args) => {
+        const reply = await server.call(method, args);
+        assert.ok(reply.ok, method + ': ' + JSON.stringify(reply.error));
+        return reply.result;
+    };
+    const records = [];
+    try {
+        for (const template of templates) {
+            const name = 't' + records.length;
+            const project = await call('createWorkspace', { parent: folder, chip, template, name });
+            assert.equal(fs.realpathSync(project.path), fs.realpathSync(path.join(folder, name)));
+            const pulse = () => call('editorPulse', { path: project.path, clientId: 'f103-template-check', generation: 1, dirty: [] });
+            await pulse();
+            let pulseError;
+            const timer = setInterval(() => void pulse().catch(err => { pulseError = err; }), 500);
+            try {
+                let first;
+                for (let i = 0; i < 2; i++) {
+                    const result = await call('build', { path: project.path });
+                    if (pulseError) throw pulseError;
+                    assert.ok(result.ok && !result.stale, template + ': ' + JSON.stringify(result.diagnostics?.slice(0, 2)));
+                    const { capacity, receipt, artifact } = result;
+                    assert.equal(receipt.target, chip);
+                    assert.equal(receipt.buildId, result.buildId);
+                    assert.equal(receipt.bundle, artifact.bundleSha256);
+                    assert.match(receipt.dependencyDigest, /^[\da-f]{64}$/);
+                    assert.match(receipt.binarySha256, /^[\da-f]{64}$/);
+                    for (const [key, bytes] of [['FLASH', 65536], ['RAM', 20480]]) {
+                        const region = capacity?.[key];
+                        assert.equal(region?.size, bytes, template + ': ' + key + ' capacity');
+                        assert.ok(Number.isSafeInteger(region.used) && region.used > 0 && region.used <= bytes);
+                        assert.ok(Math.abs(region.percent - region.used * 100 / bytes) < 0.011);
+                    }
+                    assert.ok(artifact.binaryBytes > 0 && artifact.binaryBytes <= capacity.FLASH.size);
+                    const row = { template, binaryBytes: artifact.binaryBytes, binarySha256: receipt.binarySha256,
+                        flashBytes: capacity.FLASH.used, ramBytes: capacity.RAM.used };
+                    if (i === 0) first = row;
+                    else assert.deepEqual(row, first, template + ' incremental result');
+                }
+                records.push({ ...first, repeated: true });
+            } finally { clearInterval(timer); }
+        }
+        return records;
+    } finally { await server.onStop(); }
+}
+
+module.exports = { profiles, checkLibrary, inspectArm, inspectProjects, inspectF103Templates };
 if (require.main === module) {
     assert.ok(process.argv.length === 3, 'Usage: node stm32-arm-smoke.cjs <arm-gnu>');
     console.log(JSON.stringify(inspectArm(process.argv[2]), null, 2));

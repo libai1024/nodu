@@ -211,7 +211,7 @@ async function compileExternal(NoduArduinoServer, NoduArduinoLanguageServer, dir
 }
 
 async function exerciseArm(report) {
-    const { inspectArm, inspectProjects } = require('./stm32-arm-smoke.cjs');
+    const { inspectArm, inspectProjects, inspectF103Templates } = require('./stm32-arm-smoke.cjs');
     const { NoduEmbeddedServer } = require('./packaged-arduino-acceptance-loader.cjs')(app);
     const { configurePortableProfile } = require(path.join(app, 'scripts/portable-profile.cjs'));
     const toolkit = path.join(resources, 'toolkits/stm32/win32-x64');
@@ -240,6 +240,10 @@ async function exerciseArm(report) {
     arm.totalBytes = report.installedBytes + arm.dataBytes;
     report.arm = arm;
     report.k210 = await require('./k210-offline-smoke.cjs').inspectK210(app, process.env.NODU_PROJECTS_DIR, process.env.NODU_ARDUINO_HOME);
+    // Record template coverage after the two-project storage measurement.
+    arm.templates = await inspectF103Templates(NoduEmbeddedServer, process.env.NODU_PROJECTS_DIR);
+    assert.equal(size(process.env.NODU_ARDUINO_HOME), 0);
+    assert.equal(size(path.join(process.env.NODU_DACIR_HOME, 'toolkits')), 0);
     delete process.env.NODU_PROFILE_DIR;
     console.log('STM32 offline compilation passed', JSON.stringify(arm.projects), arm.dataBytes, arm.sharedToolkitBytes);
 }

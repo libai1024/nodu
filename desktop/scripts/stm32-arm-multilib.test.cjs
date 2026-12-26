@@ -8,7 +8,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { release, gcc, cortexM, omitWindows } = require('./stm32-arm-multilib.json');
 const { checkArmLibraries, skipDarwinLibrary, unusedWindowsLibrary } = require('./stm32-arm-multilib.cjs');
-const { profiles, checkLibrary, inspectProjects } = require('./stm32-arm-smoke.cjs');
+const { profiles, checkLibrary, inspectProjects, inspectF103Templates } = require('./stm32-arm-smoke.cjs');
 const { copyToolkit, validateToolkit } = require('./package-stm32.cjs');
 
 const gccRoot = 'arm-gnu/lib/gcc/arm-none-eabi/' + gcc;
@@ -187,4 +187,59 @@ test('installed STM32 smoke compiles both targets in a directory with a space an
     }
     await assert.rejects(inspectProjects(MissingInputs, root, toolkit), { code: 'ERR_ASSERTION' });
     assert.equal(stopped, 2);
+});
+
+test('F103 template smoke checks both memory regions and a second build without editing sources', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-f103-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const digest = 'ab'.repeat(32);
+    const pulses = new Set();
+    let stopped = 0;
+    class Fixture {
+        async call(method, args) {
+            if (method === 'createWorkspace') {
+                assert.equal(args.chip, 'STM32F103C8Tx');
+                assert.ok(path.basename(args.parent).includes(' '));
+                const folder = path.join(args.parent, args.name);
+                fs.mkdirSync(folder);
+                return { ok: true, result: { path: folder } };
+            }
+            if (method === 'editorPulse') {
+                assert.deepEqual(args.dirty, []);
+                pulses.add(args.path);
+                return { ok: true };
+            }
+            assert.equal(method, 'build');
+            assert.ok(pulses.has(args.path));
+            return { ok: true, result: {
+                ok: true, buildId: 'compiled', artifact: { binaryBytes: 512, bundleSha256: digest },
+                receipt: { target: 'STM32F103C8Tx', buildId: 'compiled', dependencyDigest: digest, binarySha256: digest, bundle: digest },
+                capacity: { FLASH: { used: 512, size: 65536, percent: 0.78 }, RAM: { used: 256, size: 20480, percent: 1.25 } }
+            } };
+        }
+        async onStop() { stopped++; }
+    }
+    const valid = await inspectF103Templates(Fixture, root);
+    assert.deepEqual(valid.map(x => x.template), ['empty', 'hello', 'linked-hal72',
+        'dacir-temperature-humidity', 'dacir-warehouse', 'dacir-esp8266']);
+    assert.ok(valid.every(x => x.ramBytes === 256 && x.flashBytes === 512 && x.repeated));
+    assert.equal(pulses.size, 6);
+    for (const fault of ['noTable', 'badSize', 'changedRam', 'changedFirmware']) {
+        class BadBuild extends Fixture {
+            builds = 0;
+            async call(method, args) {
+                const reply = await super.call(method, args);
+                if (method !== 'build') return reply;
+                if (fault === 'noTable') reply.result.capacity = {};
+                if (fault === 'badSize') reply.result.capacity.FLASH.size = 0;
+                if (++this.builds === 2) {
+                    if (fault === 'changedRam') reply.result.capacity.RAM.used++;
+                    if (fault === 'changedFirmware') reply.result.receipt.binarySha256 = 'ef'.repeat(32);
+                }
+                return reply;
+            }
+        }
+        await assert.rejects(inspectF103Templates(BadBuild, root), { code: 'ERR_ASSERTION' });
+    }
+    assert.equal(stopped, 5);
 });

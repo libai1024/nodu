@@ -39,3 +39,9 @@ export NODU_STM32_RELEASE_TOOLKITS="$work/toolkits"
 - GitHub Windows 工作流的 `verify-only` 用两种已安装的应用分别检查首次使用、完整和快速校验以及 F103C8、F407ZG 工程的构建凭据。统计共享工具目录、安装目录及测试数据的逻辑长度。STM32 和 ESP32 使用独立目录，不能将两项的总量直接相加。
 
 以上步骤不连接调试器、不烧录。硬件与驱动需要单独验收。
+
+## STM32F103C8 模板内存表
+
+搭芯目录适配器在独立的构建目录初始化 `CMAKE_EXE_LINKER_FLAGS_INIT=-Wl,--print-memory-usage`。GNU ld 的输出由原有构建服务解析，记录 Flash 和 RAM 的容量、用量与比例。重新打开已有搭芯工程时，旧配置会在下一次构建刷新。用户工程里的 CMake 文件、工程清单、工具链文件和配方摘要不变。普通外部 CMake 工程和 HAL 72 MHz 联动工程保留原参数。
+
+`inspectF103Templates` 在临时目录用成品服务新建全部六个 F103C8 模板，模拟已保存的编辑器心跳，各构建两次。检查 64 KiB Flash、20 KiB RAM 的读数、固件一致性和构建输入摘要。搭芯的 ESP8266 示例由 STM32 编译，不依赖 ESP32 工具包。Windows 成品检查在既有两个工程的空间测量之后运行此项，避免将六份示例计入初次编译占用。
