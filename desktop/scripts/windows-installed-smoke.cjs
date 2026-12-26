@@ -26,6 +26,7 @@ async function main() {
     assert.equal(info.sourceDirty, false);
     assert.equal(info.version, version);
     assert.equal(info.profile, 'full');
+    require('./package-stm32.cjs').validateToolkit(path.join(resources, 'toolkits/stm32/win32-x64'));
     const report = { version, commit: info.sourceCommit, installedBytes: size(root), stages: [] };
     const data = require(path.join(app, 'scripts/portable-profile.cjs')).configurePortableProfile({
         app: { isPackaged: true, setPath() {} }

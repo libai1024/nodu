@@ -107,7 +107,9 @@ def main():
     slim = OUT / 'arduino' / HOST
     subprocess.run([sys.executable, str(DESKTOP / 'scripts/slim-arduino-bundle.py'),
                     '--full-zip', str(archive), '--output', str(slim)], check=True)
-    with zipfile.ZipFile(archive) as z:
+    # The pinned 2.0.0 archive used a Chinese Windows locale. Its two Cyrillic
+    # OpenOCD names have no UTF-8 flag, so the ZIP default (CP437) corrupts them.
+    with zipfile.ZipFile(archive, metadata_encoding='gbk') as z:
         restore(z)
         stm = json.loads(z.read(STM + 'toolkit.json'))
         esp = json.loads((slim / 'manifest.json').read_text(encoding='utf-8'))

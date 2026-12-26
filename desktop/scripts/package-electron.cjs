@@ -1409,7 +1409,8 @@ async function packageWindows() {
     // named .zip. Use the system bsdtar with an explicit ZIP format.
     const archiver = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
     if (!fs.existsSync(archiver)) { fail('Windows system bsdtar is required to create the portable ZIP.'); }
-    execFileSync(archiver, ['--format=zip', '-cf', path.basename(zip), portableName],
+    // Preserve the OpenOCD script names across different Windows code pages.
+    execFileSync(archiver, ['--format=zip', '--options', 'zip:hdrcharset=UTF-8', '-cf', path.basename(zip), portableName],
         { cwd: distDir });
     assertZipHeader(zip);
     execFileSync(archiver, ['-tf', path.basename(zip)], { cwd: distDir, stdio: 'ignore' });
