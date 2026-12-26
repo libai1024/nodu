@@ -80,6 +80,25 @@ function exercise(delivery, mutate) {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
+test('Windows uses pinned first-party actions and keeps verification separate from delivery', () => {
+    const steps = workflow.jobs.windows.steps;
+    const uses = [...steps, ...stage.steps].filter(step => step.uses);
+    for (const step of uses) {
+        assert.match(step.uses, /^actions\/(?:checkout|setup-node|upload-artifact|download-artifact)@[a-f0-9]{40}$/);
+    }
+    const uploads = steps.filter(step => step.uses?.startsWith('actions/upload-artifact@'));
+    assert.equal(new Set(uploads.map(step => step.uses)).size, 1);
+    const reports = uploads.find(step => step.with.name === 'windows-verification');
+    assert.equal(reports.with['retention-days'], 7);
+    assert.ok(reports.with.path.trim().split('\n').every(file => file.endsWith('.json')));
+    const delivery = uploads.find(step => step.with.name === 'nodu-windows-x64');
+    const download = stage.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
+    assert.equal(delivery.if, stage.if);
+    assert.deepEqual(download.with, { name: delivery.with.name });
+    assert.deepEqual(stage.permissions, { contents: 'write' });
+    assert.equal(steps.find(step => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
+});
+
 test('the Windows draft step is restricted to explicit main releases', () => {
     assert.equal(workflow.permissions.contents, 'read');
     assert.equal(stage.if, "github.ref == 'refs/heads/main' && (inputs.delivery == 'full' || inputs.delivery == 'full-and-base')");

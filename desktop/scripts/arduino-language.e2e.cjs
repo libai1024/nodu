@@ -37,7 +37,7 @@ async function run(chip,root){
         assert.equal(process.platform, 'darwin');
         const info = JSON.parse(await fs.readFile(path.join(installedApp, 'build-info.json'), 'utf8'));
         const tools = info.profile === 'base'
-            ? path.join(process.env.NODU_ARDUINO_HOME, 'offline-packs', require('./k210-offline-smoke.cjs').verifyBase(installedApp, 'darwin-arm64').sha256, 'editor')
+            ? path.join(process.env.NODU_ARDUINO_HOME, 'offline-packs', require('./k210-offline-smoke.cjs').verifyBase(installedApp, 'darwin-arm64').storageKey, 'editor')
             : path.join(installedApp, 'node_modules/@scope/studio-extension/resources/bin/darwin-arm64');
         assert.equal(await fs.realpath(spec.command), await fs.realpath(path.join(tools, 'arduino-language-server')));
         const launcher = await fs.readFile(spec.args[spec.args.indexOf('-clangd') + 1], 'utf8');

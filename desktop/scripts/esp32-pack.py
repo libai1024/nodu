@@ -114,6 +114,13 @@ def build_data(bundle, manifest, path):
     return {"path": path.name, "size": path.stat().st_size, "sha256": sha256(path), "ranges": ranges}
 
 
+def storage_key(host, manifest_sha256, data, editor):
+    """Bind installed content independently of the versioned transport ZIP."""
+    fields = ["nodu-esp32-storage-v1", host, manifest_sha256, data["size"], data["sha256"], data["ranges"],
+              [[e["path"], e["size"], e["sha256"], e["executable"]] for e in editor]]
+    return hashlib.sha256(json.dumps(fields, ensure_ascii=False, separators=(",", ":")).encode("utf8")).hexdigest()
+
+
 def write_package(source, destination, version, tools=None):
     manifest_path = regular_file(source, "manifest.json")
     manifest = json.loads(manifest_path.read_bytes())
@@ -159,7 +166,7 @@ def write_package(source, destination, version, tools=None):
         result = {**identity, "name": destination.name, "size": staged.stat().st_size,
                   "sha256": sha256(staged), "entries": offsets}
         if tools:
-            result.update(data=data, editor=editor)
+            result.update(data=data, editor=editor, storageKey=storage_key(host, identity["manifestSha256"], data, editor))
         if os.name == "nt":
             staged.rename(destination)  # Windows will not overwrite an existing destination.
         else:

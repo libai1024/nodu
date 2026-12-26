@@ -13,7 +13,24 @@ const Module = require('node:module');
 
 const {
     canonicalJs, normalizeNativeModuleKeys, resolveNpmCli, prepareUniversalLicenses, ignorePackagedPath, assertZipHeader, writeWindowsPortableFiles,
+    stageRuntimeInputs,
 } = require('./package-electron.cjs');
+
+test('refresh native tools once before checking any architecture and stop on failure', () => {
+    const order = [];
+    const arches = ['arm64', 'x64'];
+    stageRuntimeInputs(arches, (node, args, options) => {
+        assert.equal(node, process.execPath);
+        assert.deepEqual(args, [path.join(__dirname, 'build-native.cjs')]);
+        assert.equal(options.cwd, path.dirname(__dirname));
+        order.push('build');
+    }, arch => order.push(arch));
+    assert.deepEqual(order, ['build', ...arches]);
+    const failure = new Error('no usable target');
+    assert.throws(() => stageRuntimeInputs(['x64'], () => { throw failure; }, () => assert.fail('used stale tools')), failure);
+    const entry = fs.readFileSync(path.join(__dirname, 'package-electron.cjs'), 'utf8').split('async function main() {')[1];
+    assert.match(entry, /if \(values\.stamp\)[\s\S]+?return;[\s\S]+?if \(values\.prepare\)[\s\S]+?return;\s*}\s*stageRuntimeInputs\(thinArchs\)/);
+});
 
 test('full Windows portable package includes both driver inventories and portable Data settings', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-full-portable-'));

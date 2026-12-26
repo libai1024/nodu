@@ -21,8 +21,8 @@ if ($LanguageReport) {
     $bin = Join-Path $resources 'bin\win32-x64'
     if ($Pack) {
         $pin = (Get-Content -LiteralPath (Join-Path $resources 'arduino\offline\required.json') -Raw | ConvertFrom-Json).optionalPack
-        if ($pin.schema -ne 2 -or $pin.sha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid ESP32 package pin' }
-        $bin = Join-Path $Destination "Data\arduino\offline-packs\$($pin.sha256)\editor"
+        if ($pin.schema -ne 2 -or $pin.sha256 -cnotmatch '^[0-9a-f]{64}$' -or $pin.storageKey -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid ESP32 package pin' }
+        $bin = Join-Path $Destination "Data\arduino\offline-packs\$($pin.storageKey)\editor"
     }
     foreach ($tool in 'arduino-language-server.exe','arduino-clangd-launcher.exe','arduino-clangd\bin\clangd.exe') {
         $programs += Join-Path $bin $tool

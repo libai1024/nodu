@@ -1517,6 +1517,13 @@ function assertZipHeader(file) {
     } finally { fs.closeSync(fd); }
 }
 
+function stageRuntimeInputs(arches, execute = run, check = requireInputs) {
+    // Native code is deliberately outside the JS workspace stamp. Let Cargo
+    // check freshness even when the previous release left all six files here.
+    execute(process.execPath, [path.join(__dirname, 'build-native.cjs')], { cwd: desktop });
+    for (const arch of arches) { check(arch); }
+}
+
 async function main() {
     if (values.stamp) {
         // Diagnostic: print the compiler-input stamp and resource hash,
@@ -1536,7 +1543,7 @@ async function main() {
         for (const arch of thinArchs) { await buildWorkspace(arch); }
         return;
     }
-    for (const arch of thinArchs) { requireInputs(arch); }
+    stageRuntimeInputs(thinArchs);
     if (host === 'darwin' && targetArch === 'universal') {
         await packageMacUniversal();
         return;
@@ -1556,7 +1563,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-    validateProfileHost, macArtifactStem, verifyMacImage,
+    validateProfileHost, macArtifactStem, verifyMacImage, stageRuntimeInputs,
     canonicalJs, canonizeJsForMerge, normalizeNativeModuleKeys, computeStamp, computeInstallStamp, included, copyCliResources,
     isMachO, isPeX64, keepBinDirs, resolveNpmCli, prepareUniversalLicenses, ignorePackagedPath, assertZipHeader, writeWindowsPortableFiles,
     CLI_INPUTS, BUNDLED_PLUGIN_DIRS, REQUIRED_PLUGIN_INPUTS, copyBundledPlugins,

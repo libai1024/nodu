@@ -229,8 +229,9 @@ pub struct StageReport {
 /// Returns [`UpdateError`] on network failure, invalid signature, platform mismatch, path escape,
 /// or malformed metadata.
 pub async fn check_update(options: &CheckOptions) -> Result<CheckReport, UpdateError> {
+    let platform = crate::profile::update_platform(&options.app_root, &options.platform)?;
     let feed = FeedClient::new(&options.feed_url)?;
-    let latest = fetch_and_verify_latest(&feed, &options.platform, &options.trust_root).await?;
+    let latest = fetch_and_verify_latest(&feed, &platform, &options.trust_root).await?;
 
     if options.version_policy == VersionPolicy::UpgradeOnly
         && latest.version <= options.current_version
@@ -240,7 +241,7 @@ pub async fn check_update(options: &CheckOptions) -> Result<CheckReport, UpdateE
             update_available: false,
             current_version: options.current_version.clone(),
             latest_version: latest.version,
-            platform: options.platform.clone(),
+            platform,
             channel: latest.channel,
             published_at: latest.published_at,
             strategy: None,
@@ -256,7 +257,7 @@ pub async fn check_update(options: &CheckOptions) -> Result<CheckReport, UpdateE
     }
 
     let verified =
-        fetch_and_verify_manifest(&feed, &latest, &options.platform, &options.trust_root).await?;
+        fetch_and_verify_manifest(&feed, &latest, &platform, &options.trust_root).await?;
     let manifest = verified.manifest;
     for entry in &manifest.files {
         resolve_contained_path(&options.app_root, &entry.path)?;
@@ -294,7 +295,7 @@ pub async fn check_update(options: &CheckOptions) -> Result<CheckReport, UpdateE
         update_available: true,
         current_version: options.current_version.clone(),
         latest_version: manifest.version,
-        platform: options.platform.clone(),
+        platform,
         channel: manifest.channel,
         published_at: manifest.published_at,
         strategy: Some(strategy),
@@ -318,8 +319,9 @@ pub async fn check_update(options: &CheckOptions) -> Result<CheckReport, UpdateE
 /// Returns [`UpdateError`] on signature failure, downgrade under [`VersionPolicy::UpgradeOnly`],
 /// incompatible runtime, path escape, read-only `app_root`, corrupt delta, or digest mismatch.
 pub async fn stage_update(options: &StageOptions) -> Result<StageReport, UpdateError> {
+    let platform = crate::profile::update_platform(&options.app_root, &options.platform)?;
     let feed = FeedClient::new(&options.feed_url)?;
-    let latest = fetch_and_verify_latest(&feed, &options.platform, &options.trust_root).await?;
+    let latest = fetch_and_verify_latest(&feed, &platform, &options.trust_root).await?;
 
     if options.version_policy == VersionPolicy::UpgradeOnly
         && latest.version <= options.current_version
@@ -331,7 +333,7 @@ pub async fn stage_update(options: &StageOptions) -> Result<StageReport, UpdateE
     }
 
     let verified =
-        fetch_and_verify_manifest(&feed, &latest, &options.platform, &options.trust_root).await?;
+        fetch_and_verify_manifest(&feed, &latest, &platform, &options.trust_root).await?;
 
     // Validate every manifest path and check on-disk ancestors for escaping symlinks upfront.
     for entry in &verified.manifest.files {
@@ -556,7 +558,7 @@ async fn stage_into_tx_dir(
         staging_tx_dir: tx_dir.to_path_buf(),
         source_version: options.current_version.clone(),
         target_version: manifest.version.clone(),
-        platform: options.platform.clone(),
+        platform: manifest.platform,
         strategy,
         writes,
         removes: diff.removed,

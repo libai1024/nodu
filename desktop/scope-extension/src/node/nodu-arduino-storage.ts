@@ -5,7 +5,7 @@ import { basename, isAbsolute, join } from 'node:path';
 import type { ArduinoStorage, ArduinoStorageChip } from '../common/nodu-arduino-storage-protocol';
 import { arduinoReady, bundledEnvironmentIdentity } from './nodu-arduino-environment-cache';
 import { checkedArduinoFile } from './nodu-arduino-files';
-import { installedArduinoPack, installedPackSize } from './nodu-arduino-pack';
+import { installedArduinoPack, installedPackKey, installedPackSize } from './nodu-arduino-pack';
 import { arduinoOfflineRoot, readArduinoOfflineManifest } from './nodu-arduino-offline';
 import { arduinoBuildPath } from './nodu-arduino-project';
 
@@ -105,7 +105,7 @@ export async function arduinoStorage(directory: string): Promise<ArduinoStorage>
                     const installed = !!root && !!await installedArduinoPack(home, offline.pack);
                     pack = { name: offline.pack.name, size: offline.pack.size, installed,
                         installedSize: installedPackSize(offline.pack), canDownload: !!offline.pack.data,
-                        bytes: sizes.packs.get(offline.pack.sha256) ?? 0 };
+                        bytes: sizes.packs.get(installedPackKey(offline.pack)) ?? 0 };
                     if (!installed) { bundle = 'import'; }
                 }
                 const stamp = root && bundle === 'available' && await bundledEnvironmentIdentity(home, resources);

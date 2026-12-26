@@ -95,7 +95,8 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
             assert.equal(after.pack.bytes, expected);
             assert.equal(after.pack.installedSize, expected);
             assert.equal(after.pack.canDownload, true);
-            report.languageTools = verifyLanguageTools(path.join(home, 'offline-packs', pin.sha256, 'editor'));
+            report.languageTools = verifyLanguageTools(path.join(home, 'offline-packs', pin.storageKey, 'editor'));
+            report.reuse = await require('./k210-offline-smoke.cjs').verifyPackReuse(app, home, pin);
             assert.equal(archives.report.samples.length, 0, 'Importing must not run CLI');
             assert.deepEqual(fs.readFileSync(sketch), original);
             report.missingPack = pending.missingPack;
@@ -151,7 +152,7 @@ async function exerciseExternal(home, project) {
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
     const { NoduArduinoServer, NoduArduinoLanguageServer } = require('./packaged-arduino-acceptance-loader.cjs')(app);
     const pin = require('./k210-offline-smoke.cjs').verifyBase(app, 'win32-x64');
-    const dir = path.join(home, 'offline-packs', pin.sha256), editor = path.join(dir, 'editor');
+    const dir = path.join(home, 'offline-packs', pin.storageKey), editor = path.join(dir, 'editor');
     const config = {
         NODU_ARDUINO_HOME: home,
         NODU_ARDUINO_CLI: path.join(home, 'bin/1.5.1/win32-x64/arduino-cli.exe'),
@@ -256,6 +257,7 @@ async function main() {
     assert.ok(installation.armGnu && installation.stm32Other && installation.arduinoLanguage && installation.drivers);
     assert.equal(Object.values(installation).reduce((sum, n) => sum + n, 0), installedBytes);
     const initial = { version, profile: info.profile, commit: info.sourceCommit, installedBytes, installation, languageTools };
+    initial.updateCheck = await require('./packaged-update-smoke.cjs')(app);
     console.log('Installed bytes', JSON.stringify(installation));
     // Resolve resources just like a normal installed launch, without development overrides.
     delete process.env.NODU_ARDUINO_RESOURCES;

@@ -209,6 +209,23 @@ test('E2E sandbox rehearsal: (a) 2.0.0->2.0.1 UI button text <10KB FrontendReloa
         updaterBin,
     });
     assert.equal(pubWin.version, '2.0.0');
+    const baseCopy = path.join(sandbox, 'base-2.0.0');
+    fs.cpSync(path.join(sandbox, 'build-2.0.0'), baseCopy, { recursive: true });
+    const baseInfo = path.join(baseCopy, 'resources', 'app', 'build-info.json');
+    fs.writeFileSync(baseInfo, JSON.stringify({ ...JSON.parse(fs.readFileSync(baseInfo, 'utf8')), profile: 'base' }));
+    const pubBase = buildUpdateRelease({
+        input: baseCopy,
+        platform: 'win32-x64',
+        outDir: winFeedDir,
+        secretKeyFile: secKeyPath,
+        updaterBin,
+    });
+    assert.equal(pubBase.platform, 'win32-x64-base');
+    for (const platform of ['win32-x64', 'win32-x64-base']) {
+        const index = JSON.parse(fs.readFileSync(path.join(winFeedDir, `latest-${platform}.json`), 'utf8'));
+        assert.equal(index.platform, platform);
+        assert.equal(index.manifestUrl, `manifests/manifest-2.0.0-${platform}.json`);
+    }
     const winManifest = JSON.parse(
         fs.readFileSync(path.join(winFeedDir, 'manifests', 'manifest-2.0.0-win32-x64.json'), 'utf8')
     );

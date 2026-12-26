@@ -111,7 +111,7 @@ async function worker() {
                 pin = require('./k210-offline-smoke.cjs').verifyBase(installed, manifest.host);
                 assert.equal(path.basename(values.pack), pin.name);
                 assert.equal((await fs.stat(values.pack)).size, pin.size);
-                tools = path.join(home, 'offline-packs', pin.sha256, 'editor');
+                tools = path.join(home, 'offline-packs', pin.storageKey, 'editor');
             } else {
                 require('./package-arduino.cjs').validateBundle(path.dirname(bundlePath), manifest.host);
             }
@@ -173,6 +173,7 @@ async function worker() {
             assert.equal(after.pack.bytes, archives.report.bytes + pin.data.size + pin.editor.reduce((n, e) => n + e.size, 0) + 64);
             assert.equal(archives.report.samples.length, 0);
             report.imported = after.pack;
+            report.reuse = await require('./k210-offline-smoke.cjs').verifyPackReuse(installed, home, pin);
         }
         for (const chip of [values.first, values.first === 'esp32c3' ? 'esp32s3' : 'esp32c3']) {
             currentChip = chip;

@@ -15,10 +15,12 @@ export class MissingArduinoPack extends Error {
 
 interface PackIndex extends CompressedPackIndex {
     schema: 1 | 2; version: string; host: string; name: string; size: number; sha256: string; manifestSha256: string;
+    storageKey?: string;
     entries: { path: string; start: number }[];
 }
 export interface ArduinoPack {
     name: string; size: number; sha256: string;
+    storageKey?: string;
     entries: PackEntry[];
     data?: PackData;
 }
@@ -28,7 +30,23 @@ export function installedPackSize(pack: ArduinoPack): number {
 export interface PackSource { home: string; prefix: string; data?: PackData }
 const missing = (error: NodeJS.ErrnoException): undefined => { if (error.code !== 'ENOENT') { throw error; } };
 const invalid = (): never => { throw repair('ESP32 离线包描述'); };
-const previous = (home: string, pack: ArduinoPack): PackSource => ({ home, prefix: 'offline-packs/' + pack.sha256, data: pack.data });
+/** Older descriptors use the ZIP digest as both their directory and receipt seed. */
+export const installedPackKey = (pack: ArduinoPack): string => pack.storageKey ?? pack.sha256;
+const previous = (home: string, pack: ArduinoPack): PackSource => ({
+    home, prefix: 'offline-packs/' + installedPackKey(pack), data: pack.data
+});
+
+// Match esp32-pack.py. Only the application version and outer ZIP layout can vary.
+function checkStorageKey(pack: PackIndex): string | undefined {
+    if (pack.storageKey === undefined) { return; }
+    if (pack.schema !== 2) { return invalid(); }
+    const fields = ['nodu-esp32-storage-v1', pack.host, pack.manifestSha256,
+        pack.data.size, pack.data.sha256, pack.data.ranges,
+        pack.editor.map(e => [e.path, e.size, e.sha256, e.executable])];
+    const key = createHash('sha256').update(JSON.stringify(fields)).digest('hex');
+    if (pack.storageKey !== key) { return invalid(); }
+    return key;
+}
 
 /** The trusted base installation fixes the version, host, complete ZIP digest and the
  * ranges of the original, uncompressed tool archives. No path comes from a user ZIP. */
@@ -57,7 +75,7 @@ export async function optionalArduinoPack(root: string, manifest: ArduinoOffline
         return { file, start: entry.start };
     });
     const data = pack.schema === 2 ? addPackData(manifest, pack, entries, end) : undefined;
-    return { name: pack.name, size: pack.size, sha256: pack.sha256, entries, data };
+    return { name: pack.name, size: pack.size, sha256: pack.sha256, storageKey: checkStorageKey(pack), entries, data };
 }
 
 function usable(entry: PackEntry, stat: Stats): boolean {
@@ -66,7 +84,7 @@ function usable(entry: PackEntry, stat: Stats): boolean {
 }
 
 async function stamp(source: PackSource, pack: ArduinoPack): Promise<string> {
-    const hash = createHash('sha256').update(pack.sha256);
+    const hash = createHash('sha256').update(installedPackKey(pack));
     const directories = new Map<string, Promise<void>>();
     for (const entry of pack.entries) {
         const { file } = entry;

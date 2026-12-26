@@ -286,6 +286,7 @@ pub fn apply_plan(options: &ApplyOptions) -> Result<ApplyReport, UpdateError> {
         });
     }
     manifest.validate(&plan.platform)?;
+    crate::profile::verify_platform(&canon_app_root, &manifest.platform)?;
     if manifest.version != plan.target_version {
         return Err(UpdateError::InvalidArgument {
             message: format!(

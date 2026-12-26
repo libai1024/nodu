@@ -81,6 +81,27 @@ class PackTests(unittest.TestCase):
                     self.assertEqual(zlib.decompress(raw[start:start + size], -15), original)
                 self.assertEqual(pin, api["write_package"](bundle, path.parent / "retry" / path.name, "2.1.0", tools))
 
+    def test_storage_identity_tracks_installed_files_instead_of_application_version(self):
+        for host in ("win32-x64", "darwin-arm64"):
+            with self.subTest(host=host):
+                bundle, tools, path = self.source(host)
+                first = api["write_package"](bundle, path, "2.1.0", tools)
+                second = api["write_package"](bundle, path.with_name(path.name.replace("2.1.0", "2.1.10")),
+                                              "2.1.10", tools)
+                self.assertNotEqual(first["sha256"], second["sha256"])
+                self.assertNotEqual(first["entries"][0]["start"], second["entries"][0]["start"])
+                self.assertEqual(first["storageKey"], second["storageKey"])
+                self.assertRegex(first["storageKey"], r"^[0-9a-f]{64}$")
+                # The language metadata is installed alongside the executable files.
+                catalog = tools / "ARDUINO-LANGUAGE-TOOLS.json"
+                catalog.write_bytes(catalog.read_bytes() + b"\n")
+                changed = api["write_package"](bundle, path.parent / "new" / path.name, "2.1.0", tools)
+                self.assertNotEqual(first["storageKey"], changed["storageKey"])
+                self.assertEqual(first["manifestSha256"], changed["manifestSha256"])
+                self.assertEqual(first["data"], changed["data"])
+                legacy = api["write_package"](bundle, path.parent / "legacy" / path.name, "2.1.0")
+                self.assertNotIn("storageKey", legacy)
+
     def test_optional_checksum_uses_lf_even_when_built_on_windows(self):
         bundle, tools, path = self.source("win32-x64")
         pin = api["write_package"](bundle, path, "2.1.0", tools)

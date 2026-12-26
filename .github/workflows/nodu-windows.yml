@@ -48,10 +48,10 @@ jobs:
         run: |
           git config --global core.longpaths true
           Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.21.0
           cache: npm
@@ -189,7 +189,7 @@ jobs:
           Get-Content $language >> $env:GITHUB_STEP_SUMMARY
       - name: Keep just the verification reports for validation runs
         if: "!cancelled() && (github.ref != 'refs/heads/main' || inputs.delivery == 'verify-only') && hashFiles('desktop/dist/Nodu-*-win32-x64-space.json') != ''"
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-verification
           retention-days: 7
@@ -202,7 +202,7 @@ jobs:
             desktop/dist/Nodu-*-esp32-win32-x64.manifest.json
       - name: Keep the installer for diagnosis if installation checks fail
         if: failure() && github.ref == 'refs/heads/main' && (inputs.delivery == 'full' || inputs.delivery == 'full-and-base') && hashFiles('desktop/dist/Nodu-*-win32-x64-setup.manifest.json') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-diagnostics-only
           compression-level: 0
@@ -210,7 +210,7 @@ jobs:
           path: |
             desktop/dist/Nodu-*-win32-x64-setup.*
             desktop/dist/Nodu-*-win32-x64-*-sources.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.ref == 'refs/heads/main' && (inputs.delivery == 'full' || inputs.delivery == 'full-and-base')
         with:
           name: nodu-windows-x64
@@ -231,7 +231,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nodu-windows-x64
       - name: Upload to an unpublished release only

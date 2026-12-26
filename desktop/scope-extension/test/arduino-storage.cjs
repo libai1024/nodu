@@ -647,6 +647,52 @@ async function compressedPack(t) {
 }
 const packTest = ['win32-x64', 'darwin-arm64'].includes(host) ? test : test.skip;
 
+packTest('a repacked release reuses installed ESP32 tools but still rejects the previous ZIP', async t => {
+    const { verifiedPackEditor } = require('../lib/node/nodu-arduino-pack');
+    const { readArduinoOfflineManifest } = require('../lib/node/nodu-arduino-offline');
+    const f = await compressedPack(t);
+    const key = p => sha(JSON.stringify(['nodu-esp32-storage-v1', p.host, p.manifestSha256,
+        p.data.size, p.data.sha256, p.data.ranges, p.editor.map(e => [e.path, e.size, e.sha256, e.executable])]));
+    const write = pin => fs.writeFile(f.index, JSON.stringify({ optionalPack: pin }));
+    const read = () => readArduinoOfflineManifest(f.offline.root, host);
+    const storageKey = key(f.pack);
+    await write({ ...f.pack, storageKey });
+    await f.start().maintain(f.action);
+    const directory = join(f.home, 'offline-packs', storageKey);
+    const receipt = join(directory, '.verified');
+    const original = await fs.stat(receipt);
+    const next = { ...f.pack, storageKey, sha256: sha(Buffer.concat([f.buffer, Buffer.of(1)])), size: f.buffer.length + 1 };
+    await write(next);
+    const service = f.start();
+    const report = await service.storage();
+    assert.ok(report.pack.installed);
+    assert.equal(report.pack.bytes, report.pack.installedSize);
+    assert.equal(await verifiedPackEditor(f.home, (await read()).pack), join(directory, 'editor'));
+    await assert.rejects(service.maintain(f.action), /不匹配或已损坏/);
+    assert.equal((await service.compile(f.s3)).ok, true);
+    assert.deepEqual(await fs.readdir(dirname(directory)), [storageKey]);
+    const after = await fs.stat(receipt);
+    assert.deepEqual([after.ino, after.ctimeMs], [original.ino, original.ctimeMs]);
+    for (const tamper of [
+        p => { p.storageKey = '../outside'; },
+        p => { p.storageKey = 'a'.repeat(64); },
+        p => { p.editor[0].sha256 = 'b'.repeat(64); },
+        p => { p.data.sha256 = 'c'.repeat(64); },
+        p => { p.storageKey = null; },
+    ]) {
+        const bad = structuredClone(next);
+        tamper(bad);
+        await write(bad);
+        await assert.rejects(read(), /修复 Nodu/);
+    }
+    const changed = structuredClone(next);
+    changed.editor[0].sha256 = 'd'.repeat(64);
+    changed.storageKey = key(changed);
+    await write(changed);
+    assert.equal((await f.start().storage()).pack.installed, false);
+    assert.deepEqual(await fs.readdir(dirname(directory)), [storageKey]);
+});
+
 packTest('release download acceptance streams the matching file through the real RPC and restores transport', async t => {
     const f = await compressedPack(t), server = f.start(), original = globalThis.fetch;
     const connect = require('../lib/node/nodu-arduino-server').arduinoConnection;

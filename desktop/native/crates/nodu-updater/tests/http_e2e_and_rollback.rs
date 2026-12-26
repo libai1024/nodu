@@ -212,6 +212,174 @@ fn populate_app_v200(root: &Path) {
 }
 
 #[tokio::test]
+async fn base_updates_do_not_stage_full_esp32_resources_or_cross_install_types() {
+    let tmp = TempDir::new().expect("isolated profiles");
+    let keys = keygen().expect("ephemeral key");
+    let signer = SigningKey::from_pkcs8_hex(&keys.secret_pkcs8_hex).expect("signer");
+    let trust = TrustRoot::from_public_key_hex(&keys.public_key_hex).expect("trust");
+    let feed = tmp.path().join("feed");
+    let base = tmp.path().join("base");
+    let full = tmp.path().join("full");
+    let client = tmp.path().join("client");
+    let ordinary = tmp.path().join("ordinary");
+    let host = "win32-x64";
+    let old = b"{\"profile\":\"base\",\"version\":\"2.1.0\"}";
+    let new = b"{\"profile\":\"base\",\"version\":\"2.1.1\"}";
+    let archive = "resources/arduino/offline/win32-x64/downloads/packages/compiler.zip";
+    write_file_with_mode(&client, "build-info.json", old, false);
+    write_file_with_mode(&client, "Data/project.ino", b"keep", false);
+    write_file_with_mode(&base, "build-info.json", new, false);
+    write_file_with_mode(
+        &ordinary,
+        "build-info.json",
+        br#"{"version":"2.1.0"}"#,
+        false,
+    );
+    write_file_with_mode(
+        &full,
+        "build-info.json",
+        br#"{"profile":"full","version":"2.1.1"}"#,
+        false,
+    );
+    write_file_with_mode(&full, archive, b"full installer only", false);
+    let publish = |root: &Path, previous: &Path| {
+        build_release(&BuildReleaseOptions {
+            app_root: root,
+            version: "2.1.1".parse().unwrap(),
+            platform: host.to_owned(),
+            out_dir: &feed,
+            previous: Some(PreviousRelease {
+                app_root: previous.to_path_buf(),
+                version: "2.1.0".parse().unwrap(),
+            }),
+            signing_key: &signer,
+            channel: "stable".to_owned(),
+            notes: None,
+            min_runtime_version: None,
+            published_at: None,
+        })
+    };
+    let original = publish(&full, &ordinary).expect("legacy and full retain their feed");
+    assert_eq!(original.platform, host);
+    let index = feed.join("latest-win32-x64.json");
+    let existing = fs::read(&index).unwrap();
+    let server = MockFeedServer::start(feed.clone()).await;
+    let check = CheckOptions {
+        app_root: client.clone(),
+        current_version: "2.1.0".parse().unwrap(),
+        platform: host.to_owned(),
+        feed_url: server.base_url.clone(),
+        current_runtime_version: None,
+        trust_root: trust,
+        version_policy: VersionPolicy::UpgradeOnly,
+    };
+    let stage = StageOptions {
+        app_root: client.clone(),
+        current_version: check.current_version.clone(),
+        platform: host.to_owned(),
+        feed_url: server.base_url.clone(),
+        current_runtime_version: None,
+        trust_root: trust,
+        staging_root: None,
+        version_policy: VersionPolicy::UpgradeOnly,
+    };
+    check_update(&check)
+        .await
+        .expect_err("no fallback to full during check");
+    stage_update(&stage)
+        .await
+        .expect_err("no fallback to full during staging");
+    assert_eq!(server.blob_request_count(), 0);
+    assert_eq!(server.pak_request_count(), 0);
+    assert!(
+        server
+            .hits
+            .lock()
+            .unwrap()
+            .keys()
+            .all(|p| p.starts_with("latest-win32-x64-base.json"))
+    );
+    assert!(!client.join(".nodu-update").exists());
+    for (target, previous) in [(&base, &ordinary), (&full, &client)] {
+        assert_eq!(
+            publish(target, previous).unwrap_err().code(),
+            "platform_mismatch"
+        );
+    }
+    assert_eq!(fs::read(&index).unwrap(), existing);
+    assert!(!feed.join("latest-win32-x64-base.json").exists());
+    // A server might accidentally put a valid full-release index under the base filename.
+    for ext in ["json", "json.sig"] {
+        fs::copy(
+            feed.join(format!("latest-{host}.{ext}")),
+            feed.join(format!("latest-{host}-base.{ext}")),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        check_update(&check).await.unwrap_err().code(),
+        "platform_mismatch"
+    );
+    assert_eq!(
+        stage_update(&stage).await.unwrap_err().code(),
+        "platform_mismatch"
+    );
+    assert_eq!(server.blob_request_count() + server.pak_request_count(), 0);
+    for ext in ["json", "json.sig"] {
+        fs::remove_file(feed.join(format!("latest-{host}-base.{ext}"))).unwrap();
+    }
+    let light = publish(&base, &client).expect("base release");
+    assert_eq!(light.platform, "win32-x64-base");
+    assert_eq!(fs::read(&index).unwrap(), existing);
+    for suffix in ["", "-base"] {
+        for name in [
+            format!("latest-{host}{suffix}.json"),
+            format!("manifests/manifest-2.1.1-{host}{suffix}.json"),
+            format!("patches/patch-2.1.0-to-2.1.1-{host}{suffix}.pak"),
+        ] {
+            assert!(feed.join(&name).is_file(), "missing {name}");
+        }
+    }
+    let report = check_update(&check).await.unwrap();
+    assert_eq!(report.platform, light.platform);
+    assert!(report.update_available);
+    let staged = stage_update(&stage).await.unwrap();
+    assert_eq!(staged.platform, light.platform);
+    assert_eq!(server.pak_request_count(), 1);
+    assert_eq!(server.blob_request_count(), 0);
+    let mut apply = ApplyOptions::new(staged.plan_path);
+    apply.trust_root = trust;
+    apply.expected_app_root = Some(client.clone());
+    // A different installer may have replaced the app since the check.
+    fs::copy(
+        ordinary.join("build-info.json"),
+        client.join("build-info.json"),
+    )
+    .unwrap();
+    assert_eq!(apply_plan(&apply).unwrap_err().code(), "platform_mismatch");
+    assert_eq!(
+        fs::read(client.join("build-info.json")).unwrap(),
+        fs::read(ordinary.join("build-info.json")).unwrap()
+    );
+    write_file_with_mode(&client, "build-info.json", old, false);
+    apply_plan(&apply).expect("apply same-profile plan");
+    assert_eq!(fs::read(client.join("build-info.json")).unwrap(), new);
+    assert!(!client.join(archive).exists());
+    assert_eq!(fs::read(client.join("Data/project.ino")).unwrap(), b"keep");
+
+    let mut standard = stage;
+    standard.app_root = ordinary.clone();
+    let mut apply = ApplyOptions::new(stage_update(&standard).await.unwrap().plan_path);
+    apply.trust_root = trust;
+    apply.expected_app_root = Some(ordinary.clone());
+    apply_plan(&apply).expect("apply ordinary release");
+    assert_eq!(
+        fs::read(ordinary.join(archive)).unwrap(),
+        b"full installer only"
+    );
+}
+
+#[tokio::test]
 async fn http_e2e_frontend_reload_zero_blob_downloads_multi_version_jump_and_rollback() {
     let temp = TempDir::new().expect("sandbox tempdir");
     let keypair = keygen().expect("keygen");

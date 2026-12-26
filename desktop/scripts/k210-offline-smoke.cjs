@@ -20,6 +20,8 @@ function verifyBase(app, host) {
     assert.equal(pin.version, info.version);
     assert.equal(pin.sha256, info.esp32Package);
     assert.match(pin.sha256, /^[0-9a-f]{64}$/);
+    assert.match(pin.storageKey, /^[0-9a-f]{64}$/);
+    assert.notEqual(pin.storageKey, pin.sha256);
     const file = path.join(root, host, 'manifest.json');
     assert.equal(pin.manifestSha256, sha(file));
     const manifest = json(file);
@@ -29,6 +31,26 @@ function verifyBase(app, host) {
     assert.deepEqual(fs.readdirSync(path.join(root, host, 'sources')), ['CORRESPONDING-SOURCES.json']);
     assert.deepEqual(fs.readdirSync(path.join(resources, 'bin', host)).filter(name => /^arduino-/i.test(name)), []);
     return pin;
+}
+
+// Exercise the installed backend with the same file inventory and a different
+// transport identity. No application metadata or user resources are edited.
+async function verifyPackReuse(app, home, pin) {
+    const { readArduinoOfflineManifest, installedArduinoPack, verifiedPackEditor } = require('./packaged-arduino-acceptance-loader.cjs')(app);
+    const offline = path.join(app, 'node_modules/@scope/studio-extension/resources/arduino/offline');
+    const { pack } = await readArduinoOfflineManifest(offline, pin.host);
+    assert.equal(pack.storageKey, pin.storageKey);
+    const dir = path.join(home, 'offline-packs', pin.storageKey);
+    const receipt = path.join(dir, '.verified');
+    const before = fs.statSync(receipt);
+    const repacked = { ...pack, sha256: createHash('sha256').update('different ZIP').digest('hex') };
+    const reuse = await installedArduinoPack(home, repacked);
+    assert.equal(reuse.prefix, 'offline-packs/' + pin.storageKey);
+    assert.equal(await verifiedPackEditor(home, repacked), path.join(dir, 'editor'));
+    const after = fs.statSync(receipt);
+    assert.deepEqual([after.ino, after.ctimeMs, after.size], [before.ino, before.ctimeMs, 64]);
+    assert.deepEqual(fs.readdirSync(path.dirname(dir)), [pin.storageKey]);
+    return { storageKey: pin.storageKey, simulatedRepack: true, directories: 1, unchangedReceipt: true, editorVerified: true };
 }
 
 async function inspectK210(app, parent, home) {
@@ -54,4 +76,4 @@ async function inspectK210(app, parent, home) {
     unused();
     return result;
 }
-module.exports = { inspectK210, verifyBase };
+module.exports = { inspectK210, verifyBase, verifyPackReuse };

@@ -59,6 +59,7 @@ mod delta;
 mod error;
 mod manifest;
 mod paths;
+mod profile;
 mod repo;
 mod stager;
 
