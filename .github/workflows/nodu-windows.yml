@@ -114,6 +114,16 @@ jobs:
           $proc = Start-Process 'D:\NoduTest\Nodu.exe' -ArgumentList $smoke,$report -NoNewWindow -PassThru -Wait
           if ($proc.ExitCode -or !(Test-Path $report)) { throw "Installed C3/S3 compilation failed ($($proc.ExitCode))" }
           Get-Content $report >> $env:GITHUB_STEP_SUMMARY
+      - name: Keep the installer for diagnosis if installation checks fail
+        if: failure() && hashFiles('desktop/dist/Nodu-*-win32-x64-setup.manifest.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-diagnostics-only
+          compression-level: 0
+          retention-days: 1
+          path: |
+            desktop/dist/Nodu-*-win32-x64-setup.*
+            desktop/dist/Nodu-*-win32-x64-*-sources.zip
       - uses: actions/upload-artifact@v4
         with:
           name: nodu-windows-x64

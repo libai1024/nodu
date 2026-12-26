@@ -1405,15 +1405,11 @@ async function packageWindows() {
     const stem = `Nodu-${applicationVersion}-${includeArduino ? '' : 'stm32-'}win32-x64`;
     const zip = path.join(distDir, `${stem}.zip`);
     fs.rmSync(zip, { force: true });
-    // Git for Windows puts GNU tar on PATH; -a there can write a tar file
-    // named .zip. Use the system bsdtar with an explicit ZIP format.
-    const archiver = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
-    if (!fs.existsSync(archiver)) { fail('Windows system bsdtar is required to create the portable ZIP.'); }
-    // Preserve the OpenOCD script names across different Windows code pages.
-    execFileSync(archiver, ['--format=zip', '--options', 'zip:hdrcharset=UTF-8', '-cf', path.basename(zip), portableName],
-        { cwd: distDir });
+    // Python sets ZIP's UTF-8 bit on Unicode filenames regardless of the builder's
+    // code page. The installed application and installer do not depend on Python.
+    execFileSync(process.env.NODU_BUILD_PYTHON || 'python',
+        [path.join(__dirname, 'windows-archive.py'), portable, zip], { stdio: 'inherit' });
     assertZipHeader(zip);
-    execFileSync(archiver, ['-tf', path.basename(zip)], { cwd: distDir, stdio: 'ignore' });
     const manifest = {
         version: applicationVersion,
         targetPlatform: 'win32-x64',
