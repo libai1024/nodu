@@ -60,12 +60,12 @@ CRCCheck on
 ShowInstDetails show
 ShowUninstDetails show
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "${base ? '基础版已包含 STM32 离线工具链。使用 ESP32 时，请在设置的 Arduino 存储中导入同版离线资源包。' : `安装完整的 ${label} 离线开发环境。安装完成即可编写、补全、编译和烧写，无需下载工具链。`}$\\r$\\n$\\r$\\n应用、工程、配置和缓存保存在所选盘。设备驱动由 Windows 管理。${assemblyScript ? '$\\r$\\n请将全部分卷与安装器放在同一目录。' : ''}"
+!define MUI_WELCOMEPAGE_TEXT "${base ? '基础版包含 K210 和 STM32 开发工具。使用 ESP32 时，请在设置的 Arduino 存储中下载或导入同版离线包。' : `安装完整的 ${label} 离线开发环境。安装完成即可编写、补全、编译和烧写，无需下载工具链。`}$\\r$\\n$\\r$\\n应用、工程、配置和缓存保存在所选盘。设备驱动由 Windows 管理。${assemblyScript ? '$\\r$\\n请将全部分卷与安装器放在同一目录。' : ''}"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "安装完成。打开安装目录中的 Nodu.exe，即可新建 ${full ? 'STM32、ESP32-C3 或 ESP32-S3' : 'STM32F103C8T6'} 工程。"
+!define MUI_FINISHPAGE_TEXT "安装完成。打开安装目录中的 Nodu.exe，即可新建 ${full ? 'K210、STM32、ESP32-C3 或 ESP32-S3' : base ? 'K210 或 STM32' : 'STM32F103C8T6'} 工程。"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -300,7 +300,7 @@ function verifyBase(offline, info, distribution) {
     const pack = JSON.parse(fs.readFileSync(path.join(offline, 'required.json'), 'utf8')).optionalPack;
     const host = 'win32-x64', name = `Nodu-${info.version}-esp32-${host}.zip`;
     const file = path.join(distribution, name), manifest = path.join(offline, host, 'manifest.json');
-    if (pack?.schema !== 1 || pack.name !== name || pack.host !== host || pack.version !== info.version
+    if (![1, 2].includes(pack?.schema) || pack.name !== name || pack.host !== host || pack.version !== info.version
         || pack.sha256 !== info.esp32Package || pack.manifestSha256 !== sha256(manifest)
         || pack.size !== fs.statSync(file).size || pack.sha256 !== sha256(file)) throw new Error('ESP32 pack identity mismatch');
     const records = JSON.parse(fs.readFileSync(manifest, 'utf8')).files.filter(item => ['cli', 'package'].includes(item.kind));
@@ -313,6 +313,24 @@ function verifyBase(offline, info, distribution) {
             || fs.existsSync(path.join(offline, host, entry.path)) || !Number.isSafeInteger(entry.start) || entry.start < end
             || entry.start + record.size > pack.size) throw new Error('Invalid ESP32 pack entry');
         paths.delete(entry.path); end = entry.start + record.size;
+    }
+    if (pack.schema === 2) {
+        const bin = path.join(offline, '../../bin', host);
+        const data = JSON.parse(fs.readFileSync(manifest, 'utf8')).files.filter(item => ['profile', 'index', 'native'].includes(item.kind));
+        if (!data.length || pack.data?.path !== 'Arduino-Data.zip' || pack.data.ranges?.length !== data.length
+            || data.some(item => fs.existsSync(path.join(offline, host, item.path)))) throw new Error('Invalid ESP32 platform files');
+        const required = new Set(['ARDUINO-LANGUAGE-TOOLS.json', 'arduino-language-server.exe', 'arduino-clangd-launcher.exe', 'arduino-clangd/bin/clangd.exe']);
+        for (const item of [pack.data, ...pack.editor]) {
+            const length = item === pack.data ? item.size : item.packed;
+            if (!Number.isSafeInteger(item.start) || item.start < end || !Number.isSafeInteger(length) || length <= 0
+                || item.start + length > pack.size || !/^[a-f0-9]{64}$/.test(item.sha256)) throw new Error('Invalid ESP32 pack entry');
+            end = item.start + length;
+            if (item !== pack.data) {
+                if (fs.existsSync(path.join(bin, item.path))) throw new Error('Unexpected ESP32 editor file in base package');
+                required.delete(item.path);
+            }
+        }
+        if (required.size) throw new Error('Missing ESP32 editor files');
     }
 }
 

@@ -11,7 +11,7 @@ on:
       delivery:
         description: Windows packages (only main can attach to a matching draft)
         required: true
-        default: full
+        default: full-and-base
         type: choice
         options:
           - full
@@ -72,9 +72,11 @@ jobs:
           $proc = Start-Process pwsh -ArgumentList '-NoProfile','-File','scripts/windows-native-build.ps1' -PassThru -WindowStyle Hidden
           "NATIVE_PID=$($proc.Id)" >> $env:GITHUB_ENV
       - name: Test Unicode extraction, offline installers and STM32 runtime selection
-        run: >-
-          node --test scripts/package-windows-installer.test.cjs scripts/windows-esp32-pack.test.cjs
-          scripts/arduino-space.test.cjs scripts/package-stm32.test.cjs scripts/stm32-arm-multilib.test.cjs
+        run: |
+          python -I scripts/esp32-pack.test.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test scripts/package-windows-installer.test.cjs scripts/windows-esp32-pack.test.cjs `
+            scripts/arduino-space.test.cjs scripts/package-stm32.test.cjs scripts/stm32-arm-multilib.test.cjs
       - name: Exercise fresh Windows install and uninstall with a tiny portable fixture
         run: |
           $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
@@ -149,7 +151,7 @@ jobs:
           $report = "$PWD\dist\Nodu-$env:VERSION-win32-x64-space.json"
           ./scripts/windows-installed-smoke.ps1 -Destination 'D:\NoduTest' -Report $report
           Get-Content $report >> $env:GITHUB_STEP_SUMMARY
-      - name: Build and verify the base installer and local ESP32 import
+      - name: Verify K210 and STM32 before adding the ESP32 package to the base installer
         if: github.ref != 'refs/heads/main' || inputs.delivery != 'full'
         env:
           NODE_DEBUG: nodu-arduino

@@ -618,3 +618,138 @@ test('base pack descriptor, selected file and destination cannot redirect the im
     await assert.rejects(server.maintain(f.action), /资源目录/);
     assert.deepEqual(await fs.readdir(redirected), []);
 });
+
+async function compressedPack(t) {
+    const f = await optionalPack(t), { pack, offline } = f;
+    const data = [], ranges = [], editor = [], { deflateRawSync } = require('node:zlib');
+    let pos = 0;
+    for (const item of offline.manifest.files.filter(x => ['index', 'profile', 'native'].includes(x.kind))) {
+        const file = join(offline.root, host, item.path);
+        const compressed = deflateRawSync(await fs.readFile(file));
+        ranges.push([pos, compressed.length]); data.push(compressed); pos += compressed.length;
+        await fs.unlink(file);
+    }
+    pack.schema = 2;
+    pack.data = { path: 'Arduino-Data.zip', start: f.buffer.length, size: pos, sha256: sha(Buffer.concat(data)), ranges };
+    const parts = [f.buffer, ...data];
+    pos += f.buffer.length;
+    for (const path of ['ARDUINO-LANGUAGE-TOOLS.json', 'arduino-language-server' + suffix, 'arduino-clangd/bin/clangd' + suffix,
+        ...(suffix ? ['arduino-clangd-launcher.exe'] : []), 'arduino-clangd/lib/clang/20/include/math.h']) {
+        const bytes = Buffer.from(path.repeat(4)), compressed = deflateRawSync(bytes);
+        editor.push({ path, start: pos, packed: compressed.length, sha256: sha(bytes), size: bytes.length, executable: !/\.(json|h)$/.test(path) });
+        parts.push(compressed); pos += compressed.length;
+    }
+    f.buffer = Buffer.concat(parts);
+    Object.assign(pack, { size: pos, sha256: sha(f.buffer), editor });
+    f.receipt = join(f.home, 'offline-packs', pack.sha256, '.verified');
+    await fs.writeFile(f.index, JSON.stringify({ optionalPack: pack })); await fs.writeFile(f.file, f.buffer);
+    return f;
+}
+const packTest = ['win32-x64', 'darwin-arm64'].includes(host) ? test : test.skip;
+
+packTest('compressed ESP32 data seeds both targets, detects damage and verifies editor binaries before launch', async t => {
+    const { verifiedPackEditor } = require('../lib/node/nodu-arduino-pack');
+    const { readArduinoOfflineManifest } = require('../lib/node/nodu-arduino-offline');
+    const f = await compressedPack(t), server = f.start(), dir = dirname(f.receipt);
+    const { pack } = await readArduinoOfflineManifest(f.offline.root, host);
+    assert.equal((await server.storage()).pack.canDownload, true);
+    await assert.rejects(verifiedPackEditor(f.home, pack), /下载或导入/);
+    await server.maintain(f.action);
+    const installed = await server.storage();
+    assert.equal(installed.pack.bytes, installed.pack.installedSize);
+    assert.equal(installed.pack.bytes, pack.entries.reduce((sum, e) => sum + e.file.size, 64));
+    assert.equal(existsSync(join(dir, 'profile')), false);
+    assert.equal(existsSync(join(f.home, core)), false);
+    const editor = await verifiedPackEditor(f.home, pack);
+    assert.equal(editor, join(dir, 'editor'));
+    const binary = join(editor, 'arduino-language-server' + suffix);
+    if (!suffix) { assert.equal((await fs.stat(binary)).mode & 0o777, 0o700); }
+    for (const chip of ['s3', 'c3']) {
+        const result = await f.start().compile(f[chip]); assert.ok(result.ok, result.error);
+    }
+    const original = await fs.readFile(binary);
+    await fs.writeFile(binary, Buffer.alloc(original.length));
+    await assert.rejects(verifiedPackEditor(f.home, pack), /下载或导入/);
+    // Test content verification even if a valid receipt accompanies a changed descriptor.
+    const other = structuredClone(pack);
+    other.entries.find(x => x.executable).file.sha256 = '1'.repeat(64);
+    await server.maintain(f.action);
+    await assert.rejects(verifiedPackEditor(f.home, other), /编辑工具已损坏/);
+    assert.deepEqual(await fs.readFile(binary), original);
+    await fs.truncate(join(dir, 'Arduino-Data.zip'), 10);
+    assert.equal((await server.storage()).bundle, 'import');
+    await fs.unlink(f.receipt);
+    await server.maintain(f.action);
+    await server.maintain({ kind: 'repair', operationId: 'refresh', chip: 'esp32c3' });
+    assert.equal((await server.storage()).bundle, 'available');
+});
+
+packTest('pinned compressed ranges cannot point at another component, grow without limits or name arbitrary files', async t => {
+    const f = await compressedPack(t), server = f.start();
+    for (const change of [
+        p => p.data.ranges.pop(), p => p.data.ranges[0][0] = -1, p => p.data.ranges[1][0] = 0,
+        p => p.data.ranges[0][1] = p.data.size + 1, p => p.data.start = 0, p => p.data.path = '../bad',
+        p => p.editor.splice(1, 1), p => p.editor[0].path = 'bad.dll', p => p.editor[1].executable = false,
+        p => p.editor.at(-1).path = 'arduino-clangd/lib/clang/20/include/../bad',
+        p => p.editor.at(-1).path = p.editor[0].path, p => p.editor[1].packed = 0,
+        p => p.editor[0].start = 0, p => p.editor[0].size = 2 ** 30, p => p.editor.at(-1).packed += 1,
+    ]) {
+        const changed = structuredClone(f.pack); change(changed);
+        await fs.writeFile(f.index, JSON.stringify({ optionalPack: changed }));
+        await assert.rejects(server.maintain(f.action), /离线包描述/, String(change));
+    }
+    for (const change of [p => p.editor[0].size = 3, p => p.editor.at(-1).sha256 = 'a'.repeat(64),
+        p => p.editor[0].packed = 1, p => p.data.sha256 = 'b'.repeat(64)]) {
+        const changed = structuredClone(f.pack); change(changed);
+        await fs.writeFile(f.index, JSON.stringify({ optionalPack: changed }));
+        await assert.rejects(server.maintain(f.action), /编辑工具校验失败|不匹配/);
+        assert.equal(existsSync(f.receipt), false);
+        assert.equal((await fs.readdir(f.home)).some(n => n.startsWith('.esp32-install-')), false);
+    }
+});
+
+packTest('compressed profile verification limits inflation and rejects a wrong digest even with matching ZIP size', async t => {
+    const f = await compressedPack(t);
+    await f.start().maintain(f.action);
+    const { readArduinoOfflineManifest } = require('../lib/node/nodu-arduino-offline');
+    const { readPackData } = require('../lib/node/nodu-arduino-pack-data');
+    const { installedArduinoPack } = require('../lib/node/nodu-arduino-pack');
+    const { pack, manifest } = await readArduinoOfflineManifest(f.offline.root, host);
+    const entry = manifest.files.find(x => x.kind === 'profile'), src = await installedArduinoPack(f.home, pack);
+    assert.equal(sha(await readPackData(src, entry)), entry.sha256);
+    for (const delta of [{ size: 2 }, { sha256: '1'.repeat(64) }]) {
+        await assert.rejects(readPackData(src, { ...entry, ...delta }), /平台文件已损坏/);
+    }
+    await assert.rejects(readPackData(src, { ...entry, path: '../evil' }), /离线包描述/);
+    const stop = new AbortController(); stop.abort();
+    await assert.rejects(readPackData(src, entry, stop.signal), { name: 'AbortError' });
+});
+
+packTest('download is explicit, locked across windows, cancellable and retryable, and prepares no compiler', async t => {
+    const f = await compressedPack(t), server = f.start(), peer = f.start();
+    const action = { kind: 'download', operationId: 'download', url: 'https://wrong.invalid' };
+    const calls = [], started = Promise.withResolvers();
+    t.mock.method(globalThis, 'fetch', (url, opts) => {
+        calls.push(url);
+        if (calls.length === 1) {
+            started.resolve();
+            return new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(Error('cancelled')), { once: true }));
+        }
+        return Promise.resolve(new Response(f.buffer));
+    });
+    await server.storage(); await server.inspect(f.c3.path); await server.prepare(f.c3);
+    assert.equal(calls.length, 0);
+    const active = server.maintain(action);
+    await started.promise;
+    await assert.rejects(server.maintain(f.action), /正在进行/);
+    await assert.rejects(peer.maintain(f.action), /其他|占用|正在/);
+    await server.cancel(action.operationId);
+    await assert.rejects(active, /已停止/);
+    assert.equal((await server.storage()).pack.installed, false);
+    assert.equal((await fs.readdir(f.home)).some(n => n.startsWith('.esp32-')), false);
+    await peer.maintain(action);
+    assert.deepEqual(calls, Array(2).fill('https://github.com/libai1024/nodu/releases/download/v' + f.pack.version + '/' + f.pack.name));
+    assert.equal((await server.storage()).pack.installed, true); assert.equal(f.seen.length, 0);
+    assert.equal(existsSync(join(f.home, core)), false);
+    assert.equal((await server.compile(f.c3)).ok, true); assert.equal(calls.length, 2);
+});

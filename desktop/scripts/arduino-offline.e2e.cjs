@@ -16,7 +16,7 @@ const { createRequire } = require('node:module');
 const { parseArgs, promisify } = require('node:util');
 const { values } = parseArgs({ options: { worker: { type: 'boolean' }, root: { type: 'string' }, resources: { type: 'string' }, bundles: { type: 'string' },
     first: { type: 'string', default: 'esp32c3' }, simulation: { type: 'boolean' },
-    app: { type: 'string' }, language: { type: 'boolean' } }, allowPositionals: false });
+    app: { type: 'string' }, pack: { type: 'string' }, language: { type: 'boolean' } }, allowPositionals: false });
 const { measureSpace } = require('./arduino-space.cjs');
 assert.ok(['esp32c3', 'esp32s3'].includes(values.first));
 const extensionRequire = createRequire(path.resolve(__dirname, '../scope-extension/package.json'));
@@ -102,14 +102,23 @@ async function worker() {
         const libraries = JSON.parse(await fs.readFile(path.join(resources, 'libraries/manifest.json'))).libraries;
         assert.equal(libraries.length, 11);
         const installed = values.app && path.join(values.app, 'Contents/Resources/app');
+        let tools = path.resolve(resources, '../bin');
+        let pin;
         if (installed) {
             assert.equal(await fs.realpath(process.execPath), await fs.realpath(path.join(values.app, 'Contents/MacOS/Nodu')));
             assert.equal(manifest.releaseReady, true);
-            require('./package-arduino.cjs').validateBundle(path.dirname(bundlePath), manifest.host);
+            if (values.pack) {
+                pin = require('./k210-offline-smoke.cjs').verifyBase(installed, manifest.host);
+                assert.equal(path.basename(values.pack), pin.name);
+                assert.equal((await fs.stat(values.pack)).size, pin.size);
+                tools = path.join(home, 'offline-packs', pin.sha256, 'editor');
+            } else {
+                require('./package-arduino.cjs').validateBundle(path.dirname(bundlePath), manifest.host);
+            }
             const info = JSON.parse(await fs.readFile(path.join(installed, 'build-info.json'), 'utf8'));
-            assert.equal(info.profile, 'full');
+            assert.equal(info.profile, values.pack ? 'base' : 'full');
             assert.equal(info.sourceDirty, false);
-            report.installed = { version: info.version, commit: info.sourceCommit, electron: process.versions.electron };
+            report.installed = { profile: info.profile, version: info.version, commit: info.sourceCommit, electron: process.versions.electron };
         } else {
             extensionRequire('reflect-metadata');
         }
@@ -146,6 +155,25 @@ async function worker() {
         };
         const parent = path.join(root, 'projects with spaces'); await fs.mkdir(parent);
         service = makeService();
+        if (installed) report.k210 = await require('./k210-offline-smoke.cjs').inspectK210(installed, parent, home);
+        if (values.pack) {
+            const before = await service.storage();
+            assert.equal(before.bundle, 'import');
+            assert.equal(before.pack.name, pin.name);
+            assert.equal(before.pack.canDownload, true);
+            assert.equal(before.pack.installed, false);
+            const pending = await createSourceProject(parseProjectRequest({ parent, name: 'CheckMissing', chip: values.first, template: 'hello' }));
+            const source = path.join(pending.path, 'CheckMissing.ino'), original = await fs.readFile(source);
+            assert.equal((await service.inspect(pending.path)).missingPack, pin.name);
+            await service.maintain({ kind: 'import', operationId: 'offline-import', file: values.pack });
+            assert.deepEqual(await fs.readFile(source), original);
+            const after = await service.storage();
+            assert.equal(after.bundle, 'available');
+            assert.equal(after.pack.bytes, after.pack.installedSize);
+            assert.equal(after.pack.bytes, archives.report.bytes + pin.data.size + pin.editor.reduce((n, e) => n + e.size, 0) + 64);
+            assert.equal(archives.report.samples.length, 0);
+            report.imported = after.pack;
+        }
         for (const chip of [values.first, values.first === 'esp32c3' ? 'esp32s3' : 'esp32c3']) {
             currentChip = chip;
             const item = { chip, name: `offline_${chip}` }; report.cases.push(item);
@@ -179,7 +207,7 @@ async function worker() {
             assert.equal(await fs.readFile(path.join(generated.path, 'sketch.yaml'), 'utf8'), profileText, 'Opening must preserve the profile');
             item.openLanguage = await new NoduArduinoLanguageServer().spec({ path: generated.path });
             assert.equal(item.openLanguage.ok, true, JSON.stringify(item.openLanguage));
-            assert.ok(item.openLanguage.command.startsWith(path.resolve(resources, '../bin') + path.sep), 'Opening must use the bundled language server');
+            assert.ok(item.openLanguage.command.startsWith(tools + path.sep), 'Opening must use the bundled language server');
             assert.ok(item.openLanguage.args[item.openLanguage.args.indexOf('-cli') + 1].startsWith(path.join(home, 'bin') + path.sep), 'Opening must use the managed CLI');
             if (!report.nativeCtags) {
                 const tool = manifest.files.find(file => file.target?.startsWith('tools/ctags/') && file.target.endsWith('/ctags'));
@@ -214,7 +242,7 @@ async function worker() {
             item.inspect = await service.inspect(generated.path); assert.equal(item.inspect.ready, true);
             item.language = await new NoduArduinoLanguageServer().spec({ path: generated.path });
             assert.equal(item.language.ok, true, JSON.stringify(item.language));
-            assert.ok(item.language.command.startsWith(path.resolve(resources, '../bin') + path.sep), 'Language server must be bundled');
+            assert.ok(item.language.command.startsWith(tools + path.sep), 'Language server must be bundled');
             assert.ok(item.language.args[item.language.args.indexOf('-cli') + 1].startsWith(path.join(home, 'bin') + path.sep), 'Language service must reuse the managed CLI');
             const buildOptions = JSON.parse(await fs.readFile(path.join(item.compile.buildPath, 'build.options.json'), 'utf8'));
             await fs.writeFile(path.join(evidence, `${chip}.build.options.json`), JSON.stringify(buildOptions, null, 2) + '\n');
@@ -324,6 +352,10 @@ async function worker() {
             const chip = values.first;
             assert.equal((await maintenance.storage()).bytes, 0);
             assert.equal(await fs.stat(isolated).catch(() => undefined), undefined);
+            if (values.pack) {
+                await maintenance.maintain({ kind: 'import', file: values.pack, operationId: 'maintenance-import' });
+                assert.equal((await maintenance.storage()).pack.installed, true);
+            }
             await maintenance.maintain({ kind: 'prepare', chip, operationId: 'offline-provision' });
             const prepared = await maintenance.storage();
             assert.equal(prepared.chips[chip].state, 'ready');
@@ -365,12 +397,14 @@ async function launch() {
     assert.equal(values.root, undefined, 'The launcher always creates a new empty root; --root is reserved for its worker.');
     if (values.app) assert.ok(!values.resources && !values.bundles, 'An installed test requires the application’s own resources');
     const app = values.app && await fs.realpath(values.app);
+    const pack = values.pack && await fs.realpath(values.pack);
+    if (pack) assert.ok(app && (await fs.stat(pack)).isFile(), '--pack requires an installed app and a local ZIP');
     const resources = await fs.realpath(app ? path.join(app, 'Contents/Resources/app/node_modules/@scope/studio-extension/resources/arduino')
         : values.resources || path.resolve(__dirname, '../scope-extension/resources/arduino'));
     const bundles = await fs.realpath(values.bundles || path.join(resources, 'offline'));
     await fs.access(path.join(bundles, `${process.platform}-${process.arch}`, 'manifest.json'));
     const root = await fs.realpath(await fs.mkdtemp('/private/tmp/nodu-arduino-offline-'));
-    for (const file of ['arduino-archive-check.cjs', 'arduino-space.cjs']) {
+    for (const file of ['arduino-archive-check.cjs', 'arduino-space.cjs', 'k210-offline-smoke.cjs']) {
         await fs.copyFile(path.join(__dirname, file), path.join(root, file));
     }
     await fs.copyFile(__filename, path.join(root, 'runner.cjs'));
@@ -383,6 +417,7 @@ async function launch() {
     }))];
     const policy = '(version 1)\n(allow default)\n(deny network*)\n'
         + (app ? `(deny file-write* (subpath ${JSON.stringify(app)}))\n` : '')
+        + (pack ? '(deny file-write* (literal ' + JSON.stringify(pack) + '))\n' : '')
         + allDenied.map(item => `(deny file-read* (subpath ${JSON.stringify(item)}))`).join('\n') + '\n'
         + ['home', 'maintenance'].map(name => `(deny process-exec (literal ${JSON.stringify(path.join(root, name, 'data/packages/builtin/tools/ctags/5.8-arduino11/ctags'))}))\n`).join('');
     const policyFile = path.join(root, 'sandbox.sb'); await fs.writeFile(policyFile, policy);
@@ -397,6 +432,7 @@ async function launch() {
         env.TMPDIR = path.join(root, 'tmp');
         await fs.mkdir(env.HOME); await fs.mkdir(env.TMPDIR);
         args.push('--app', app);
+        if (pack) args.push('--pack', pack);
     }
     if (values.language) args.push('--language');
     if (values.simulation) { args.push('--simulation'); }

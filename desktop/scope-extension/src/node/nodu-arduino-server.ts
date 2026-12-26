@@ -18,6 +18,7 @@ import { arduinoResources } from './nodu-arduino-paths';
 import { bundledEnvironmentIdentity, arduinoEnvironmentScope, arduinoReady, ArduinoEnvironmentScope, rememberArduinoEnvironment } from './nodu-arduino-environment-cache';
 import { ArduinoTarget, isArduinoTarget, planArduinoTarget } from './nodu-arduino-target';
 import type { ArduinoMaintenance, ArduinoMaintenanceResult, ArduinoStorage } from '../common/nodu-arduino-storage-protocol';
+import { downloadArduinoPack } from './nodu-arduino-download';
 import { importArduinoPack, MissingArduinoPack } from './nodu-arduino-pack';
 import { arduinoStorage, clearArduinoCache } from './nodu-arduino-storage';
 import { changedArduinoTools, damagedArduinoTools, restoreArduinoTools } from './nodu-arduino-repair';
@@ -234,12 +235,14 @@ export class NoduArduinoServer implements NoduArduinoService {
                 removed: await clearArduinoCache(home, request.preview, operation.abort!.signal), repaired: 0
             }));
         }
-        if (request?.kind === 'import') {
+        if (request?.kind === 'import' || request?.kind === 'download') {
             return this.exclusive(request, async (operation, home) => {
                 const bundle = await readArduinoOfflineManifest(arduinoOfflineRoot(), process.platform + '-' + process.arch);
                 if (!bundle?.pack || process.env.NODU_ARDUINO_CLI) { throw new Error('当前安装无需导入 ESP32 离线包。'); }
-                await importArduinoPack(home, request.file, bundle.pack, operation.abort!.signal,
-                    line => this.output({ path: '', operationId: operation.id }, line, 'preparing'));
+                const progress = (line: string): void => this.output({ path: '', operationId: operation.id }, line, 'preparing');
+                const signal = operation.abort!.signal;
+                if (request.kind === 'download') { await downloadArduinoPack(home, bundle.pack, signal, progress); }
+                else { await importArduinoPack(home, request.file, bundle.pack, signal, progress); }
                 return { removed: 0, repaired: 0 };
             });
         }

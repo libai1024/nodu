@@ -7,7 +7,8 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { ArduinoLanguageSpec, NoduArduinoLanguageService } from '../common/nodu-arduino-language-protocol';
 import { readArduinoProject } from './nodu-arduino-project';
 import { arduinoResources } from './nodu-arduino-paths';
-import { arduinoOfflineRoot } from './nodu-arduino-offline';
+import { arduinoOfflineRoot, readArduinoOfflineManifest } from './nodu-arduino-offline';
+import { verifiedPackEditor } from './nodu-arduino-pack';
 import { arduinoReady, bundledEnvironmentIdentity } from './nodu-arduino-environment-cache';
 import { isArduinoTarget } from './nodu-arduino-target';
 
@@ -72,18 +73,28 @@ export class NoduArduinoLanguageServer implements NoduArduinoLanguageService {
     async spec(request: { path: string }): Promise<ArduinoLanguageSpec> {
         if (!request || typeof request.path !== 'string') { return { ok: false, error: '无效的 Arduino 工程。' }; }
         const resources = arduinoResources(), home = process.env.NODU_ARDUINO_HOME || join(homedir(), '.nodu/arduino');
-        const bin = join(resources, '../bin', `${process.platform}-${process.arch}`), exe = process.platform === 'win32' ? '.exe' : '';
+        const host = `${process.platform}-${process.arch}`, exe = process.platform === 'win32' ? '.exe' : '';
+        const bin = join(resources, '../bin', host);
         const first = (paths: (string | undefined)[]): string => paths.find(path => !!path && existsSync(path)) ?? paths.find(Boolean) ?? '';
         const arduinoIDE = '/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources';
         const offline = arduinoOfflineRoot(), released = !!process.env.NODU_ARDUINO_OFFLINE_BUNDLES || existsSync(join(offline, 'required.json'))
             || existsSync(join(offline, `${process.platform}-${process.arch}`, 'manifest.json'));
+        let editor = bin;
+        if (released && existsSync(join(offline, 'required.json'))) {
+            try {
+                const pack = (await readArduinoOfflineManifest(offline, host))?.pack;
+                if (pack?.data) { editor = await verifiedPackEditor(home, pack); }
+            } catch (error) {
+                return { ok: false, error: error instanceof Error ? error.message : '请检查 ESP32 离线包。' };
+            }
+        }
         return arduinoLanguageSpec(request.path, {
             home,
             managedRoot: released && !process.env.NODU_ARDUINO_CLI ? offline : undefined,
             cli: first([process.env.NODU_ARDUINO_CLI, join(home, 'bin/1.5.1', `${process.platform}-${process.arch}`, `arduino-cli${exe}`), join(bin, `arduino-cli${exe}`), ...released ? [] : ['/opt/homebrew/bin/arduino-cli', '/usr/local/bin/arduino-cli']]),
-            als: first([process.env.NODU_ARDUINO_LANGUAGE_SERVER, join(bin, `arduino-language-server${exe}`), !released && process.platform === 'darwin' ? join(arduinoIDE, 'arduino-language-server') : undefined]),
-            clangd: first([process.env.NODU_ARDUINO_CLANGD, join(bin, 'arduino-clangd/bin', `clangd${exe}`), ...released ? [] : ['/usr/bin/clangd']]),
-            launcher: join(bin, `arduino-clangd-launcher${exe}`),
+            als: first([process.env.NODU_ARDUINO_LANGUAGE_SERVER, join(editor, `arduino-language-server${exe}`), !released && process.platform === 'darwin' ? join(arduinoIDE, 'arduino-language-server') : undefined]),
+            clangd: first([process.env.NODU_ARDUINO_CLANGD, join(editor, 'arduino-clangd/bin', `clangd${exe}`), ...released ? [] : ['/usr/bin/clangd']]),
+            launcher: join(editor, `arduino-clangd-launcher${exe}`),
         });
     }
 }

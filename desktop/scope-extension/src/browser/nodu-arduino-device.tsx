@@ -37,7 +37,7 @@ export function NoduArduinoDevicePanel({ model, open, exec, storage }: {
         <div className="nodu-c-compact-heading"><strong className="nodu-arduino-framework"><FrameworkMark framework="arduino"/>Arduino</strong><button className="scope-action scope-toolbar-icon" aria-label="刷新开发板与串口" title="刷新" disabled={locked} onClick={() => void model.refresh()}><i className={`codicon codicon-${model.loading ? 'loading codicon-modifier-spin' : 'refresh'}`} aria-hidden="true"/></button></div>
         {project && !project.ready && !model.loading && <div className="nodu-arduino-setup" role="status">
             {project.missingPack ? <>
-                <span>编译与补全需要离线包 <code>{project.missingPack}</code></span>
+                <span>请在 Arduino 存储中下载或导入 <code>{project.missingPack}</code></span>
                 <button className="theia-button secondary" disabled={locked} onClick={event => storage(event.currentTarget)}>打开 Arduino 存储</button>
             </> : <button className="theia-button secondary" disabled={locked} onClick={() => exec(ARDUINO_COMMANDS.prepare)}>
                 准备 {c3 ? 'ESP32-C3' : 'ESP32-S3'} 工具链</button>}

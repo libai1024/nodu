@@ -9,7 +9,7 @@ const chipNames = { esp32c3: 'ESP32-C3', esp32s3: 'ESP32-S3' };
 const stateNames = { ready: '已就绪', unverified: '待校验', absent: '未安装' };
 const resources = {
     available: '离线资源可用',
-    import: '基础版需要导入 ESP32 离线包。',
+    import: 'ESP32 为可选组件。使用 K210 和 STM32 无需安装。',
     missing: '未找到本机离线资源，请安装包含 ESP32 的版本。',
     invalid: '离线资源缺失或损坏，请修复 Nodu 安装。',
     external: '当前使用外部 Arduino CLI，请在外部管理工具链。'
@@ -22,6 +22,7 @@ export function storageBytes(bytes: number): string {
 }
 
 function describe(action: ArduinoMaintenance): string {
+    if (action.kind === 'download') { return '下载并安装 ESP32'; }
     if (action.kind === 'import') { return '导入 ESP32 离线包'; }
     if (action.kind === 'clean') { return '清理编译缓存'; }
     return (action.kind === 'prepare' ? '准备 ' : '校验并修复 ') + chipNames[action.chip];
@@ -49,7 +50,8 @@ export function ArduinoStoragePanel({ model, visible, choosePack }: Props): Reac
             try {
                 const result = await model.service.maintain(action);
                 if (owner.current === token) { await model.maintenanceCompleted(action); }
-                summary = action.kind === 'import' ? '离线包已导入，可以准备所需芯片。'
+                summary = action.kind === 'download' ? 'ESP32 离线包已安装，可以准备所需芯片。'
+                    : action.kind === 'import' ? '离线包已导入，可以准备所需芯片。'
                     : action.kind === 'clean' ? '已清理 ' + storageBytes(result.removed) + ' 编译缓存。'
                     : chipNames[action.chip] + ' 已就绪。' + (result.repaired ? '已修复 ' + result.repaired + ' 个文件。' : '');
             } catch (reason) { failure = reason instanceof Error ? reason.message : String(reason); }
@@ -129,10 +131,17 @@ export function ArduinoStoragePanel({ model, visible, choosePack }: Props): Reac
         {data && <>
             <div className="nodu-storage-total">共占用 <strong>{storageBytes(data.bytes)}</strong></div>
             {data.pack && <div className="nodu-storage-row">
-                <div>ESP32 离线包<small>{data.pack.name}</small></div>
+                <div><strong>ESP32 离线包</strong><small>{data.pack.name}</small>
+                    {data.pack.canDownload && !data.pack.installed && <small>下载大小 {storageBytes(data.pack.size)}</small>}</div>
                 <span className="nodu-storage-size">{storageBytes(data.pack.bytes)}</span>
-                <button type="button" disabled={busy || !!confirm} onClick={event => void choose(event)}>
-                    {data.pack.installed ? '重新导入…' : '选择文件…'}</button>
+                <div className="nodu-storage-sources">
+                    {data.pack.canDownload && <button type="button" disabled={busy || !!confirm}
+                        className={data.pack.installed ? undefined : 'nodu-storage-primary'}
+                        onClick={event => ask(event, { kind: 'download', operationId: crypto.randomUUID() })}>
+                        {data.pack.installed ? '重新下载…' : '下载并安装…'}</button>}
+                    <button type="button" disabled={busy || !!confirm} onClick={event => void choose(event)}>
+                        {data.pack.installed ? '重新导入…' : '选择文件…'}</button>
+                </div>
             </div>}
             {chipRow('esp32c3')}{chipRow('esp32s3')}
             <div className="nodu-storage-row"><div>共享工具和库<small>包含 Core、索引与命令行工具</small></div>
@@ -146,8 +155,12 @@ export function ArduinoStoragePanel({ model, visible, choosePack }: Props): Reac
             {confirm && <div className="nodu-storage-confirm" ref={confirmBox} role="group" aria-label={describe(confirm)}
                 onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setConfirm(undefined); } }}>
                 <strong>{describe(confirm)}？</strong>
-                <p>{confirm.kind === 'import' && data.pack
-                    ? '将校验 ' + confirm.file.split(/[\\/]/).at(-1) + ' 并在工作目录保存离线资源。请预留 ' + storageBytes(data.pack.size) + ' 空间。'
+                <p>{confirm.kind === 'download' && data.pack
+                    ? '从 GitHub 下载 ' + data.pack.name + '（' + storageBytes(data.pack.size) + '），校验后安装。请预留 '
+                        + storageBytes(data.pack.size + data.pack.installedSize) + '，其中安装后保留 ' + storageBytes(data.pack.installedSize)
+                        + '。首次编译时另需空间展开所选芯片的工具。'
+                    : confirm.kind === 'import' && data.pack
+                    ? '将校验 ' + confirm.file.split(/[\\/]/).at(-1) + ' 并在工作目录保存离线资源。请预留 ' + storageBytes(data.pack.installedSize) + ' 空间。'
                     : confirm.kind === 'clean'
                     ? '将移除 ' + storageBytes(data.cache.bytes) + ' 可再生成文件。保留工程、库、构建记录和上传固件。下次编译可能耗时更长。'
                     : confirm.kind === 'prepare' ? '将从本机离线包安装所选芯片的编译器和 SDK。' :

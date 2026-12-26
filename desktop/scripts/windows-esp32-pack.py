@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Derive a Windows base installer input and a pinned, offline ESP32 ZIP."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -9,90 +8,19 @@ import runpy
 import shutil
 import subprocess
 import tempfile
-import zipfile
 
 HOST = "win32-x64"
 OFFLINE = Path("resources/app/node_modules/@scope/studio-extension/resources/arduino/offline")
 INFO = Path("resources/app/build-info.json")
 MARKER = Path("NoduPortable.json")
-BLOCK = 1024 * 1024
-
-
-def sha256(file):
-    with file.open("rb") as stream:
-        digest = hashlib.sha256()
-        for block in iter(lambda: stream.read(BLOCK), b""):
-            digest.update(block)
-        return digest.hexdigest()
-
-
-def json_bytes(data):
-    return (json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf8")
+BIN = OFFLINE.parents[1] / "bin" / HOST
+common = runpy.run_path(str(Path(__file__).with_name("esp32-pack.py")))
+check_file, json_bytes = common["check_file"], common["json_bytes"]
+write_package, manifest_for = common["write_package"], common["manifest_for"]
 
 
 def read_json(file):
     return json.loads(file.read_bytes())
-
-
-def check_file(path):
-    if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
-        raise ValueError(f"Unexpected link in release input: {path}")
-
-
-def write_package(source, destination, version):
-    manifest = read_json(source / "manifest.json")
-    if manifest["host"] != HOST or manifest.get("releaseReady") is not True:
-        raise ValueError("Expected the verified Windows x64 Arduino release")
-    entries = sorted((f for f in manifest["files"] if f["kind"] in ("cli", "package")), key=lambda f: f["path"])
-    if len(entries) != 14 or sum(item["kind"] == "cli" for item in entries) != 1:
-        raise ValueError("Unexpected archive set for ESP32-C3/S3")
-    identity = {"schema": 1, "version": version, "host": HOST, "manifestSha256": sha256(source / "manifest.json")}
-    offsets = []
-    # The app reads byte ranges pinned in its own required.json. It never uses paths,
-    # compression metadata or executable code provided by an external ZIP directory.
-    with zipfile.ZipFile(destination, "x", compression=zipfile.ZIP_STORED) as archive:
-        archive.writestr(zipfile.ZipInfo("Nodu-ESP32.json"), json_bytes(identity))
-        for item in entries:
-            name = item["path"]
-            if not re.fullmatch(r"(?:cli|downloads/packages)/[a-zA-Z0-9_.+-]+\.zip", name):
-                raise ValueError("Invalid release archive name")
-            file = source / name
-            check_file(file)
-            info = zipfile.ZipInfo(name)
-            info.file_size = file.stat().st_size
-            if not 0 < info.file_size == item["size"] < 2 ** 31:
-                raise ValueError(f"Invalid archive size: {name}")
-            with file.open("rb") as src, archive.open(info, "w") as out:
-                shutil.copyfileobj(src, out, BLOCK)
-            offsets.append({"path": name, "start": info.header_offset + 30 + len(name.encode("ascii"))})
-    with destination.open("rb") as raw, zipfile.ZipFile(destination) as archive:
-        if len(archive.namelist()) != len(entries) + 1:
-            raise ValueError("Unexpected entries in generated ZIP")
-        for item, record in zip(entries, offsets):
-            info = archive.getinfo(item["path"])
-            if info.compress_type != zipfile.ZIP_STORED or info.file_size != item["size"]:
-                raise ValueError("Offline entries must be uncompressed")
-            raw.seek(record["start"])
-            digest, left = hashlib.sha256(), item["size"]
-            while left:
-                data = raw.read(min(left, BLOCK))
-                if not data:
-                    raise ValueError("Truncated package")
-                left -= len(data)
-                digest.update(data)
-            if digest.hexdigest() != item["sha256"]:
-                raise ValueError(f"Offline package integrity failure: {item['path']}")
-    return {**identity, "name": destination.name, "size": destination.stat().st_size,
-            "sha256": sha256(destination), "entries": offsets}
-
-
-def manifest_for(artifact, info, profile):
-    record = {k: info[k] for k in ("version", "sourceCommit", "sourceDirty")}
-    record.update(profile=profile, targetPlatform=HOST, artifact=artifact.name,
-                  sha256=sha256(artifact), size=artifact.stat().st_size)
-    artifact.with_suffix(".manifest.json").write_bytes(json_bytes(record))
-    artifact.with_suffix(".sha256").write_text(f"{record['sha256']}  {artifact.name}\n", encoding="ascii")
-    return record
 
 
 def build(portable, output):
@@ -119,8 +47,8 @@ def build(portable, output):
         archive = Path(stage) / f"Nodu-{version}-base-{HOST}.zip"
         if any((output / file.name).exists() for file in [base, pack, archive]):
             raise ValueError("Base package output already exists")
-        pinned = write_package(source, pack, version)
-        excluded = {OFFLINE / HOST / item["path"] for item in pinned["entries"]}
+        pinned = write_package(source, pack, version, portable / BIN)
+        excluded = {BIN / item["path"] for item in pinned["editor"]}
         excluded.update([MARKER, INFO, OFFLINE / "required.json", Path("OFFLINE-README.txt")])
         base.mkdir()
         for item in portable.rglob("*"):
@@ -128,7 +56,11 @@ def build(portable, output):
             relative = item.relative_to(portable)
             if relative.parts[0].casefold() == "data":
                 raise ValueError("User data must never enter a release")
-            if relative in excluded:
+            if relative in excluded or relative.is_relative_to(BIN / "arduino-clangd"):
+                continue
+            if relative.is_relative_to(OFFLINE / HOST) and relative not in {
+                OFFLINE / HOST / "manifest.json", OFFLINE / HOST / "sources/CORRESPONDING-SOURCES.json"
+            }:
                 continue
             target = base / relative
             if item.is_dir():
@@ -142,8 +74,8 @@ def build(portable, output):
         (base / INFO).write_bytes(json_bytes({**info, "profile": "base", "esp32Package": pinned["sha256"]}))
         (base / OFFLINE / "required.json").write_bytes(json_bytes({"schemaVersion": 1, "hosts": [HOST], "optionalPack": pinned}))
         (base / "OFFLINE-README.txt").write_text(
-            "见微 Nodu · Windows 基础版\r\n\r\nSTM32 工具链已内置。工程、配置和缓存位于 Data。\r\n"
-            f"使用 ESP32-C3 / ESP32-S3 时，在设置中打开 Arduino 存储，导入 {pack.name}。无需解压或联网。\r\n"
+            "见微 Nodu · Windows 基础版\r\n\r\n已内置 K210 和 STM32 开发工具。K210 板需已有兼容的 MaixPy v1 固件。工程、配置和缓存位于 Data。\r\n"
+            f"使用 ESP32-C3 / ESP32-S3 时，在设置中打开 Arduino 存储，按需下载，或断网导入 {pack.name}。无需手动解压。\r\n"
             "ST-LINK 与 CH343 驱动位于 drivers 目录。仅在需要时安装匹配的驱动。\r\n", encoding="utf-8-sig", newline="")
         create_archive = runpy.run_path(str(Path(__file__).with_name("windows-archive.py")))["create_archive"]
         create_archive(base, archive)

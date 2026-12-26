@@ -80,7 +80,7 @@ test('missing or external packages do not allow installation, closing cancels ow
 test('only the base package offers local import, requires confirmation and refreshes on success', async t => {
     const p = await panel(t);
     assert.equal(p.c.button('选择文件…'), undefined);
-    p.data.bundle = 'import'; p.data.pack = { name: 'expected.zip', size: 102400, installed: false, bytes: 0 };
+    p.data.bundle = 'import'; p.data.pack = { name: 'expected.zip', size: 102400, installedSize: 102464, canDownload: false, installed: false, bytes: 0 };
     p.props.choosePack = async () => undefined;
     p.c.render(); assert.equal(p.c.button('准备 ESP32-C3').props.disabled, true);
     p.click('选择文件…'); await p.c.flush(); assert.equal(p.actions.length, 0);
@@ -93,5 +93,24 @@ test('only the base package offers local import, requires confirmation and refre
     assert.equal(p.actions[0].kind, 'import'); assert.equal(p.actions[0].file, '/user/离线文档/ESP32.zip');
     assert.deepEqual(p.completed, p.actions);
     assert.match(p.c.text(), /离线包已导入/); assert.ok(p.c.button('重新导入…'));
+    assert.equal(p.c.button('准备 ESP32-C3').props.disabled, false);
+});
+
+test('optional ESP32 download shows transfer and required space, requires consent and forwards no URL or filename', async t => {
+    const p = await panel(t);
+    assert.equal(p.c.button('下载并安装…'), undefined);
+    p.data.bundle = 'import'; p.data.pack = { name: 'matched.zip', size: 1024 ** 3, installedSize: 2 * 1024 ** 3,
+        installed: false, bytes: 0, canDownload: false };
+    p.c.render(); assert.equal(p.c.button('下载并安装…'), undefined);
+    p.data.pack.canDownload = true; p.c.render();
+    p.click('下载并安装…'); assert.equal(p.actions.length, 0);
+    assert.match(p.c.text(), /GitHub.*matched.zip.*1.00 GiB.*3.00 GiB.*2.00 GiB/);
+    p.click('取消'); assert.equal(p.actions.length, 0);
+    p.click('下载并安装…'); p.data.pack.installed = true; p.data.bundle = 'available';
+    p.click('确认下载并安装 ESP32'); await p.c.flush();
+    assert.equal(p.actions.length, 1); assert.equal(p.actions[0].kind, 'download');
+    assert.deepEqual(Object.keys(p.actions[0]).sort(), ['kind', 'operationId']);
+    assert.deepEqual(p.completed, p.actions);
+    assert.match(p.c.text(), /离线包已安装/); assert.ok(p.c.button('重新下载…'));
     assert.equal(p.c.button('准备 ESP32-C3').props.disabled, false);
 });

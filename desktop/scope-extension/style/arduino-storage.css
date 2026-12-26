@@ -32,6 +32,7 @@
     padding: 9px 0;
     border-top: 1px solid var(--theia-panel-border);
 }
+.nodu-storage-sources { display: flex; flex-direction: column; gap: 6px; }
 .nodu-storage-size, .nodu-storage-total strong { font-variant-numeric: tabular-nums; }
 .nodu-storage-size { text-align: right; white-space: nowrap; }
 .nodu-storage button {
@@ -61,6 +62,7 @@
 .nodu-storage .nodu-storage-error { color: var(--theia-errorForeground); }
 @container (max-width: 415px) {
     .nodu-storage-row { grid-template-columns: minmax(0, 1fr) max-content; gap: 8px; }
+    .nodu-storage-sources { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; }
     .nodu-storage-row button { grid-column: 1 / -1; justify-self: start; }
     .nodu-storage-header, .nodu-storage-progress { flex-wrap: wrap; }
 }

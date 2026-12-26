@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { debuglog } from 'node:util';
 import { checkedArduinoFile, digest, relative, repair } from './nodu-arduino-files';
+import { readPackData } from './nodu-arduino-pack-data';
 import { ArduinoPack, installedArduinoPack, MissingArduinoPack, optionalArduinoPack, PackSource } from './nodu-arduino-pack';
 import { arduinoResources } from './nodu-arduino-paths';
 
@@ -74,8 +75,9 @@ export async function bundledArduinoArchive(root: string, host: string, file: Ar
 }
 
 /** Read the pinned profile itself, independently of any mutable CLI cache. */
-export async function readBundledProfile({ root, manifest }: ArduinoOfflineBundle, record: ArduinoOfflineFile): Promise<Buffer> {
+export async function readBundledProfile({ root, manifest, packSource }: ArduinoOfflineBundle, record: ArduinoOfflineFile): Promise<Buffer> {
     if (record.kind !== 'profile' || record.size > 16 * 1024 ** 2) { throw repair('平台元数据'); }
+    if (packSource?.data) { return readPackData(packSource, record); }
     const name = await checkedArduinoFile(root, `${manifest.host}/${record.path}`, false).catch(() => { throw repair(record.path); });
     if ((await fs.lstat(name).catch(() => undefined))?.size !== record.size) { throw repair(record.path); }
     const bytes = await fs.readFile(name);
@@ -224,7 +226,9 @@ async function seed(home: string, signal: AbortSignal, progress: (text: string) 
             const temporary = join(dirname(target), `.nodu-${randomUUID()}.tmp`);
             try {
                 if (bytes) { await fs.writeFile(temporary, bytes, { flag: 'wx' }); }
-                else {
+                else if (packSource?.data && !isArchive(file)) {
+                    await fs.writeFile(temporary, await readPackData(packSource, file, signal), { flag: 'wx' });
+                } else {
                     const input = await (isArchive(file) && packSource
                         ? bundledArduinoArchive(root, host, file, packSource) : checkedArduinoFile(source, file.path, false, directories))
                         .catch(error => { if (error.code === 'ENOENT') { throw repair(file.path); } throw error; });

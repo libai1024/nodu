@@ -4,62 +4,69 @@ import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join } from 'node:path';
 import { checkedArduinoFile, digest, repair } from './nodu-arduino-files';
-import type { ArduinoOfflineFile, ArduinoOfflineManifest } from './nodu-arduino-offline';
+import { addPackData, CompressedPackIndex, extractEditorFile, PackData, PackEntry } from './nodu-arduino-pack-data';
+import type { ArduinoOfflineManifest } from './nodu-arduino-offline';
 
 export class MissingArduinoPack extends Error {
     constructor(readonly filename: string) {
-        super('请在设置的 Arduino 存储中导入 ' + filename + '，再准备 ESP32 工具。');
+        super('请在设置的 Arduino 存储中下载或导入 ' + filename + '，再准备 ESP32 工具。');
     }
 }
 
-interface PackIndex {
-    schema: 1; version: string; host: string; name: string; size: number; sha256: string; manifestSha256: string;
+interface PackIndex extends CompressedPackIndex {
+    schema: 1 | 2; version: string; host: string; name: string; size: number; sha256: string; manifestSha256: string;
     entries: { path: string; start: number }[];
 }
 export interface ArduinoPack {
     name: string; size: number; sha256: string;
-    entries: { file: ArduinoOfflineFile; start: number }[];
+    entries: PackEntry[];
+    data?: PackData;
 }
-export interface PackSource { home: string; prefix: string }
+export function installedPackSize(pack: ArduinoPack): number {
+    return pack.entries.reduce((total, entry) => total + entry.file.size, 64); // .verified receipt
+}
+export interface PackSource { home: string; prefix: string; data?: PackData }
 const missing = (error: NodeJS.ErrnoException): undefined => { if (error.code !== 'ENOENT') { throw error; } };
 const invalid = (): never => { throw repair('ESP32 离线包描述'); };
-const previous = (home: string, pack: ArduinoPack): PackSource => ({ home, prefix: 'offline-packs/' + pack.sha256 });
+const previous = (home: string, pack: ArduinoPack): PackSource => ({ home, prefix: 'offline-packs/' + pack.sha256, data: pack.data });
 
 /** The trusted base installation fixes the version, host, complete ZIP digest and the
  * ranges of the original, uncompressed tool archives. No path comes from a user ZIP. */
 export async function optionalArduinoPack(root: string, manifest: ArduinoOfflineManifest, contents: string): Promise<ArduinoPack | undefined> {
     const path = join(root, 'required.json'), stat = await fs.lstat(path).catch(missing);
     if (!stat) { return; }
-    if (!stat.isFile() || stat.size > 256 * 1024) { return invalid(); }
+    if (!stat.isFile() || stat.size > 2 * 1024 * 1024) { return invalid(); }
     const record = JSON.parse(await fs.readFile(path, 'utf8')) as { optionalPack?: PackIndex };
     const pack = record.optionalPack;
     if (pack === undefined) { return; }
     const version = createRequire(__filename)('@scope/studio-extension/package.json').version;
     const files = new Map(manifest.files.filter(f => f.kind === 'package' || f.kind === 'cli').map(f => [f.path, f]));
-    if (!pack || pack.schema !== 1 || pack.version !== version || pack.host !== manifest.host
+    if (!pack || ![1, 2].includes(pack.schema) || pack.version !== version || pack.host !== manifest.host
         || pack.name !== 'Nodu-' + version + '-esp32-' + manifest.host + '.zip'
         || !/^[a-f0-9]{64}$/.test(pack.sha256) || createHash('sha256').update(contents).digest('hex') !== pack.manifestSha256
         || !Number.isSafeInteger(pack.size) || pack.size <= 0 || pack.size > 4 * 1024 ** 3
         || !Array.isArray(pack.entries) || !files.size || pack.entries.length !== files.size) { return invalid(); }
     let end = 0;
-    const entries = pack.entries.map(entry => {
+    const entries: PackEntry[] = pack.entries.map(entry => {
         const file = files.get(entry?.path);
-        if (!file || !/^(?:cli|downloads\/packages)\/[\w.+-]+\.zip$/.test(file.path)
+        if (!file || !/^(?:cli|downloads\/packages)\/[\w.+-]+\.(?:zip|tar\.gz)$/.test(file.path)
             || !Number.isSafeInteger(entry.start) || entry.start < end || !file.size
             || entry.start + file.size > pack.size) { return invalid(); }
         files.delete(entry.path);
         end = entry.start + file.size;
         return { file, start: entry.start };
     });
-    return { name: pack.name, size: pack.size, sha256: pack.sha256, entries };
+    const data = pack.schema === 2 ? addPackData(manifest, pack, entries, end) : undefined;
+    return { name: pack.name, size: pack.size, sha256: pack.sha256, entries, data };
 }
 
 async function stamp(source: PackSource, pack: ArduinoPack): Promise<string> {
     const hash = createHash('sha256').update(pack.sha256);
-    for (const { file } of pack.entries) {
-        const path = await checkedArduinoFile(source.home, source.prefix + '/' + file.path, false);
+    const directories = new Map<string, Promise<void>>();
+    for (const { file, executable } of pack.entries) {
+        const path = await checkedArduinoFile(source.home, source.prefix + '/' + file.path, false, directories);
         const stat = await fs.lstat(path);
-        if (stat.size !== file.size || stat.nlink !== 1) { return ''; }
+        if (stat.size !== file.size || stat.nlink !== 1 || executable && process.platform !== 'win32' && !(stat.mode & 0o100)) { return ''; }
         hash.update(JSON.stringify([file.path, stat.size, stat.mtimeMs, stat.ctimeMs, stat.ino]));
     }
     return hash.digest('hex');
@@ -74,6 +81,22 @@ export async function installedArduinoPack(home: string, pack: ArduinoPack): Pro
         if ((await fs.readFile(receipt, 'utf8')) === await stamp(source, pack)) { return source; }
     } catch { /* Missing, redirected or incomplete. The settings page can offer a retry. */ }
     return undefined;
+}
+
+/** The editor's native binaries live in writable storage. A receipt alone
+ * cannot authorize a process launch, even if a user copied a valid receipt. */
+export async function verifiedPackEditor(home: string, pack: ArduinoPack): Promise<string> {
+    const installed = await installedArduinoPack(home, pack);
+    if (!installed?.data) { throw new MissingArduinoPack(pack.name); }
+    const signal = new AbortController().signal;
+    for (const { file, executable } of pack.entries) {
+        if (!executable && file.path !== 'editor/ARDUINO-LANGUAGE-TOOLS.json') { continue; }
+        const name = await checkedArduinoFile(home, installed.prefix + '/' + file.path, false);
+        if (await digest(name, signal) !== file.sha256) {
+            throw new Error('ESP32 编辑工具已损坏，请重新下载或导入 ' + pack.name + '。');
+        }
+    }
+    return join(home, installed.prefix, 'editor');
 }
 
 /** Caller owns the Arduino home lock. First verify the selected file using one open
@@ -113,9 +136,16 @@ export async function importArduinoPack(home: string, selected: string, pack: Ar
         signal.throwIfAborted();
         staging = await fs.mkdtemp(join(home, '.esp32-install-'));
         let index = 0;
-        for (const { file, start } of pack.entries) {
-            progress('正在导入 ESP32 离线资源 ' + (++index) + ' / ' + pack.entries.length);
-            await read(start, file.size, file.sha256, await checkedArduinoFile(staging, file.path, true));
+        const directories = new Map<string, Promise<void>>();
+        for (const entry of pack.entries) {
+            signal.throwIfAborted();
+            const { file, start } = entry;
+            if (++index <= 15 || index % 20 === 0 || index === pack.entries.length) {
+                progress('正在导入 ESP32 离线资源 ' + index + ' / ' + pack.entries.length);
+            }
+            const target = await checkedArduinoFile(staging, file.path, true, directories);
+            if (entry.packed) { await extractEditorFile(source, entry, target, signal); }
+            else { await read(start, file.size, file.sha256, target); }
         }
         const destination = previous(home, pack);
         await checkedArduinoFile(home, 'offline-packs/.probe', true);

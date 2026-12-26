@@ -93,6 +93,7 @@ Usage: node scripts/package-electron.cjs [--arch universal|arm64|x64]
   --arch arm64|x64   single-arch signed .app + zip + DMG (macOS).
   --prepare     build isolated JS/Electron workspaces without assembling runtime assets.
   --profile stm32   macOS/Windows STM32 offline edition; full remains the default.
+  --profile base    macOS arm64 K210 + STM32 edition and companion ESP32 ZIP.
   --profile esp32-validation   Windows local hardware validation directory only; never a release archive.
   --help        show this text.`);
     process.exit(0);
@@ -100,11 +101,14 @@ Usage: node scripts/package-electron.cjs [--arch universal|arm64|x64]
 
 const host = process.platform;
 const packageProfile = values.profile || 'full';
-if (!['full', 'stm32', 'esp32-validation'].includes(packageProfile)) { fail(`unsupported package profile ${packageProfile}`); }
+if (!['full', 'stm32', 'base', 'esp32-validation'].includes(packageProfile)) { fail(`unsupported package profile ${packageProfile}`); }
 try { validateProfileHost(packageProfile, host); } catch (error) { fail(error.message); }
 const validationOnly = packageProfile === 'esp32-validation';
 const includeArduino = packageProfile !== 'stm32';
 function validateProfileHost(profile, platform) {
+    if (profile === 'base' && platform !== 'darwin') {
+        throw new Error('Use windows-esp32-pack.py to split the full Windows package.');
+    }
     if (profile === 'esp32-validation' && platform !== 'win32') {
         throw new Error('portable ESP32 validation currently targets Windows only');
     }
@@ -113,7 +117,7 @@ function validateProfileHost(profile, platform) {
     }
 }
 function macArtifactStem(version, arch, profile) {
-    return `Nodu-${version}${profile === 'stm32' ? '-stm32' : ''}-mac-${arch}`;
+    return `Nodu-${version}${profile === 'stm32' ? '-stm32' : profile === 'base' ? '-base' : ''}-mac-${arch}`;
 }
 // Local hardware acceptance may exercise verified runtimes with unfinished
 // corresponding-source coverage. Default/full releases must still fail closed.
@@ -122,6 +126,7 @@ if (require.main === module && !['darwin', 'win32'].includes(host)) {
     fail(`unsupported package host platform ${host}`);
 }
 const targetArch = values.arch || (host === 'darwin' ? 'universal' : 'x64');
+if (packageProfile === 'base' && targetArch !== 'arm64') { fail('--profile base requires --arch arm64'); }
 const thinArchs = targetArch === 'universal' ? ['arm64', 'x64'] : [targetArch];
 if (host === 'darwin' && !['universal', 'arm64', 'x64'].includes(targetArch)) {
     fail(`unsupported --arch ${targetArch} on macOS (universal|arm64|x64)`);
@@ -1106,7 +1111,7 @@ function isMachO(file) {
     } finally { fs.closeSync(fd); }
 }
 
-function signAppDarwin(appPath) {
+function signAppDarwin(appPath, output) {
     const files = [];
     const walk = dir => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -1130,6 +1135,7 @@ function signAppDarwin(appPath) {
     require('./package-arduino-language.cjs').refreshManifests(appPath);
     arduinoTools.refreshManifests(appPath);
     tutorTools.refreshManifests(appPath);
+    if (packageProfile === 'base') require('./macos-esp32-pack.cjs').splitMacResources(appPath, output, packageRoot);
     const nestedApps = [];
     const findApps = dir => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -1330,26 +1336,53 @@ function sourceIdentity() {
     }
 }
 
+function verifyMacImage(file, verify = image => execFileSync('hdiutil', ['verify', image],
+    { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, maxBuffer: 2 * 1024 * 1024 })) {
+    try { verify(file); }
+    catch (error) {
+        if (!/resource (?:busy|temporarily unavailable)|资源暂时不可用|資源暫時無法使用/i.test(error.stderr || error.message)) throw error;
+        // diskimages-helper may still hold the just-created image open. Verify
+        // a private copy and require that its bytes match the final image.
+        const dir = fs.mkdtempSync(path.join(path.dirname(file), '.verify-'));
+        const snapshot = path.join(dir, 'image.dmg');
+        try {
+            fs.copyFileSync(file, snapshot, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
+            verify(snapshot);
+            if (sha256File(snapshot) !== sha256File(file)) throw new Error('Disk image changed during verification');
+        } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    }
+}
+
 function writeMacArtifacts(appPath, arch) {
-    auditMinOs(appPath);
-    signAppDarwin(appPath);
     fs.mkdirSync(distDir, { recursive: true });
+    const staging = fs.mkdtempSync(path.join(distDir, '.mac-'));
+    try {
+        buildMacArtifacts(appPath, arch, staging);
+        for (const file of fs.readdirSync(staging)) {
+            fs.renameSync(path.join(staging, file), path.join(distDir, file));
+        }
+    } finally { fs.rmSync(staging, { recursive: true, force: true }); }
+}
+
+function buildMacArtifacts(appPath, arch, output) {
+    auditMinOs(appPath);
+    signAppDarwin(appPath, output);
     const stem = macArtifactStem(applicationVersion, arch, packageProfile);
-    const zip = path.join(distDir, `${stem}.zip`);
+    const zip = path.join(output, `${stem}.zip`);
     fs.rmSync(zip, { force: true });
     execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent',
         appPath, zip]);
     // A plain drag-to-install image keeps installation independent of shell
     // scripts, administrator rights and project/user configuration.
     const imageRoot = fs.mkdtempSync(path.join(packageRoot, 'dmg-'));
-    const dmg = path.join(distDir, `${stem}.dmg`);
+    const dmg = path.join(output, `${stem}.dmg`);
     try {
         execFileSync('ditto', [appPath, path.join(imageRoot, 'Nodu.app')]);
         fs.symlinkSync('/Applications', path.join(imageRoot, 'Applications'));
         fs.rmSync(dmg, { force: true });
         execFileSync('hdiutil', ['create', '-volname', `Nodu ${applicationVersion}`,
             '-srcfolder', imageRoot, '-ov', '-format', 'UDZO', dmg], { stdio: 'inherit' });
-        execFileSync('hdiutil', ['verify', dmg], { stdio: 'inherit' });
+        verifyMacImage(dmg);
     } finally {
         fs.rmSync(imageRoot, { recursive: true, force: true });
     }
@@ -1369,12 +1402,12 @@ function writeMacArtifacts(appPath, arch) {
         runtimeResources: runtimeResourcesStamp(),
         generatedAt: new Date().toISOString(),
     };
-    fs.writeFileSync(path.join(distDir, `${stem}.manifest.json`),
+    fs.writeFileSync(path.join(output, `${stem}.manifest.json`),
         JSON.stringify(manifest, null, 2) + '\n');
-    fs.writeFileSync(path.join(distDir, `${stem}.sha256`),
+    fs.writeFileSync(path.join(output, `${stem}.sha256`),
         artifacts.map(item => `${item.sha256}  ${item.name}`).join('\n') + '\n');
-    console.log(`package-electron: ${rel(zip)}`);
-    console.log(`package-electron: ${rel(dmg)}`);
+    console.log(`package-electron: ${path.basename(zip)}`);
+    console.log(`package-electron: ${path.basename(dmg)}`);
 }
 
 async function packageWindows() {
@@ -1523,7 +1556,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-    validateProfileHost, macArtifactStem,
+    validateProfileHost, macArtifactStem, verifyMacImage,
     canonicalJs, canonizeJsForMerge, normalizeNativeModuleKeys, computeStamp, computeInstallStamp, included, copyCliResources,
     isMachO, isPeX64, keepBinDirs, resolveNpmCli, prepareUniversalLicenses, ignorePackagedPath, assertZipHeader, writeWindowsPortableFiles,
     CLI_INPUTS, BUNDLED_PLUGIN_DIRS, REQUIRED_PLUGIN_INPUTS, copyBundledPlugins,

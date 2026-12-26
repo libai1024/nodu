@@ -13,9 +13,9 @@ const version = fs.readFileSync(path.resolve(__dirname, '../../VERSION'), 'utf8'
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
-function verifyLanguageTools() {
+function verifyLanguageTools(bin = path.join(resources, 'bin/win32-x64')) {
     const source = path.resolve(__dirname, '../scope-extension/resources/arduino/language/tools.json');
-    const bin = path.join(resources, 'bin/win32-x64'), language = path.join(resources, 'arduino/language');
+    const language = path.join(resources, 'arduino/language');
     const catalog = readJson(source), actual = readJson(path.join(bin, 'ARDUINO-LANGUAGE-TOOLS.json'));
     assert.deepEqual(readJson(path.join(language, 'tools.json')), catalog);
     assert.equal(actual.host, 'win32-x64');
@@ -84,7 +84,12 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
             const after = await service.storage();
             assert.equal(after.bundle, 'available');
             assert.equal(after.pack.installed, true);
-            assert.equal(after.pack.bytes, archives.report.bytes + 64);
+            const pin = require('./k210-offline-smoke.cjs').verifyBase(app, 'win32-x64');
+            const expected = archives.report.bytes + pin.data.size + pin.editor.reduce((n, item) => n + item.size, 0) + 64;
+            assert.equal(after.pack.bytes, expected);
+            assert.equal(after.pack.installedSize, expected);
+            assert.equal(after.pack.canDownload, true);
+            report.languageTools = verifyLanguageTools(path.join(home, 'offline-packs', pin.sha256, 'editor'));
             assert.equal(archives.report.samples.length, 0, 'Importing must not run CLI');
             assert.deepEqual(fs.readFileSync(sketch), original);
             report.missingPack = pending.missingPack;
@@ -156,9 +161,12 @@ async function exerciseArm(report) {
     assert.equal(checked.builtinStorage, 'in-place');
     assert.equal(digest(path.join(toolkit, 'toolkit.json')), arm.projects.digest);
     assert.equal(size(toolkit), checked.totalBytes + fs.statSync(path.join(toolkit, 'toolkit.json')).size);
+    assert.equal(size(process.env.NODU_ARDUINO_HOME), 0);
     arm.dataBytes = size(data);
     arm.totalBytes = report.installedBytes + arm.dataBytes;
     report.arm = arm;
+    report.k210 = await require('./k210-offline-smoke.cjs').inspectK210(app, process.env.NODU_PROJECTS_DIR, process.env.NODU_ARDUINO_HOME);
+    delete process.env.NODU_PROFILE_DIR;
     console.log('STM32 offline compilation passed', JSON.stringify(arm.projects), arm.dataBytes, arm.sharedToolkitBytes);
 }
 
@@ -171,7 +179,7 @@ async function main() {
     assert.equal(info.profile, packFile ? 'base' : 'full');
     require('./package-stm32.cjs').validateToolkit(path.join(resources, 'toolkits/stm32/win32-x64'));
     const { bytes: installedBytes, breakdown: installation } = measureInstallation(root);
-    const languageTools = verifyLanguageTools();
+    const languageTools = packFile ? undefined : verifyLanguageTools();
     assert.ok(installation.armGnu && installation.stm32Other && installation.arduinoLanguage && installation.drivers);
     assert.equal(Object.values(installation).reduce((sum, n) => sum + n, 0), installedBytes);
     const initial = { version, profile: info.profile, commit: info.sourceCommit, installedBytes, installation, languageTools };
@@ -180,10 +188,11 @@ async function main() {
     process.env.NODU_ARDUINO_OFFLINE_BUNDLES = path.join(resources, 'arduino/offline');
     if (packFile) {
         assert.ok(path.isAbsolute(packFile));
+        require('./k210-offline-smoke.cjs').verifyBase(app, 'win32-x64');
+        await exerciseArm(initial);
         const forward = await exercise(root, 'esp32c3', installedBytes, packFile);
         assert.equal(installation.esp32Archives, 0);
         const report = { ...initial, ...forward };
-        await exerciseArm(report);
         fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n');
         console.log('Base import, offline C3/S3 and reopen passed.');
         return;

@@ -105,7 +105,7 @@ export class NoduArduinoModel implements ArduinoClient {
     }
     async maintenanceCompleted(action: ArduinoMaintenance): Promise<void> {
         if (!this.path || !this.project || this.project.path !== this.path || action.kind === 'clean') { return; }
-        if (action.kind === 'import') {
+        if (action.kind === 'import' || action.kind === 'download') {
             if (this.project.missingPack) {
                 this.project = { ...this.project, ready: false, missingPack: undefined };
                 this.error = ''; this.fire();

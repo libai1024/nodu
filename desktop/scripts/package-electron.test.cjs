@@ -435,3 +435,27 @@ test('all desktop profiles (including stm32) require and bundle both vscode-clan
         fs.rmSync(root, { recursive: true, force: true });
     }
 });
+
+test('the base macOS artifact has its own name and Windows uses its portable splitter', () => {
+    const p = require('./package-electron.cjs');
+    assert.doesNotThrow(() => p.validateProfileHost('base', 'darwin'));
+    assert.throws(() => p.validateProfileHost('base', 'win32'), /windows-esp32-pack/);
+    assert.equal(p.macArtifactStem('2.1.0', 'arm64', 'base'), 'Nodu-2.1.0-base-mac-arm64');
+});
+
+test('a locked disk image is verified on an identical snapshot, with no integrity failure suppressed', t => {
+    const { verifyMacImage } = require('./package-electron.cjs');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-verify-image-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const image = path.join(root, 'app.dmg');
+    fs.writeFileSync(image, 'release');
+    const verify = snapshot => {
+        if (snapshot === image) throw Object.assign(new Error('unable to verify'), { stderr: 'Resource temporarily unavailable' });
+        assert.equal(fs.readFileSync(snapshot, 'utf8'), 'release');
+    };
+    verifyMacImage(image, verify);
+    assert.throws(() => verifyMacImage(image, () => { throw Error('CRC error'); }), /CRC error/);
+    assert.throws(() => verifyMacImage(image, file => { verify(file); throw Error('damaged snapshot'); }), /damaged snapshot/);
+    assert.throws(() => verifyMacImage(image, file => { verify(file); fs.writeFileSync(image, 'changed'); }), /changed during/);
+    assert.deepEqual(fs.readdirSync(root), ['app.dmg']);
+});
