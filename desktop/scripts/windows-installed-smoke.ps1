@@ -38,7 +38,7 @@ try {
     $quoted = $arguments | ForEach-Object { '"' + $_ + '"' }
     $proc = Start-Process $app -ArgumentList $quoted -PassThru -Wait -RedirectStandardOutput "$log.out" -RedirectStandardError "$log.err"
     Get-Content "$log.out","$log.err" -Tail 75
-    if ($proc.ExitCode -or !(Test-Path -LiteralPath $Report)) { throw "Installed C3/S3 compilation failed ($($proc.ExitCode))" }
+    if ($proc.ExitCode -or !(Test-Path -LiteralPath $Report)) { throw "Installed ESP32 / STM32 verification failed ($($proc.ExitCode))" }
     if ($LanguageReport) {
         # Profile measurements above must not include the LSP's test projects or caches.
         $env:NODU_ARDUINO_HOME = Join-Path $Destination 'Data\arduino'

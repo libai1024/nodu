@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::proto::{Failure, Outcome};
 use crate::util::{read_json, sha256_file, str_field, write_json};
@@ -207,16 +208,34 @@ impl Toolkit {
         Ok(json!({"text": String::from_utf8_lossy(&bytes)}))
     }
 
-    /// Existence and size of every file. [`CheckLevel::Full`] also hashes them.
+    /// Checks file sizes and optionally consults the last successful full check.
+    ///
+    /// [`CheckLevel::Full`] always hashes the files and updates the supplied cache.
+    /// A quick check can reuse its timestamp when the installation, manifest and
+    /// observed modification times match. This is a history hint, not a new hash check.
     pub fn check(&self, level: CheckLevel, cache: Option<&Path>) -> Value {
         let full = level == CheckLevel::Full;
         let files = self.files();
+        // Same toolkit versions may ship different subsets. Bind the observations
+        // to the parsed manifest, which fixes the ordered paths, sizes and digests.
+        let mut state = cache
+            .and_then(|_| serde_json::to_vec(&self.manifest).ok())
+            .map(Sha256::new_with_prefix);
         let mut missing = Vec::new();
         let mut damaged = Vec::new();
         for (rel, size, sha) in &files {
             let path = self.root.join(rel);
             match std::fs::metadata(&path) {
-                Ok(meta) if meta.len() == *size => {
+                Ok(meta) if meta.is_file() && meta.len() == *size => {
+                    state = state.and_then(|mut state| {
+                        let modified = meta
+                            .modified()
+                            .ok()?
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .ok()?;
+                        state.update(modified.as_nanos().to_le_bytes());
+                        Some(state)
+                    });
                     if full && sha256_file(&path).ok().as_deref() != Some(sha.as_str()) {
                         damaged.push(rel.clone());
                     }
@@ -226,7 +245,7 @@ impl Toolkit {
             }
         }
         let ok = !files.is_empty() && missing.is_empty() && damaged.is_empty();
-        let report = json!({
+        let mut report = json!({
             "ok": ok,
             "full": full,
             "version": self.version(),
@@ -242,17 +261,41 @@ impl Toolkit {
             "problemCount": missing.len() + damaged.len(),
             "checkedAt": crate::util::iso_now(),
         });
-        if full && let Some(cache) = cache {
-            let _ = write_json(cache, &report);
+        if let Some(cache) = cache {
+            let stamp = state.map(|hash| crate::util::hex(&hash.finalize()));
+            if full {
+                let mut stored = report.clone();
+                stored["fileStateSha256"] = json!(stamp);
+                let _ = write_json(cache, &stored);
+            } else if ok
+                && let Some(stamp) = stamp
+                && let Some(verified_at) = self.verified_at(cache, &stamp)
+            {
+                report["full"] = json!(true);
+                report["checkedAt"] = json!(verified_at);
+                report["fullCheckedAt"] = json!(verified_at);
+            }
         }
         report
     }
+
+    fn verified_at(&self, cache: &Path, stamp: &str) -> Option<String> {
+        let record = read_json(cache).ok()?;
+        if record["full"] != true
+            || record["ok"] != true
+            || record["version"].as_str()? != self.version()
+            || record["root"].as_str()? != self.root.to_str()?
+            || record["fileStateSha256"].as_str()? != stamp
+        {
+            return None;
+        }
+        let time = record["checkedAt"].as_str()?;
+        (!time.is_empty()).then(|| time.to_owned())
+    }
 }
 
-/// Returns the cached full-check report if it matches this toolkit version.
+/// Rechecks the files before returning a matching successful full-check report.
 pub fn cached_full_check(cache: &Path, toolkit: &Toolkit) -> Option<Value> {
-    let report = read_json(cache).ok()?;
-    (report.get("version").and_then(Value::as_str) == Some(toolkit.version())
-        && report.get("ok").and_then(Value::as_bool) == Some(true))
-    .then_some(report)
+    let report = toolkit.check(CheckLevel::Quick, Some(cache));
+    (report["full"] == true).then_some(report)
 }

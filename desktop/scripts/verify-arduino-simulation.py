@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Independently check both freshly exported Nodu offline acceptance fixtures."""
+"""Independently verify the two Nodu exports from one isolated acceptance run."""
 import hashlib
 import json
 from pathlib import Path
@@ -20,7 +20,7 @@ def tree(files):
     return digest({name: sha(files[name]) for name in sorted(files)})
 
 
-def verify(evidence, case, both):
+def verify(evidence, case, both, layout="offline"):
     chip = case['chip']
     size = {'esp32c3': 4, 'esp32s3': 8}[chip] * 1024**2
     receipt, export = case['compile']['receipt'], case['simulation']
@@ -56,7 +56,14 @@ def verify(evidence, case, both):
     assert provenance['buildStatus'] == 'succeeded'
     assert provenance['noduInputDigest'] == receipt['inputDigest']
     # Resolve only files fixed by this fixture, never paths selected by a ZIP.
-    project = evidence.parent / 'projects with spaces' / ('offline_' + chip)
+    if layout == 'offline':
+        project = evidence.parent / 'projects with spaces' / ('offline_' + chip)
+    else:
+        prefix = {'package': 'nodu_sim_', 'service': 'service_'}[layout]
+        project = evidence / (prefix + chip)
+        assert provenance['inputSnapshotId'] == case['snapshot']['id']
+        assert provenance['noduArtifactDigest'] == receipt['bundle']
+        assert provenance['dependencyDigest'] == case['snapshot']['dependencyDigest']
     sources = {'source/' + name: (project / name).read_bytes() for name in (
         '.gitignore', 'nodu.json', project.name + '.ino', 'sketch.yaml')}
     assert sorted(sources) == sorted(provenance['sourceFiles'])
@@ -64,6 +71,7 @@ def verify(evidence, case, both):
     assert tree(sources) == provenance['sourceDigest']
     assert files[manifest['dependencies']['lockPath']] == roles['dependency-lock']
     packages = json.loads(roles['dependency-lock'])['packages']
+    assert all(p['name'] != 'forged' for p in packages)
     assert digest(packages) == provenance['dependencyDigest'] == receipt['dependencyDigest']
     assert len([p for p in packages if p['provider'] == 'library']) == 11
     tools = {p['name'] for p in packages if p['provider'] == 'tool'}
@@ -85,9 +93,26 @@ def verify(evidence, case, both):
 
 
 if __name__ == '__main__':
-    if not __debug__ or len(sys.argv) != 2:
-        raise SystemExit('Use python3 -I verify-arduino-simulation.py <evidence directory> without -O')
+    if not __debug__ or len(sys.argv) not in (2, 3):
+        raise SystemExit('Use python3 -I verify-arduino-simulation.py <evidence directory> [package|service] without -O')
     folder = Path(sys.argv[1]).resolve()
-    cases = json.loads((folder / 'result.json').read_bytes())['cases']
-    assert sorted(c['chip'] for c in cases) == ['esp32c3', 'esp32s3']
-    print(json.dumps([verify(folder, case, i == 1) for i, case in enumerate(cases)]))
+    report = json.loads((folder / 'result.json').read_bytes())
+    if len(sys.argv) == 2:
+        cases = report['cases']
+        assert sorted(c['chip'] for c in cases) == ['esp32c3', 'esp32s3']
+        checks = [verify(folder, case, i == 1) for i, case in enumerate(cases)]
+    else:
+        mode = sys.argv[2]
+        assert mode in ('package', 'service') and report['consumerMode'] == 'nodu-only'
+        cases = report['builds']
+        assert [c['chip'] for c in cases] == ['esp32c3', 'esp32s3']
+        checks = []
+        for case in cases:
+            built = case['compile']
+            assert built['buildToken'] == built['receipt']['buildId']
+            assert built['receipt']['inputDigest'] == case['snapshot']['inputDigest']
+            # Both targets have been pre-installed in these two external CLI fixtures.
+            record = dict(case, ok=built['ok'], buildFqbn=built['receipt']['configuration'],
+                          simulation=case['export'])
+            checks.append(verify(folder, record, True, mode))
+    print(json.dumps(checks))

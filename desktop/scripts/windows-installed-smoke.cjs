@@ -131,6 +131,31 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
     return report;
 }
 
+async function exerciseArm(report) {
+    const { inspectArm, inspectProjects } = require('./stm32-arm-smoke.cjs');
+    const { NoduEmbeddedServer } = require('./packaged-arduino-acceptance-loader.cjs')(app);
+    const { configurePortableProfile } = require(path.join(app, 'scripts/portable-profile.cjs'));
+    const toolkit = path.join(resources, 'toolkits/stm32/win32-x64');
+    // Use a new directory within this disposable installation. Keep the first-use
+    // measurements for Arduino and STM32 independent of one another.
+    const scratch = fs.mkdtempSync(path.join(root, 'Arm-'));
+    fs.copyFileSync(path.join(root, 'NoduPortable.json'), path.join(scratch, 'NoduPortable.json'));
+    delete process.env.NODU_PROFILE_DIR;
+    const data = configurePortableProfile({
+        executable: path.join(scratch, 'Nodu.exe'), app: { isPackaged: true, setPath() {} }
+    });
+    assert.equal(size(data), 0);
+    const arm = inspectArm(path.join(toolkit, 'arm-gnu'), path.join(resources, 'stm32/chips'));
+    assert.deepEqual(arm, readJson(process.env.NODU_ARM_REFERENCE), 'Arm binaries must match the original SDK');
+    arm.matchesReference = true;
+    arm.projects = await inspectProjects(NoduEmbeddedServer, process.env.NODU_PROJECTS_DIR, toolkit);
+    arm.sharedToolkitBytes = size(path.join(process.env.NODU_DACIR_HOME, 'toolkits'));
+    arm.dataBytes = size(data);
+    arm.totalBytes = report.installedBytes + arm.dataBytes;
+    report.arm = arm;
+    console.log('STM32 offline compilation passed', JSON.stringify(arm.projects), arm.dataBytes, arm.sharedToolkitBytes);
+}
+
 async function main() {
     const info = JSON.parse(fs.readFileSync(path.join(app, 'build-info.json'), 'utf8'));
     assert.equal(info.sourceCommit, process.env.GITHUB_SHA);
@@ -152,6 +177,7 @@ async function main() {
         const forward = await exercise(root, 'esp32c3', installedBytes, packFile);
         assert.equal(installation.esp32Archives, 0);
         const report = { ...initial, ...forward };
+        await exerciseArm(report);
         fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n');
         console.log('Base import, offline C3/S3 and reopen passed.');
         return;
@@ -171,6 +197,7 @@ async function main() {
     const forward = await exercise(root, 'esp32c3', installedBytes);
     assert.equal(installation.esp32Archives, forward.offlineArchives.bytes);
     const report = { ...initial, ...forward, reverse };
+    await exerciseArm(report);
     fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n');
     console.log('Both cold orders and reopen passed.');
 }

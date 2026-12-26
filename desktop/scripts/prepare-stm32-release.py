@@ -19,6 +19,7 @@ REPO = HERE.parent.parent
 LOCK = json.loads((HERE / 'stm32-release.lock.json').read_text())
 SDK = json.loads((HERE / 'stm32-sdk.lock.json').read_text())
 ASSETS = {a['id']: a for a in LOCK['assets']}
+ARM_LIBRARIES = json.loads((HERE / 'stm32-arm-multilib.json').read_text())
 
 
 def digest(p):
@@ -95,6 +96,14 @@ def run(args, cwd=None, env=None, log=None):
 
 
 def arm_subset(source, dest):
+    for directory in ARM_LIBRARIES['cortexM']:
+        for prefix, required in [('lib/gcc/arm-none-eabi/' + ARM_LIBRARIES['gcc'], ['libgcc.a', 'crtbegin.o', 'crtend.o']),
+                                 ('arm-none-eabi/lib', ['libc.a', 'libc_nano.a', 'libg_nano.a', 'libm.a',
+                                                        'libnosys.a', 'crt0.o', 'nano.specs', 'nosys.specs'])]:
+            for name in required:
+                library = source / prefix / directory / name
+                if not library.is_file():
+                    raise ValueError('Missing Cortex-M runtime file: ' + str(library))
     tools = 'addr2line ar as c++filt cpp gcc gcc-ar gcc-nm gcc-ranlib gdb ld nm objcopy objdump ranlib readelf size strings strip'.split()
     for tool in tools:
         copy(source / 'bin' / ('arm-none-eabi-' + tool), dest / 'bin' / ('arm-none-eabi-' + tool))
@@ -106,17 +115,18 @@ def arm_subset(source, dest):
         copy(source / rel, dest / rel)
     for rel in ['lib/gcc/arm-none-eabi/14.2.1', 'arm-none-eabi/include', 'arm-none-eabi/lib']:
         copy(source / rel, dest / rel)
-    # Only C, Cortex-M3 and Cortex-M4F target libraries are used in Nodu 0.2.2.
+    # Match the development C toolchain and the current Cortex-M target profiles.
     shutil.rmtree(dest / 'arm-none-eabi/include/c++', ignore_errors=True)
-    multilibs = ['thumb/v7-m/nofp', 'thumb/v7e-m+fp/hard']
+    multilibs = ARM_LIBRARIES['cortexM']
     for prefix in ['lib/gcc/arm-none-eabi/14.2.1', 'arm-none-eabi/lib']:
         root = dest / prefix
         for p in sorted(root.rglob('*'), key=lambda p: len(p.parts), reverse=True):
             rel = p.relative_to(root).as_posix()
-            keep = not (rel == 'arm' or rel.startswith('arm/') or p.name.startswith(('libstdc++', 'libsupc++', 'libgfortran')))
+            keep = not (rel == 'arm' or rel.startswith('arm/'))
             if rel == 'thumb' or rel.startswith('thumb/'):
                 keep = any(rel == m or rel.startswith(m + '/') or m.startswith(rel + '/') for m in multilibs)
-            if rel.split('/')[0] in ['finclude', 'plugin', 'install-tools']:
+            if rel.split('/')[0] in ['plugin', 'install-tools'] or p.name.startswith(
+                    ('finclude', 'libstdc++', 'libsupc++', 'libgfortran', 'libcaf_single')):
                 keep = False
             if not keep:
                 shutil.rmtree(p) if p.is_dir() else p.unlink(missing_ok=True)
@@ -259,7 +269,7 @@ def main():
             a = ASSETS[key]
             copy(args.cache / a['name'], out / 'sources' / a['name'])
             source_archives.append({'path': 'sources/' + a['name'], 'sha256': a['sha256'], 'upstream': a['url']})
-        for name in ['prepare-stm32-release.py', 'stm32-release.lock.json', 'stm32-sdk.lock.json']:
+        for name in ['prepare-stm32-release.py', 'stm32-release.lock.json', 'stm32-sdk.lock.json', 'stm32-arm-multilib.json']:
             copy(HERE / name, out / 'sources' / name)
         (out / 'licenses/README.txt').write_text(
             f'Nodu STM32 toolkit {LOCK["version"]} (darwin-arm64)\n'

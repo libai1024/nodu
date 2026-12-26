@@ -105,6 +105,21 @@ node scripts/package-windows-installer.cjs --portable dist/split/Nodu-Base-win32
 
 执行脚本：`npm run test:arduino-package`。冷启动实际编译脚本：`arduino-offline.e2e.cjs`。正式安装包与物理 USB 烧录仍需各自验收，源码包或本地脚本测试不能替代它们。
 
+### 仿真导出的独立验证
+
+受管环境请优先用上述离线验收的 `--simulation`。它覆盖先后补装两种芯片和回收下载归档后的导出。另有两项 Apple Silicon 测试检查外部 CLI 的双目标环境，分别覆盖导出模块和真实 RPC 连接、失败构建、取消和断开。它们使用 APFS 克隆，每次在已存在的父目录下创建全新证据目录。已有目录将被拒绝，包括上次失败的目录。
+
+在 desktop 目录先编译扩展。下列命令假设已设置 `NODU_ARDUINO_CLI` 指向 CLI 1.5.1，`NODU_SIM_SEED_HOME` 指向双目标已安装的只读测试副本，含 data、downloads 及该环境需要的 tools/ctags。外部 CLI 测试要保留 downloads/packages 中匹配平台元数据的原始归档。使用独立临时 HOME，勿对真实用户目录或硬件运行。
+
+```sh
+npm --prefix scope-extension run compile
+evidence=$(mktemp -d)
+NODU_SIM_EVIDENCE_DIR="$evidence/package" node scope-extension/test/arduino-simulation-package.cjs --nodu-only
+NODU_SIM_SERVICE_EVIDENCE_DIR="$evidence/service" node scope-extension/test/arduino-simulation-service.e2e.cjs --nodu-only
+```
+
+`--nodu-only` 在报告中记录 `consumerMode=nodu-only`，使用独立 Python 脚本校验构建身份、未伪造的依赖清单、源码、镜像与 Flash 分段。若需验证真实接收端，设置 `NODU_SIM_STUDIO_ROOT` 为独立的上游源码路径，移除这个选项，在新目录运行。默认模式必须成功调用 Studio 的 `validate_package`。两者都不执行固件。
+
 ## Windows 本地 ESP32 验证目录
 
 Windows 的对应材料使用独立锁文件，避免把 macOS 上游构建依赖的审查结果用于 Windows：

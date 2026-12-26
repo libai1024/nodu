@@ -112,9 +112,9 @@ function copyList(from, to, list) {
     }
 }
 
-// --- Arm GNU: C front end, binutils, GDB, and the M3 / M4F multilibs only.
-const MULTILIBS = ['thumb/v7-m/nofp', 'thumb/v7e-m+fp/hard'];
-const NOT_C = /^(libstdc\+\+|libsupc\+\+|libgfortran)/;
+// Arm GNU C development and release builds must select the same Cortex-M multilibs.
+const { cortexM: MULTILIBS } = require('./stm32-arm-multilib.json');
+const NOT_C = /^(libstdc\+\+|libsupc\+\+|libgfortran|libcaf_single|finclude)/;
 {
     const dest = path.join(out, 'arm-gnu');
     const tools = ['addr2line', 'ar', 'as', 'c++filt', 'cpp', 'gcc', 'gcc-ar', 'gcc-nm', 'gcc-ranlib', 'gdb',
@@ -127,7 +127,7 @@ const NOT_C = /^(libstdc\+\+|libsupc\+\+|libgfortran)/;
     copyList(armSrc, dest, ['cc1', 'collect2', 'lto-wrapper', 'liblto_plugin.so'].map((f) => `${libexec}/${f}`));
     const gccLib = `lib/gcc/arm-none-eabi/${gccVersion}`;
     copyTree(path.join(armSrc, gccLib), path.join(dest, gccLib), (rel) =>
-        /^(finclude|plugin|install-tools|libcaf_single\.a|sync-.*\.specs)$/.test(rel)
+        NOT_C.test(path.basename(rel)) || /^(plugin|install-tools|sync-.*\.specs)$/.test(rel)
         || (rel.startsWith('thumb/') && !MULTILIBS.some((m) => rel === m || rel.startsWith(`${m}/`) || m.startsWith(`${rel}/`)))
         || (rel.startsWith('arm/')) || rel === 'arm');
     copyTree(path.join(armSrc, 'arm-none-eabi/include'), path.join(dest, 'arm-none-eabi/include'),

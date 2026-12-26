@@ -83,6 +83,12 @@ jobs:
           node scripts/windows-installer-smoke.cjs
       - name: Restore verified SDKs, drivers, media and source distributions
         run: python scripts/windows-release-inputs.py
+      - name: Link Cortex-M reference binaries with the original SDK
+        run: |
+          $baseline = Join-Path $env:RUNNER_TEMP 'nodu-arm-reference.json'
+          node scripts/stm32-arm-smoke.cjs "$env:NODU_STM32_RELEASE_TOOLKITS\win32-x64\arm-gnu" > $baseline
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "NODU_ARM_REFERENCE=$baseline" >> $env:GITHUB_ENV
       - name: Check Windows C++ prerequisites
         run: |
           $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
