@@ -34,7 +34,7 @@ import { ArduinoSimulationSnapshot, captureArduinoSimulationInputs, createArduin
     discoverArduinoSimulationDependencies, publishArduinoSimulationPackage } from './nodu-arduino-simulation-package';
 
 import { exportSketch } from './nodu-arduino-import';
-import { captureBuild, projectRecord, publishBuild, artifactFile, artifactFiles } from './nodu-arduino-records';
+import { captureBuild, lastUploadRecord, publishBuild, artifactFile, artifactFiles } from './nodu-arduino-records';
 import { resolveCrash } from './nodu-arduino-crash';
 import type { DeviceOperation } from '../common/nodu-records';
 
@@ -533,10 +533,9 @@ export class NoduArduinoServer implements NoduArduinoService {
     }
     async lastUpload(path: string): Promise<DeviceOperation | undefined> {
         const project = await readArduinoProject(path);
-        const last = await fs.readFile(join(projectRecord(this.directory(), project.path), 'last-upload.json'), 'utf8').catch(() => undefined);
+        const last = await lastUploadRecord(this.directory(), project.path);
         if (!last) return undefined;
-        const { operationId } = JSON.parse(last);
-        return this.embedded.arduinoOperation('arduinoOperation', { operationId });
+        return this.embedded.arduinoOperation('arduinoOperation', { operationId: last.operationId });
     }
     async upload(request: ArduinoUploadRequest & { journalId?: string }): Promise<ArduinoUploadResult> {
         const operationId = request.journalId || request.operationId;

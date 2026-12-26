@@ -124,6 +124,7 @@ export function ArduinoStoragePanel({ model, visible, choosePack }: Props): Reac
     };
     const hasPack = !!data?.pack && (data.pack.installed || data.pack.bytes > 0);
     const damaged = hasPack && !data?.pack?.installed;
+    const history = data?.historyBytes ?? 0;
     return <div className="nodu-storage">
         <div className="nodu-storage-header">
             <div><h3>Arduino 工作目录</h3>{data && <small>{damaged
@@ -150,8 +151,12 @@ export function ArduinoStoragePanel({ model, visible, choosePack }: Props): Reac
             {chipRow('esp32c3')}{chipRow('esp32s3')}
             <div className="nodu-storage-row"><div>共享工具和库<small>包含 Core、索引与命令行工具</small></div>
                 <span className="nodu-storage-size">{storageBytes(data.shared)}</span></div>
-            <div className="nodu-storage-row"><div>其他保留文件<small>包含构建记录、下载和用户文件</small></div>
-                <span className="nodu-storage-size">{storageBytes(data.retained)}</span></div>
+            {history > 0 && <div className="nodu-storage-row">
+                <div>构建历史<small>含固件和上传记录。清理编译缓存时保留。</small></div>
+                <span className="nodu-storage-size">{storageBytes(history)}</span></div>}
+            <div className="nodu-storage-row"><div>其他保留文件<small>{data.historyBytes === undefined
+                ? '包含构建记录、下载和用户文件' : '包含下载和用户文件'}</small></div>
+                <span className="nodu-storage-size">{storageBytes(data.retained - history)}</span></div>
             <div className="nodu-storage-row"><div>编译缓存<small>{data.cache.files ? data.cache.files + ' 个文件可重新生成' : '暂无可清理的缓存'}</small></div>
                 <span className="nodu-storage-size">{storageBytes(data.cache.bytes)}</span>
                 <button type="button" disabled={!data.cache.files || busy || !!confirm} aria-label="清理编译缓存"

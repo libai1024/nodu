@@ -17,7 +17,7 @@ const { parseArgs, promisify } = require('node:util');
 const { values } = parseArgs({ options: { worker: { type: 'boolean' }, root: { type: 'string' }, resources: { type: 'string' }, bundles: { type: 'string' },
     first: { type: 'string', default: 'esp32c3' }, simulation: { type: 'boolean' },
     app: { type: 'string' }, pack: { type: 'string' }, language: { type: 'boolean' } }, allowPositionals: false });
-const { measureSpace } = require('./arduino-space.cjs');
+const { measureSpace, size } = require('./arduino-space.cjs');
 assert.ok(['esp32c3', 'esp32s3'].includes(values.first));
 const extensionRequire = createRequire(path.resolve(__dirname, '../scope-extension/package.json'));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -323,6 +323,8 @@ async function worker() {
         console.log('Storage: confirm a cache preview, preserve published firmware and rebuild offline');
         const snapshot = await service.storage();
         assert.equal(snapshot.bytes, measureSpace(home, 'arduino').bytes);
+        assert.equal(snapshot.historyBytes, size(path.join(home, 'builds')) + size(path.join(home, 'projects')));
+        assert.ok(snapshot.historyBytes > 0 && snapshot.retained >= snapshot.historyBytes);
         assert.ok(snapshot.cache.files && snapshot.cache.bytes);
         const savedElf = path.join(other.buildPath, (await fs.readdir(other.buildPath)).find(name => name.endsWith('.elf')));
         const saved = sha(await fs.readFile(savedElf));
@@ -332,13 +334,15 @@ async function worker() {
         assert.equal(cleanup.removed, snapshot.cache.bytes);
         assert.equal(after.cache.bytes, 0);
         assert.equal(after.bytes, snapshot.bytes - cleanup.removed);
+        assert.equal(after.historyBytes, snapshot.historyBytes);
         assert.deepEqual(after.chips, snapshot.chips);
         assert.equal(sha(await fs.readFile(savedElf)), saved);
         const rebuilt = await service.compile({ path: peer.project, operationId: 'offline-rebuild-' + currentChip });
         assert.ok(rebuilt.ok, JSON.stringify(rebuilt));
         assert.equal(sha(await fs.readFile(savedElf)), saved);
         archives.afterSuccess('rebuilt-' + currentChip);
-        report.cleanup = { files: snapshot.cache.files, bytes: cleanup.removed, saved, rebuilt: rebuilt.receipt.elfSha256 };
+        report.cleanup = { files: snapshot.cache.files, bytes: cleanup.removed, saved, rebuilt: rebuilt.receipt.elfSha256,
+            historyBytes: snapshot.historyBytes, historyAfterCleanup: after.historyBytes };
         console.log('Storage: prepare and verify a separate empty profile, without an open project');
         const isolated = path.join(root, 'maintenance');
         class MaintenanceService extends NoduArduinoServer {

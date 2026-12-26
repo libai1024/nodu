@@ -25,6 +25,26 @@ async function panel(t, visible = true) {
     return { c, click, props, actions, completed, cancellations, data, service, output, get reads() { return reads; }, get disposed() { return disposed; } };
 }
 
+test('history is broken out of retained only once, including with older backends', async t => {
+    const p = await panel(t);
+    p.data.retained = 9 * 1024 ** 2;
+    p.c.render();
+    assert.match(p.c.text(), /包含构建记录、下载和用户文件/);
+    assert.match(p.c.text(), /9\.0 MiB/);
+    p.data.historyBytes = 7 * 1024 ** 2;
+    p.c.render();
+    assert.match(p.c.text(), /构建历史/);
+    assert.match(p.c.text(), /清理编译缓存时保留/);
+    assert.match(p.c.text(), /7\.0 MiB/);
+    assert.match(p.c.text(), /2\.0 MiB/);
+    assert.doesNotMatch(p.c.text(), /9\.0 MiB/);
+    assert.equal(p.actions.length, 0);
+    p.data.historyBytes = 0;
+    p.c.render();
+    assert.doesNotMatch(p.c.text(), /构建历史/);
+    assert.match(p.c.text(), /9\.0 MiB/);
+});
+
 test('storage is lazy and only the confirmed preview can remove files', async t => {
     const p = await panel(t, false);
     assert.equal(p.reads, 0);

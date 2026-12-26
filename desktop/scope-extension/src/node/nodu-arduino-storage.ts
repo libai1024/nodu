@@ -10,7 +10,7 @@ import { arduinoOfflineRoot, readArduinoOfflineManifest } from './nodu-arduino-o
 import { arduinoBuildPath } from './nodu-arduino-project';
 
 interface Candidate { name: string; size: number; identity: string }
-interface Scan { bytes: number; shared: number; esp32c3: number; esp32s3: number; files: Candidate[]; packs: Map<string, number> }
+interface Scan { bytes: number; shared: number; historyBytes: number; esp32c3: number; esp32s3: number; files: Candidate[]; packs: Map<string, number> }
 const stale = (): Error => new Error('编译缓存已变化，请刷新后重新确认。');
 const identity = (s: Stats): string => [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, s.nlink].join('/');
 const optional = (error: NodeJS.ErrnoException): undefined => { if (error.code !== 'ENOENT') { throw error; } };
@@ -43,7 +43,7 @@ async function cacheFilter(home: string, relative: string): Promise<((name: stri
 }
 
 async function scan(home: string, area: 'profile' | 'cache', signal?: AbortSignal): Promise<Scan> {
-    const result: Scan = { bytes: 0, shared: 0, esp32c3: 0, esp32s3: 0, files: [], packs: new Map() };
+    const result: Scan = { bytes: 0, shared: 0, historyBytes: 0, esp32c3: 0, esp32s3: 0, files: [], packs: new Map() };
     const root = await fs.lstat(home).catch(optional);
     if (!root) { return result; }
     if (!root.isDirectory() || root.isSymbolicLink()) { throw new Error('Arduino 存储目录无效。'); }
@@ -68,6 +68,7 @@ async function scan(home: string, area: 'profile' | 'cache', signal?: AbortSigna
                 if (/^data\/internal\/esp32_(esp-rv32|esp32c3-libs)_/.test(name)) { result.esp32c3 += stat.size; }
                 else if (/^data\/internal\/esp32_(esp-x32|esp32s3-libs)_/.test(name)) { result.esp32s3 += stat.size; }
                 else if (/^(?:data|tools|bin)\//.test(name)) { result.shared += stat.size; }
+                else if (name.startsWith('builds/') || name.startsWith('projects/')) { result.historyBytes += stat.size; }
                 if (filter?.(name) && stat.nlink === 1) { result.files.push({ name, size: stat.size, identity: identity(stat) }); }
             }));
         }
@@ -116,7 +117,7 @@ export async function arduinoStorage(directory: string): Promise<ArduinoStorage>
     const chip = (name: ArduinoStorageChip): ArduinoStorage['chips'][ArduinoStorageChip] => ({
         bytes: sizes[name], state: ready.includes(name) ? 'ready' : sizes[name] ? 'unverified' : 'absent'
     });
-    return { bytes: sizes.bytes, shared: sizes.shared, cache, bundle, pack,
+    return { bytes: sizes.bytes, shared: sizes.shared, historyBytes: sizes.historyBytes, cache, bundle, pack,
         retained: sizes.bytes - sizes.shared - sizes.esp32c3 - sizes.esp32s3 - cache.bytes - (pack?.bytes ?? 0),
         chips: { esp32c3: chip('esp32c3'), esp32s3: chip('esp32s3') } };
 }

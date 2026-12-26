@@ -373,7 +373,7 @@ test('partial tool repair is cancellable, scoped to pinned versions and never re
 test('storage inspection is read-only, accounts for disjoint categories and never initializes CLI', async t => {
     const f = await targets(t), server = f.start();
     const empty = await server.storage();
-    assert.equal(empty.bytes, 0); assert.equal(empty.chips.esp32c3.state, 'absent');
+    assert.equal(empty.bytes, 0); assert.equal(empty.historyBytes, 0); assert.equal(empty.chips.esp32c3.state, 'absent');
     assert.equal(empty.bundle, 'available');
     assert.ok(!existsSync(f.home)); assert.equal(f.staged.length, 0);
     assert.equal((await server.inspect(f.c3.path)).ready, true);
@@ -414,7 +414,10 @@ async function cacheFixture(t) {
 
 test('cache cleanup never removes user files, links, inactive profiles, published binaries or stale previews', async t => {
     const f = await cacheFixture(t), { server } = f;
+    await fs.symlink(join(f.dir, 'outside'), join(f.home, 'builds/redirect'), 'junction');
     const before = await server.storage();
+    assert.equal(before.historyBytes, 8);
+    assert.ok(before.retained >= before.historyBytes);
     assert.equal(before.cache.files, 3); assert.equal(before.cache.bytes, 27);
     await assert.rejects(f.clean('../../outside'), /重新确认/);
     await fs.writeFile(f.deletable[1], 'different');
@@ -429,6 +432,8 @@ test('cache cleanup never removes user files, links, inactive profiles, publishe
     assert.ok(!existsSync(join(f.home, 'arduino-cli.yaml')));
     const after = await server.storage();
     assert.equal(after.bytes, before.bytes - result.removed); assert.equal(after.cache.bytes, 0);
+    assert.equal(after.historyBytes, before.historyBytes);
+    assert.equal(after.retained, before.retained);
     await assert.rejects(f.clean(preview.cache.preview), /重新确认/);
 });
 

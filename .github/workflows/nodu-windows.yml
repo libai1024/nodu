@@ -112,6 +112,8 @@ jobs:
           npm run compile --workspace @scope/studio-extension
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build:cli
+      - name: Verify Arduino build history without hardware
+        run: node --test scope-extension/test/arduino-history.cjs
       - name: Build the pinned Arduino language server and test the Windows launcher
         env:
           CC: clang

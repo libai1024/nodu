@@ -5,6 +5,8 @@ export interface ArduinoStorage {
     bytes: number;
     shared: number;
     retained: number;
+    /** Subset of retained under builds/ and projects/. Older servers report only retained. */
+    historyBytes?: number;
     cache: { bytes: number; files: number; preview: string };
     chips: Record<ArduinoStorageChip, { bytes: number; state: 'absent' | 'unverified' | 'ready' }>;
     bundle: 'available' | 'missing' | 'external' | 'invalid' | 'import';

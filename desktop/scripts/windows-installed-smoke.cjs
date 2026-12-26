@@ -120,6 +120,9 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
             const file = path.join(result.buildPath, path.basename(project) + '.ino.elf');
             assert.equal(createHash('sha256').update(fs.readFileSync(file)).digest('hex'), result.receipt.elfSha256);
             const space = measureSpace(data);
+            const { historyBytes, retained } = await service.storage();
+            assert.equal(historyBytes, space.breakdown.builds + size(path.join(home, 'projects')));
+            assert.ok(historyBytes > 0 && retained >= historyBytes);
             console.log('Space', first, chip, JSON.stringify(space));
             archives.afterSuccess((repeat ? 'reopened-' : 'compiled-') + chip);
             archives.checkInstalled(space);
@@ -135,7 +138,7 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
             assert.equal(spec.incrementalSync, true, 'Installed language server must match the pinned source and binary');
             assert.equal(space.breakdown.offlinePacks, report.imported?.bytes ?? 0);
             const stage = { chip, compiler: compilers[0], dataBytes: space.bytes, totalBytes: installedBytes + space.bytes,
-                breakdown: space.breakdown, elapsedMs, elfSha256: result.receipt.elfSha256 };
+                breakdown: space.breakdown, historyBytes, elapsedMs, elfSha256: result.receipt.elfSha256 };
             if (repeat) report.reopen = stage;
             else stages.push(stage);
         } finally { await service.onStop(); }
