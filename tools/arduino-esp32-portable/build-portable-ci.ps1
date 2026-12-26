@@ -161,6 +161,15 @@ upload.verbose=true
 "@
 Write-Utf8NoBom $prefsPath $prefsContent
 
+# Keep the legacy Windows compiler's temporary directory outside the user profile.
+$startFile = "Start-Portable.cmd"
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot "fix\$startFile") -Destination $ideDir
+if ($ideVersion -eq "1.8.19" -and $esp32Version -eq "3.3.12") {
+    foreach ($name in @("Check-ESP32S3.cmd", "使用说明.txt")) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot "fix\$name") -Destination $ideDir
+    }
+}
+
 $readmeContent = @"
 Arduino for ESP32 - 离线便携版（Windows x64）
 ============================================================
@@ -169,7 +178,7 @@ Arduino for ESP32 - 离线便携版（Windows x64）
 
 一、快速上手（无需安装、无需联网）
 1. 请将整个文件夹解压到不含中文和空格的路径，例如 D:\Arduino-ESP32\ 。
-2. 双击本目录内的 arduino.exe 即可启动经典 Arduino IDE 界面。
+2. 双击本目录内的 $startFile 启动 Arduino IDE。请将工程也放在简短的英文路径下。
 3. 全部官方 ESP32 板卡包与交叉工具链位于 portable\packages\，
    全部 $($libraries.Count) 个预装开源库位于 portable\sketchbook\libraries\，
    移动时请保留整个 portable 目录。

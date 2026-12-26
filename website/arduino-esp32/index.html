@@ -108,7 +108,7 @@
           <h2>第一次离线编译</h2>
           <p>可以先不接开发板，编译示例检查环境。</p>
           <ol id="steps">
-            <li><h3>解压整个文件夹</h3><p>用 7-Zip 解压到 <code>D:\</code> 等简短的英文路径，避免空格。保留 <code>portable</code> 目录，双击 <code>arduino.exe</code>。</p></li>
+            <li><h3>解压整个文件夹</h3><p>用 7-Zip 解压到 <code>D:\</code> 等简短的英文路径，避免空格。保留 <code>portable</code> 目录，双击 <code>arduino.exe</code>。如果 Windows 用户名或工程路径含中文，请查看<a href="#path-fix">路径修复说明</a>。</p></li>
             <li><h3>选择你的开发板</h3><p>打开「工具 → 开发板 → esp32」，按板子上的型号选择。例如 ESP32-S3 可选 <code>ESP32S3 Dev Module</code>。</p></li>
             <li><h3>打开示例，点击验证</h3><p>打开「文件 → 示例 → 01.Basics → BareMinimum」，点左上角的对勾。看到“编译完成”后，接上数据线，选好端口即可上传。</p></li>
           </ol>
@@ -156,6 +156,10 @@
             <a class="btn" download href="/dl/arduino-esp32/Arduino-1.8.19-ESP32-3.3.12-Portable-win64.7z"><svg><use href="#download-file"/></svg>下载完整压缩包</a>
             <a href="https://github.com/libai1024/nodu/releases/tag/arduino-esp32-1.8.19-3.3.12">GitHub 备用 <svg><use href="#external"/></svg></a>
           </div>
+          <div class="actions">
+            <a download href="/dl/arduino-esp32/Arduino-ESP32-Path-Fix-1.0.zip">Windows 路径修复包（4 KB） <svg><use href="#download-file"/></svg></a>
+            <a href="#path-fix">使用说明</a>
+          </div>
         </div>
         <div class="hash">
           <div><h3>SHA-256</h3><a download href="/dl/arduino-esp32/Arduino-1.8.19-ESP32-3.3.12-Portable-win64.7z.sha256">校验文件 <svg><use href="#download-file"/></svg></a></div>
@@ -169,6 +173,12 @@
     <section class="wrap block two-column" id="faq">
       <h2>常见问题</h2>
       <div>
+        <details>
+          <summary>Windows 路径含中文，编译失败怎么办？</summary>
+          <p id="path-fix">先保存工程并关闭 IDE。把整个便携版移到可写的英文短路径，例如 <code>D:\Arduino-ESP32-Portable</code>。下载<a download href="/dl/arduino-esp32/Arduino-ESP32-Path-Fix-1.0.zip">路径修复包</a>，将两个 <code>.cmd</code> 文件解压到 <code>arduino.exe</code> 旁边。<a download href="/dl/arduino-esp32/Arduino-ESP32-Path-Fix-1.0.zip.sha256">校验修复包</a></p>
+          <p>日常使用请双击 <code>Start-Portable.cmd</code>，它会为本次启动设置英文临时目录。请把整个工程放在英文短路径下。</p>
+          <p>如果用的是 ESP32-S3，且源文件都在同一目录，可以双击 <code>Check-ESP32S3.cmd</code> 选择主文件。脚本会在 <code>work</code> 下创建副本并编译，不改原件，也不会烧录。看到 <code>VERIFIED</code> 后按 Y 可打开副本。若仍然失败，请查看日志里的第一条错误。</p>
+        </details>
         <details><summary>已经装了 Arduino IDE 2.x，可以一起用吗？</summary><p>可以。这个包用 IDE 1.8.19 的便携模式，板卡、用户库和偏好设置保存在自己的 <code>portable</code> 目录里。请从解压目录启动 <code>arduino.exe</code>，再用「文件 → 打开」选择工程。</p></details>
         <details><summary>为什么开发板列表里找不到某些条目？</summary><p>乐鑫 3.3.12 自带 409 条顶层板卡定义，其中 ESP32 Family Device、ESP32C2 Dev Module 和 ESP32C61 Dev Module 标为隐藏。搜索结果会标出这些条目。请根据实际板型和厂家说明选择对应配置。</p></details>
         <details><summary>ESP32-S3 插上后看不到串口怎么办？</summary><p>先确认使用的是数据线，查看 Windows 设备管理器中是否出现新端口。使用 USB 转串口芯片的开发板可能需要另装对应驱动。若接的是 S3 原生 USB 口，可在「工具」中检查 USB Mode 是否为 Hardware CDC and JTAG，并将 USB CDC On Boot 设为 Enabled，再重新上传程序。</p></details>
