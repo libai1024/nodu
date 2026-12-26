@@ -8,7 +8,7 @@ import { ArduinoLanguageSpec, NoduArduinoLanguageService } from '../common/nodu-
 import { readArduinoProject } from './nodu-arduino-project';
 import { arduinoResources } from './nodu-arduino-paths';
 import { arduinoOfflineRoot, readArduinoOfflineManifest } from './nodu-arduino-offline';
-import { verifiedPackEditor } from './nodu-arduino-pack';
+import { MissingArduinoPack, verifiedPackEditor } from './nodu-arduino-pack';
 import { arduinoReady, bundledEnvironmentIdentity } from './nodu-arduino-environment-cache';
 import { isArduinoTarget } from './nodu-arduino-target';
 
@@ -79,12 +79,32 @@ export class NoduArduinoLanguageServer implements NoduArduinoLanguageService {
         const arduinoIDE = '/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources';
         const offline = arduinoOfflineRoot(), released = !!process.env.NODU_ARDUINO_OFFLINE_BUNDLES || existsSync(join(offline, 'required.json'))
             || existsSync(join(offline, `${process.platform}-${process.arch}`, 'manifest.json'));
-        let editor = bin;
+        let editor = bin, externalLauncher: string | undefined;
+        const external = process.env.NODU_ARDUINO_CLI;
+        const language = process.env.NODU_ARDUINO_LANGUAGE_SERVER, clang = process.env.NODU_ARDUINO_CLANGD;
+        const launcher = process.platform === 'win32' ? process.env.NODU_ARDUINO_CLANGD_LAUNCHER : undefined;
+        const hint = '外部 Arduino 编辑工具不可用。请指定语言服务器和 clangd 的绝对路径'
+            + (process.platform === 'win32' ? '，以及 Nodu 的 Windows clangd 启动器' : '')
+            + '，或取消外部 CLI 配置后在 Arduino 存储中安装 ESP32。';
         if (released && existsSync(join(offline, 'required.json'))) {
             try {
                 const pack = (await readArduinoOfflineManifest(offline, host))?.pack;
+                if (pack && external) {
+                    // A fully external environment has no dependency on a downloaded pack.
+                    // Partial overrides can still use verified, already installed programs.
+                    for (const tool of [external, language, clang, launcher]) {
+                        if (tool !== undefined && (!isAbsolute(tool) || !(await fs.stat(tool).catch(() => undefined))?.isFile())) {
+                            return { ok: false, error: hint };
+                        }
+                    }
+                    externalLauncher = launcher;
+                    if (language && clang && (process.platform !== 'win32' || launcher)) {
+                        return arduinoLanguageSpec(request.path, { home, cli: external, als: language, clangd: clang, launcher });
+                    }
+                }
                 if (pack?.data) { editor = await verifiedPackEditor(home, pack); }
             } catch (error) {
+                if (external && error instanceof MissingArduinoPack) { return { ok: false, error: hint }; }
                 return { ok: false, error: error instanceof Error ? error.message : '请检查 ESP32 离线包。' };
             }
         }
@@ -94,7 +114,7 @@ export class NoduArduinoLanguageServer implements NoduArduinoLanguageService {
             cli: first([process.env.NODU_ARDUINO_CLI, join(home, 'bin/1.5.1', `${process.platform}-${process.arch}`, `arduino-cli${exe}`), join(bin, `arduino-cli${exe}`), ...released ? [] : ['/opt/homebrew/bin/arduino-cli', '/usr/local/bin/arduino-cli']]),
             als: first([process.env.NODU_ARDUINO_LANGUAGE_SERVER, join(editor, `arduino-language-server${exe}`), !released && process.platform === 'darwin' ? join(arduinoIDE, 'arduino-language-server') : undefined]),
             clangd: first([process.env.NODU_ARDUINO_CLANGD, join(editor, 'arduino-clangd/bin', `clangd${exe}`), ...released ? [] : ['/usr/bin/clangd']]),
-            launcher: join(editor, `arduino-clangd-launcher${exe}`),
+            launcher: externalLauncher ?? join(editor, `arduino-clangd-launcher${exe}`),
         });
     }
 }

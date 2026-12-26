@@ -122,9 +122,13 @@ export function ArduinoStoragePanel({ model, visible, choosePack }: Props): Reac
                 onClick={event => ask(event, { kind, chip, operationId: crypto.randomUUID() })}>{label}</button>
         </div>;
     };
+    const hasPack = !!data?.pack && (data.pack.installed || data.pack.bytes > 0);
+    const damaged = hasPack && !data?.pack?.installed;
     return <div className="nodu-storage">
         <div className="nodu-storage-header">
-            <div><h3>Arduino 工作目录</h3>{data && <small>{resources[data.bundle]}</small>}</div>
+            <div><h3>Arduino 工作目录</h3>{data && <small>{damaged
+                ? 'ESP32 资源不完整或已变化，请' + (data.pack?.canDownload ? '重新下载或' : '') + '重新导入离线包。'
+                : resources[data.bundle]}</small>}</div>
             <button type="button" ref={reload} disabled={busy || !!confirm} onClick={() => void refresh()}>
                 <i className="codicon codicon-refresh" aria-hidden="true"/>{error ? '重试' : '刷新'}</button>
         </div>
@@ -138,9 +142,9 @@ export function ArduinoStoragePanel({ model, visible, choosePack }: Props): Reac
                     {data.pack.canDownload && <button type="button" disabled={busy || !!confirm}
                         className={data.pack.installed ? undefined : 'nodu-storage-primary'}
                         onClick={event => ask(event, { kind: 'download', operationId: crypto.randomUUID() })}>
-                        {data.pack.installed ? '重新下载…' : '下载并安装…'}</button>}
+                        {hasPack ? '重新下载…' : '下载并安装…'}</button>}
                     <button type="button" disabled={busy || !!confirm} onClick={event => void choose(event)}>
-                        {data.pack.installed ? '重新导入…' : '选择文件…'}</button>
+                        {hasPack ? '重新导入…' : '选择文件…'}</button>
                 </div>
             </div>}
             {chipRow('esp32c3')}{chipRow('esp32s3')}

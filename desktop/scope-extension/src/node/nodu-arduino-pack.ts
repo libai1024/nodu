@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { createHash, randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { promises as fs, type Stats } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, join } from 'node:path';
 import { checkedArduinoFile, digest, repair } from './nodu-arduino-files';
@@ -60,13 +60,19 @@ export async function optionalArduinoPack(root: string, manifest: ArduinoOffline
     return { name: pack.name, size: pack.size, sha256: pack.sha256, entries, data };
 }
 
+function usable(entry: PackEntry, stat: Stats): boolean {
+    return stat.isFile() && stat.size === entry.file.size && stat.nlink === 1
+        && (!entry.executable || process.platform === 'win32' || !!(stat.mode & 0o100));
+}
+
 async function stamp(source: PackSource, pack: ArduinoPack): Promise<string> {
     const hash = createHash('sha256').update(pack.sha256);
     const directories = new Map<string, Promise<void>>();
-    for (const { file, executable } of pack.entries) {
+    for (const entry of pack.entries) {
+        const { file } = entry;
         const path = await checkedArduinoFile(source.home, source.prefix + '/' + file.path, false, directories);
         const stat = await fs.lstat(path);
-        if (stat.size !== file.size || stat.nlink !== 1 || executable && process.platform !== 'win32' && !(stat.mode & 0o100)) { return ''; }
+        if (!usable(entry, stat)) { return ''; }
         hash.update(JSON.stringify([file.path, stat.size, stat.mtimeMs, stat.ctimeMs, stat.ino]));
     }
     return hash.digest('hex');
@@ -156,17 +162,17 @@ export async function importArduinoPack(home: string, selected: string, pack: Ar
             if (!existing.isDirectory()) { throw repair('离线包目录'); }
             // Only repair known files. Preflight all destinations before changing any.
             const replacements = [];
-            for (const { file } of pack.entries) {
+            for (const entry of pack.entries) {
+                signal.throwIfAborted();
+                const { file } = entry;
                 const target = await checkedArduinoFile(home, destination.prefix + '/' + file.path, true);
+                const current = await fs.lstat(target).catch(missing);
+                // A running Windows editor may deny replacement of its executable.
+                // Never disturb a verified file to repair an unrelated entry.
+                if (current && usable(entry, current) && await digest(target, signal) === file.sha256) { continue; }
                 replacements.push({ target, file });
             }
-            if (await installedArduinoPack(home, pack)) {
-                let matches = true;
-                for (const { file, target } of replacements) {
-                    if (await digest(target, signal) !== file.sha256) { matches = false; break; }
-                }
-                if (matches) { return; }
-            }
+            if (!replacements.length && await installedArduinoPack(home, pack)) { return; }
             const receipt = await checkedArduinoFile(home, destination.prefix + '/.verified', false);
             signal.throwIfAborted();
             await fs.rm(receipt, { force: true });

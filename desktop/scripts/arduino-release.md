@@ -1,6 +1,6 @@
 # Arduino 离线发行资源
 
-Nodu 完整版包含 Arduino 离线环境。Windows 基础版可导入同版 ESP32 离线包。用户不需要另装 Arduino IDE、运行命令或在首次使用时下载开发板支持包。当前固定组合为 Arduino CLI **1.5.1**、Arduino-ESP32 **3.3.12**，目标为 ESP32-C3 和 ESP32-S3。调整固定版本需要重新制作并验收 Nodu 发行资源。
+Windows x64 和 Apple Silicon 基础版随主程序安装 K210、STM32 开发工具。K210 的板端需已装兼容的 MaixPy v1 固件。使用 ESP32 时，可以在设置中下载同一构建的可选包，或离线导入匹配的 ZIP。完整离线版已携带 ESP32 环境。两种安装都无需另装 Arduino IDE。当前固定组合为 Arduino CLI **1.5.1**、Arduino-ESP32 **3.3.12**，目标为 ESP32-C3 和 ESP32-S3。调整固定版本需要重新制作并验收 Nodu 发行资源。
 
 ## 构建期输入
 
@@ -45,6 +45,27 @@ resources/arduino/offline/
 
 `required.json` 由正式打包步骤产生。缺包、错版本或资源损坏时停止准备。应用保留许可证与 `sources/CORRESPONDING-SOURCES.json`，对应源码按 `externalSources` 单独交付。使用正式包前须逐项核对附件字节、版本和主机。运行时只把清单允许的目标复制到 Nodu 自己的环境目录，保留用户 Arduino IDE 环境。
 
+### 基础版与 ESP32 可选包
+
+主程序保留开发板目录、模板、语法支持、版本、许可说明和来源清单。使用 K210 和 STM32 时，无需访问 GitHub，也无需初始化 Arduino CLI。读到 ESP32 工程时若缺少可选包，保留工程和板卡配置，并显示“打开 Arduino 存储”。
+
+在“设置 → Arduino 存储”选择以下任一入口。
+
+- “下载并安装…”显示文件名、下载量、导入所需空间和导入后的保留量。确认后才从 `https://github.com/libai1024/nodu/releases/download/v<版本>/Nodu-<版本>-esp32-<主机>.zip` 请求附件，允许跳转至 GitHub 的 HTTPS 发行资源域名。若对应版本尚未发布该附件，使用配套的本地文件。
+- “选择文件…”接受本地 ZIP，无需解压。Windows x64 的主机名为 `win32-x64`，Apple Silicon 为 `darwin-arm64`。使用相同版本号重新构建时，文件名相同也可能无法配对，以基础版内置的摘要为准。
+
+两种入口共享工作目录锁。下载期间会校验长度与 SHA-256，取消或失败会清理临时文件。导入时先核对整个文件，再按应用内 `required.json` 固定的范围、相对路径、长度和摘要处理各项内容。安装后可以自行移走从外部下载的 ZIP。首次准备或打开工程时还需为所选目标的编译器、SDK、库和编译缓存留空间。
+
+第二版清单将 14 个工具归档、压缩的 `Arduino-Data.zip` 和原生编辑工具一并交付。Core 与索引按需解压到工作目录，许可和来源说明保留在可读的 ZIP 中。语言服务在启动前重新验证受管程序的摘要。旧版只含 14 个归档的可选包仍可由与其配对的基础安装从本地导入。
+
+### 使用已准备的外部 Arduino 环境
+
+普通安装无需设置环境变量。已独立准备开发环境的用户可设置 `NODU_ARDUINO_HOME` 和 `NODU_ARDUINO_CLI`。在基础版使用这个模式时，应自行提供与工程相符的 Core、索引、编译器及依赖。仅打开工程时不会自动运行外部 CLI，执行构建会检查其版本为 1.5.1。受管的下载、导入和工具修复入口会停用。完整离线版仍保留原有归档准备方式。
+
+若没有安装可选包，外部补全需同时指定 `NODU_ARDUINO_LANGUAGE_SERVER` 和 `NODU_ARDUINO_CLANGD`，Windows 还需指定同版本 Nodu 的 `NODU_ARDUINO_CLANGD_LAUNCHER`。请使用自己信任的程序的绝对路径。已有可选包时，未另行指定的编辑工具沿用经过校验的受管版本。切回默认流程时清除外部程序设置并重启应用。
+
+重新导入时会先验证所选 ZIP，逐项比对已安装内容。正常文件不会因其他文件损坏而被替换，新增的用户内容保留。若需要替换的程序本身仍在运行，请关闭使用该程序的窗口后重试。
+
 ### 运行时归档与空间统计
 
 首次打开、准备或直接编译时，Nodu 按工程芯片从已校验的发行清单派生受管目录中的平台依赖。首次准备只暂存 11 个必要归档，切换芯片只补充对应编译器和 SDK 两个归档，已验证的目标重启后无需再次暂存。成功后依据编译数据库、编译器、Core 和内置工具生成 `.environment-ready.json`。工具安装与默认工程引导分别记录。重启和 C3、S3 切换会核对已有安装，记录失效时从随包材料重新准备。旧版工作目录在下次成功准备后自动迁移，无需手工删除缓存。
@@ -80,8 +101,8 @@ node desktop/scripts/arduino-offline.e2e.cjs --bundles desktop/.tools/arduino-re
 使用 GitHub 的 `Nodu Windows x64 offline release` 手动工作流。版本应等于仓库 `VERSION`。工作流提供以下选项。
 
 - `verify-only` 在干净的 Windows 环境安装两种版本、导入本地资源并编译，只保留七天的 JSON 验收报告。以 `ci/nodu-verify-` 开头的验证分支始终走此流程。
-- `full` 为默认值。在主分支生成完整安装器、对应源码和校验信息，供同一提交的草稿使用。
-- `full-and-base` 在主分支额外生成基础安装器和同版 ESP32 离线 ZIP。仅当两个安装验收都通过，文件摘要、版本、配置和提交一致，并且已有匹配提交的草稿时才附加文件。不会发布草稿或替换同名附件。
+- `full` 在主分支生成完整安装器、对应源码和校验信息，供同一提交的草稿使用。
+- `full-and-base` 为默认值。在主分支生成完整安装器、基础安装器、同版 ESP32 可选 ZIP 和对应源码。仅当两个安装验收都通过，文件摘要、版本、配置和提交一致，并且已有匹配提交的草稿时才附加文件。不会发布草稿或替换同名附件。
 
 从同一次干净、已通过发行校验的完整版便携目录生成本地配套文件时，在 Windows 的 `desktop` 目录执行以下命令。需要设置 `NODU_NSIS`，并为生成结果准备空目录。
 
@@ -90,7 +111,7 @@ python scripts/windows-esp32-pack.py --portable dist/Nodu-win32-x64 --output dis
 node scripts/package-windows-installer.cjs --portable dist/split/Nodu-Base-win32-x64
 ```
 
-完整安装默认位于 `D:\Nodu`，基础安装位于 `D:\Nodu-Base`，各自拥有独立的 Data 和卸载项。只使用 STM32 时可以单独安装基础版。需要 ESP32 时，在“设置 → Arduino 存储”选择本版对应的 `Nodu-<版本>-esp32-win32-x64.zip`，无需解压。导入校验完成后再准备目标或打开工程。用户下载的 ZIP 与受管副本相互独立，导入成功后可以自行移走下载件。安装完整版的用户无需再次导入。
+完整安装默认位于 `D:\Nodu`，基础安装位于 `D:\Nodu-Base`，各自拥有独立的 Data 和卸载项。基础版安装验收要在导入 ESP32 前创建 K210 示例与空白工程、检查设备程序的帮助入口并编译 STM32F103C8 和 F407。随后导入 ESP32、编译 C3/S3 并验证真实语言服务。以上检查不接触实板。
 
 安装器在写入载荷前检查应用类型、文件冲突及路径重定向。同类型可以升级。两种安装请使用各自的目录。卸载保留 Data 与用户新增文件，无冲突时可直接重装。
 
@@ -100,7 +121,21 @@ node scripts/package-windows-installer.cjs --portable dist/split/Nodu-Base-win32
 
 为当前 C3、S3 目标制作 Apple Silicon 发行资源时，推荐在上面的准备命令中添加 `--slim-compilers`。保持独立的原始归档位置。Python 3 按 `arduino-compiler-scope.json` 重新打包 2601 两个编译器，保留默认 Newlib、公共文件、工具和许可，去掉 Picolibc 和其他目标的专用库。未指定该选项时使用完整上游编译器。两种配置均保留原始索引、签名和完整来源。重建结果与锁定的主机、目录范围或输出摘要不符时停止。更换上游包或压缩工具需重新核实保留文件、权限和链接，复测两个目标后再更新锁。
 
-制作完整应用前还应按 `stm32-runtime.md` 准备同一架构的 STM32 工具。打包后使用 `node scripts/arduino-offline.e2e.cjs --app "/path/to/Nodu.app" --first esp32c3 --language` 与 `--first esp32s3 --simulation` 分别验收。
+制作应用前还应按 `stm32-runtime.md` 准备同一架构的 STM32 工具。先签名内层程序，再将原生编辑工具、Core、索引和归档打入可选包，最后签名外层应用。基础版、完整离线版和可选包使用各自的文件名、SHA-256 和发行清单。源码附件另行交付。以下命令在干净的 `desktop` 构建目录运行。
+
+```sh
+node scripts/package-electron.cjs --arch arm64 --profile base
+version="$(cat ../VERSION)"
+(cd dist && shasum -a 256 -c "Nodu-$version-base-mac-arm64.sha256" "Nodu-$version-esp32-darwin-arm64.sha256")
+pack="$PWD/dist/Nodu-$version-esp32-darwin-arm64.zip"
+scratch="$(mktemp -d)"
+ditto -x -k "dist/Nodu-$version-base-mac-arm64.zip" "$scratch"
+codesign --verify --deep --strict "$scratch/Nodu.app"
+node scripts/arduino-offline.e2e.cjs --app "$scratch/Nodu.app" --pack "$pack" --first esp32c3 --language
+node scripts/arduino-offline.e2e.cjs --app "$scratch/Nodu.app" --pack "$pack" --first esp32s3 --simulation
+```
+
+完整离线版使用 `--profile full`，解压 `Nodu-<版本>-mac-arm64.zip` 到另一个空目录，使用同样的验收命令并去掉 `--pack` 参数。构建使用本地临时签名。公开分发前应另行确认 Developer ID 签名及公证状态。
 
 官方 Arduino ctags 5.8-arduino11 的 macOS 归档仅含 Intel 程序。Nodu 使用同版本、未修改的公开源代码构建 arm64 ctags，并保留构建脚本、来源哈希、许可证和构建记录。
 

@@ -114,3 +114,13 @@ test('optional ESP32 download shows transfer and required space, requires consen
     assert.match(p.c.text(), /离线包已安装/); assert.ok(p.c.button('重新下载…'));
     assert.equal(p.c.button('准备 ESP32-C3').props.disabled, false);
 });
+
+test('partial packs explain recovery without offering a download to legacy installations', async t => {
+    const p = await panel(t);
+    p.data.bundle = 'import';
+    p.data.pack = { name: 'local.zip', size: 1000, installedSize: 2000, installed: false, canDownload: true, bytes: 100 };
+    p.c.render(); assert.match(p.c.text(), /不完整|已变化/); assert.ok(p.c.button('重新下载…'));assert.ok(p.c.button('重新导入…'));
+    p.data.pack.canDownload = false; p.c.render(); assert.ok(p.c.button('重新导入…'));
+    assert.equal(p.c.button('重新下载…'), undefined);
+    assert.doesNotMatch(p.c.text(), /重新下载|下载并安装|下载大小/);
+});

@@ -753,3 +753,78 @@ packTest('download is explicit, locked across windows, cancellable and retryable
     assert.equal(existsSync(join(f.home, core)), false);
     assert.equal((await server.compile(f.c3)).ok, true); assert.equal(calls.length, 2);
 });
+
+async function externalSetup(t, f) {
+    for (const key of ['NODU_ARDUINO_HOME', 'NODU_ARDUINO_LANGUAGE_SERVER', 'NODU_ARDUINO_CLANGD', 'NODU_ARDUINO_CLANGD_LAUNCHER']) {
+        const prior = process.env[key];
+        t.after(() => { if (prior === undefined) delete process.env[key]; else process.env[key] = prior; });
+    }
+    process.env.NODU_ARDUINO_HOME = f.home;
+    await fs.mkdir(join(f.home, 'downloads/packages'), { recursive: true });
+    await fs.mkdir(join(f.home, core), { recursive: true });
+    for (const key of ['CLI', 'LANGUAGE_SERVER', 'CLANGD', 'CLANGD_LAUNCHER']) {
+        const binary = join(f.dir, 'custom-' + key + suffix);
+        process.env['NODU_ARDUINO_' + key] = binary;
+        await fs.writeFile(binary, key, { mode: 0o755 });
+    }
+    const index = f.offline.manifest.files.filter(x => ['index', 'profile', 'native'].includes(x.kind))
+        .findIndex(x => x.target.endsWith('/installed.json'));
+    const range = f.pack.data.ranges[index], start = f.pack.data.start + range[0];
+    await fs.writeFile(join(f.home, core, 'installed.json'), require('node:zlib').inflateRawSync(f.buffer.subarray(start, start + range[1])));
+}
+
+packTest('explicit CLI on a base install uses a separately prepared profile and never requires an unavailable import', async t => {
+    const f = await compressedPack(t), server = f.start();
+    await externalSetup(t, f);
+    const initial = await server.storage();
+    assert.equal(initial.bundle, 'external'); assert.equal(initial.pack, undefined);
+    const profile = join(f.home, core, 'installed.json'), before = await fs.readFile(profile);
+    const opened = await server.inspect(f.c3.path);
+    assert.equal(opened.missingPack, undefined); assert.equal(f.seen.length, 0); assert.equal(f.staged.length, 0);
+    const built = await server.compile(f.c3);
+    assert.ok(built.ok, built.error);
+    assert.deepEqual(f.staged, [[]]);
+    assert.deepEqual(await fs.readFile(profile), before);
+    assert.equal(existsSync(join(f.home, 'offline-packs')), false);
+    assert.equal(existsSync(join(f.home, '.offline-receipts')), false);
+    const { NoduArduinoLanguageServer } = require('../lib/node/nodu-arduino-language');
+    const editor = new NoduArduinoLanguageServer(), spec = await editor.spec({ path: f.c3.path });
+    assert.equal(spec.ok, true, spec.error);
+    assert.equal(spec.command, process.env.NODU_ARDUINO_LANGUAGE_SERVER);
+    assert.equal(spec.args[spec.args.indexOf('-cli') + 1], process.env.NODU_ARDUINO_CLI);
+    if (suffix) assert.equal(spec.args[spec.args.indexOf('-clangd') + 1], process.env.NODU_ARDUINO_CLANGD_LAUNCHER);
+    process.env.NODU_ARDUINO_CLANGD = 'not-an-absolute-path';
+    const bad = await editor.spec({ path: f.c3.path });
+    assert.equal(bad.ok, false); assert.match(bad.error, /外部/); assert.doesNotMatch(bad.error, /存储中下载/);
+    delete process.env.NODU_ARDUINO_CLANGD;
+    assert.match((await editor.spec({ path: f.c3.path })).error, /外部/);
+    await assert.rejects(server.maintain({ kind: 'download', operationId: 'not-managed' }), /无需导入|外部/);
+    server.run = async () => ({ code: 0, output: '{"VersionString":"1.0.9"}' });
+    assert.match((await server.compile(f.c3)).error, /指定的 Arduino CLI 无效/);
+});
+
+packTest('reimport repairs only changed files and does not replace an in-use language server', async t => {
+    const f = await compressedPack(t), server = f.start(), editor = join(dirname(f.receipt), 'editor');
+    await server.maintain(f.action);
+    const bin = join(editor, 'arduino-language-server' + suffix);
+    const header = join(editor, f.pack.editor.at(-1).path);
+    const original = await fs.readFile(header), stat = await fs.stat(bin);
+    const untouched = join(editor, 'notes.txt');
+    await fs.writeFile(untouched, 'personal');
+    await fs.writeFile(header, Buffer.alloc(original.length));
+    const rename = fs.rename, refresh = [];
+    t.mock.method(fs, 'rename', async (from, to) => {
+        if (to === bin) throw Object.assign(Error('in use'), { code: 'EBUSY' });
+        if (to.startsWith(dirname(f.receipt)) && to !== f.receipt) refresh.push(to);
+        return rename(from, to);
+    });
+    await server.maintain(f.action);
+    assert.deepEqual(refresh, [header]); assert.deepEqual(await fs.readFile(header), original);
+    assert.equal((await fs.stat(bin)).ino, stat.ino); assert.equal(await fs.readFile(untouched, 'utf8'), 'personal');
+    assert.equal((await server.storage()).pack.installed, true);
+    await fs.unlink(header);
+    await server.maintain(f.action);
+    assert.deepEqual(refresh, [header, header]); assert.deepEqual(await fs.readFile(header), original);
+    await server.maintain(f.action);
+    assert.equal(refresh.length, 2);
+});

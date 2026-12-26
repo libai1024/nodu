@@ -154,6 +154,12 @@ export class NoduArduinoServer implements NoduArduinoService {
         signal?.throwIfAborted();
         return inspectArduinoProject(this.directory(), path);
     }
+    // Base installations do not own an explicitly configured external profile.
+    // Full installations retain the legacy offline seeding contract.
+    private async externalBase(root: string): Promise<boolean> {
+        return !!process.env.NODU_ARDUINO_CLI && existsSync(join(root, 'required.json'))
+            && !!(await readArduinoOfflineManifest(root, process.platform + '-' + process.arch))?.pack;
+    }
     /** First open initializes only app-owned resources, without compiling/saving the user's source or taking focus. */
     private async initializeBundledEnvironment(path: string, operationId: string, chip: string, signal?: AbortSignal): Promise<void> {
         signal?.throwIfAborted();
@@ -161,6 +167,7 @@ export class NoduArduinoServer implements NoduArduinoService {
         const root = arduinoOfflineRoot();
         if (!process.env.NODU_ARDUINO_OFFLINE_BUNDLES && !existsSync(join(root, 'required.json'))
             && !existsSync(join(root, `${process.platform}-${process.arch}`, 'manifest.json'))) { return; }
+        if (await this.externalBase(root)) { return; }
         // A user operation may already have initialized this shared environment. Do not compete with its CLI.
         if (this.active) {
             if (this.active.finished) {
@@ -310,7 +317,7 @@ export class NoduArduinoServer implements NoduArduinoService {
         const manifest = join(root, host, 'manifest.json');
         const identity = !process.env.NODU_ARDUINO_CLI && existsSync(manifest) ? await bundledEnvironmentIdentity(environment.home, root) : undefined;
         const ready = identity ? await arduinoReady(environment.home, identity) : undefined;
-        const bundled = await seedArduinoOfflineBundle(environment.home, operation.abort!.signal,
+        const bundled = await this.externalBase(root) ? undefined : await seedArduinoOfflineBundle(environment.home, operation.abort!.signal,
             text => this.output(request, text, 'preparing'), root, host, async bundle => {
                 if (!identity) { return 'stage'; }
                 const project = await readArduinoProject(request.path);

@@ -133,7 +133,55 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
             else stages.push(stage);
         } finally { await service.onStop(); }
     }
+    if (packFile) report.external = await exerciseExternal(home, projects.get(first));
     return report;
+}
+
+// Only in the disposable installation, after measuring its warm footprint.
+// Hide just the activation receipt to prove the external path is independent
+// of the managed pack. Reuse the verified binaries without a second SDK copy.
+async function exerciseExternal(home, project) {
+    assert.equal(process.env.GITHUB_ACTIONS, 'true');
+    assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
+    const { NoduArduinoServer, NoduArduinoLanguageServer } = require('./packaged-arduino-acceptance-loader.cjs')(app);
+    const pin = require('./k210-offline-smoke.cjs').verifyBase(app, 'win32-x64');
+    const dir = path.join(home, 'offline-packs', pin.sha256), editor = path.join(dir, 'editor');
+    const config = {
+        NODU_ARDUINO_CLI: path.join(home, 'bin/1.5.1/win32-x64/arduino-cli.exe'),
+        NODU_ARDUINO_LANGUAGE_SERVER: path.join(editor, 'arduino-language-server.exe'),
+        NODU_ARDUINO_CLANGD: path.join(editor, 'arduino-clangd/bin/clangd.exe'),
+        NODU_ARDUINO_CLANGD_LAUNCHER: path.join(editor, 'arduino-clangd-launcher.exe'),
+    };
+    const before = Object.fromEntries(Object.keys(config).map(key => [key, process.env[key]]));
+    const receipt = path.join(dir, '.verified'), backup = path.join(dir, '.external-test');
+    assert.equal(fs.existsSync(backup), false);
+    const service = new NoduArduinoServer();
+    fs.renameSync(receipt, backup);
+    try {
+        assert.equal((await service.storage()).bundle, 'import');
+        Object.assign(process.env, config);
+        assert.equal((await service.storage()).bundle, 'external');
+        assert.equal((await service.inspect(project)).missingPack, undefined);
+        const built = await service.compile({ path: project, operationId: 'external-cli' });
+        assert.equal(built.ok, true, built.error);
+        const spec = await new NoduArduinoLanguageServer().spec({ path: project });
+        assert.equal(spec.ok, true, spec.error);
+        const real = file => fs.realpathSync(file);
+        assert.equal(real(spec.command), real(config.NODU_ARDUINO_LANGUAGE_SERVER));
+        assert.equal(real(spec.args[spec.args.indexOf('-cli') + 1]), real(config.NODU_ARDUINO_CLI));
+        assert.equal(real(spec.args[spec.args.indexOf('-clangd') + 1]), real(config.NODU_ARDUINO_CLANGD_LAUNCHER));
+        assert.equal(real(spec.environment.NODU_ARDUINO_CLANGD_REAL), real(config.NODU_ARDUINO_CLANGD));
+        assert.equal(fs.existsSync(receipt), false);
+        return { compiled: true, elfSha256: built.receipt.elfSha256, editor: true, managedPackRequired: false };
+    } finally {
+        for (const [key, value] of Object.entries(before)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+        fs.renameSync(backup, receipt);
+        await service.onStop();
+        assert.equal((await new NoduArduinoServer().storage()).pack.installed, true);
+    }
 }
 
 async function exerciseArm(report) {
