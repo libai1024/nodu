@@ -14,7 +14,10 @@ const { spawn, execFile } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { parseArgs, promisify } = require('node:util');
-const { values } = parseArgs({ options: { worker: { type: 'boolean' }, root: { type: 'string' }, resources: { type: 'string' }, bundles: { type: 'string' } }, allowPositionals: false });
+const { values } = parseArgs({ options: { worker: { type: 'boolean' }, root: { type: 'string' }, resources: { type: 'string' }, bundles: { type: 'string' },
+    first: { type: 'string', default: 'esp32c3' } }, allowPositionals: false });
+const { measureSpace } = require('./arduino-space.cjs');
+assert.ok(['esp32c3', 'esp32s3'].includes(values.first));
 const extensionRequire = createRequire(path.resolve(__dirname, '../scope-extension/package.json'));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const cleanPath = '/usr/bin:/bin:/usr/sbin:/sbin';
@@ -92,6 +95,9 @@ async function worker() {
             runtimeManifestSha256: sha(Buffer.from(JSON.stringify(manifest.files.filter(file => file.target).sort((a, b) => a.target.localeCompare(b.target))))),
             runtimeFiles: manifest.files.filter(file => file.target).length, runtimeBytes: manifest.files.filter(file => file.target).reduce((sum, file) => sum + file.size, 0) };
         assert.equal(manifest.host, `${process.platform}-${process.arch}`);
+        const archives = require('./arduino-archive-check.cjs')(home, manifest);
+        report.offlineArchives = archives.report;
+        let currentChip;
         const libraries = JSON.parse(await fs.readFile(path.join(resources, 'libraries/manifest.json'))).libraries;
         assert.equal(libraries.length, 11);
         extensionRequire('reflect-metadata');
@@ -103,6 +109,7 @@ async function worker() {
             resolvedCli() { return super.binary(); }
             async run(...parameters) {
                 const [, request, args, cwd, config, , , executable = this.binary(), raw = false] = parameters;
+                if (args[0] === 'version') { archives.beforeCli(request.operationId, currentChip); }
                 assert.ok(executable.startsWith(home + path.sep), `Compiler launcher escaped the clean home: ${executable}`);
                 const record = { executable, args: raw ? args : ['--config-file', config, ...args], cwd, operation: request.operationId,
                     log: `${String(report.commands.length + 1).padStart(2, '0')}-${request.operationId}.log` };
@@ -123,7 +130,8 @@ async function worker() {
         };
         const parent = path.join(root, 'projects with spaces'); await fs.mkdir(parent);
         service = makeService();
-        for (const chip of ['esp32c3', 'esp32s3']) {
+        for (const chip of [values.first, values.first === 'esp32c3' ? 'esp32s3' : 'esp32c3']) {
+            currentChip = chip;
             const item = { chip, name: `offline_${chip}` }; report.cases.push(item);
             const generated = await createSourceProject(parseProjectRequest({ parent, name: item.name, chip, framework: 'arduino', template: 'hello' }));
             const sketch = path.join(generated.path, `${item.name}.ino`);
@@ -143,6 +151,9 @@ async function worker() {
             item.openInspect = await service.inspect(generated.path);
             item.openElapsedMs = Date.now() - openStarted;
             assert.equal(item.openInspect.ready, true, JSON.stringify(item.openInspect));
+            archives.afterSuccess('opened-' + chip);
+            item.openSpace = measureSpace(home, 'arduino');
+            archives.checkInstalled(item.openSpace);
             assert.equal(sha(await fs.readFile(sketch)), item.draftSha256, 'Opening must preserve the unfinished source');
             assert.equal(await fs.readFile(path.join(generated.path, 'sketch.yaml'), 'utf8'), profileText, 'Opening must preserve the profile');
             item.openLanguage = await new NoduArduinoLanguageServer().spec({ path: generated.path });
@@ -174,6 +185,9 @@ async function worker() {
             assert.equal(item.compile.ok, true, JSON.stringify(item.compile));
             assert.ok(item.compile.buildToken);
             item.cli = service.resolvedCli();
+            archives.afterSuccess('compiled-' + chip);
+            item.space = measureSpace(home, 'arduino');
+            archives.checkInstalled(item.space);
             assert.ok(item.cli.startsWith(path.join(home, 'bin') + path.sep));
             item.inspect = await service.inspect(generated.path); assert.equal(item.inspect.ready, true);
             item.language = await new NoduArduinoLanguageServer().spec({ path: generated.path });
@@ -194,10 +208,15 @@ async function worker() {
             service.onStop(); service = makeService();
         }
         const reopened = report.cases[0];
-        console.log('esp32c3: reopened service reuses the bundled environment');
-        const repeat = await service.compile({ path: reopened.project, operationId: 'offline-reopen-c3' });
+        currentChip = reopened.chip;
+        console.log(currentChip + ': reopened service reuses the bundled environment');
+        const repeat = await service.compile({ path: reopened.project, operationId: 'offline-reopen-' + currentChip });
         report.reopen = { ok: repeat.ok, cli: service.resolvedCli(), result: repeat };
         assert.equal(repeat.ok, true, JSON.stringify(repeat));
+        archives.afterSuccess('reopened-' + currentChip);
+        report.reopen.space = measureSpace(home, 'arduino');
+        archives.checkInstalled(report.reopen.space);
+        assert.equal(repeat.receipt.elfSha256, reopened.compile.receipt.elfSha256);
         assert.ok(report.reopen.cli.startsWith(path.join(home, 'bin') + path.sep));
         assert.ok(report.commands.every(command => command.executable.startsWith(path.join(home, 'bin') + path.sep)));
         report.ok = true;
@@ -216,6 +235,9 @@ async function launch() {
     const bundles = await fs.realpath(values.bundles || path.join(resources, 'offline'));
     await fs.access(path.join(bundles, `${process.platform}-${process.arch}`, 'manifest.json'));
     const root = await fs.realpath(await fs.mkdtemp('/private/tmp/nodu-arduino-offline-'));
+    for (const file of ['arduino-archive-check.cjs', 'arduino-space.cjs']) {
+        await fs.copyFile(path.join(__dirname, file), path.join(root, file));
+    }
     await fs.copyFile(__filename, path.join(root, 'runner.cjs'));
     const deniedPaths = [path.join(os.homedir(), 'Library/Arduino15'), path.join(os.homedir(), '.arduino15'),
         path.join(os.homedir(), '.local/share/bysj-common-app/arduino'), path.join(os.homedir(), '.nodu/arduino'),
@@ -231,7 +253,7 @@ async function launch() {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('ARDUINO_') && !key.startsWith('NODU_ARDUINO_') && !['NODE_PATH', 'NODE_OPTIONS'].includes(key)));
     env.PATH = cleanPath; env.NODU_ARDUINO_HOME = path.join(root, 'home'); env.NODU_ARDUINO_RESOURCES = resources; env.NODU_ARDUINO_OFFLINE_BUNDLES = bundles;
     console.log(`Evidence root: ${root}`);
-    const args = ['-f', policyFile, process.execPath, __filename, '--worker', '--root', root, '--resources', resources, '--bundles', bundles];
+    const args = ['-f', policyFile, process.execPath, __filename, '--worker', '--root', root, '--resources', resources, '--bundles', bundles, '--first', values.first];
     await fs.writeFile(path.join(root, 'launch.json'), JSON.stringify({ executable: '/usr/bin/sandbox-exec', args, path: cleanPath, deniedPaths: allDenied,
         runnerSha256: sha(await fs.readFile(__filename)) }, null, 2) + '\n');
     const code = await new Promise((resolve, reject) => {

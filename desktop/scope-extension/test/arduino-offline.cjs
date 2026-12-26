@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { seedArduinoOfflineBundle, validateArduinoOfflineManifest, arduinoInitializationErrors } = require('../lib/node/nodu-arduino-offline');
+const { seedArduinoOfflineBundle, reclaimArduinoArchives, validateArduinoOfflineManifest, arduinoInitializationErrors } = require('../lib/node/nodu-arduino-offline');
 const { installArduinoCli } = require('../lib/node/nodu-arduino-toolchain');
 const host = `${process.platform}-${process.arch}`;
 const hash = data => createHash('sha256').update(data).digest('hex');
@@ -25,12 +25,15 @@ async function fixture(t) {
     ];
     const manifest = { schemaVersion: 1, id: 'offline-unit', host, cliVersion: '1.5.1', coreVersion: '3.3.12', files: [] };
     for (const [target, kind, text] of records) {
-        const input = path.join(directory, target); await fs.mkdir(path.dirname(input), { recursive: true }); await fs.writeFile(input, text);
-        manifest.files.push({ path: target, target, kind, sha256: hash(text), size: Buffer.byteLength(text) });
+        const source = kind === 'cli' ? 'cli/' + path.basename(target) : target;
+        const input = path.join(directory, source); await fs.mkdir(path.dirname(input), { recursive: true }); await fs.writeFile(input, text);
+        manifest.files.push({ path: source, target, kind, sha256: hash(text), size: Buffer.byteLength(text) });
     }
     await fs.writeFile(path.join(directory, 'manifest.json'), JSON.stringify(manifest));
-    const seed = (signal = new AbortController().signal, progress = () => {}) => seedArduinoOfflineBundle(home, signal, progress, bundles, host);
-    return { root, bundles, directory, home, manifest, seed };
+    const seed = (signal = new AbortController().signal, progress = () => {}, policy = 'stage') =>
+        seedArduinoOfflineBundle(home, signal, progress, bundles, host, policy);
+    const reclaim = (signal = new AbortController().signal) => reclaimArduinoArchives(home, manifest, signal, bundles);
+    return { root, bundles, directory, home, manifest, seed, reclaim };
 }
 test('a fresh home receives only checksum-verified portable inputs, without network access', async t => {
     const f = await fixture(t), saved = global.fetch; global.fetch = () => { throw Error('network must not be used'); }; t.after(() => global.fetch = saved);
@@ -103,4 +106,85 @@ test('zero-exit CLI dependency errors must not advertise a ready editor environm
     const output = 'Installing tool esp32:esp-x32@2601...\nError initializing instance: Library not found\nLibrary Adafruit GFX Library@1.13.0 not found...\ntool Download failed: denied\n';
     assert.equal(arduinoInitializationErrors(output).length, 3);
     assert.deepEqual(arduinoInitializationErrors('Downloading tool esp32:esp-x32@2601...\ntool already downloaded\n'), []);
+});
+
+test('migrate a legacy cache once, reuse on restart and re-stage only when needed', async t => {
+    const f = await fixture(t);
+    await f.seed();
+    const extra = ['user/libraries/Mine/library.properties', 'downloads/libraries/Mine.zip', 'downloads/packages/unlisted.zip',
+        'builds/current/firmware.elf', 'data/library_index.json'];
+    for (const name of extra) {
+        const file = path.join(f.home, name);
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await fs.writeFile(file, '{"custom":true}');
+    }
+    const archives = f.manifest.files.filter(entry => ['package', 'cli'].includes(entry.kind));
+    assert.equal(await f.reclaim(), archives.reduce((sum, file) => sum + file.size, 0));
+    assert.equal(await f.reclaim(), 0);
+    const events = [];
+    await f.seed(undefined, text => events.push(text), 'reuse');
+    assert.deepEqual(events, []);
+    for (const item of archives) {
+        await assert.rejects(fs.access(path.join(f.home, item.target)), { code: 'ENOENT' });
+        assert.equal(hash(await fs.readFile(path.join(f.directory, item.path))), item.sha256);
+    }
+    for (const name of extra) { assert.equal(await fs.readFile(path.join(f.home, name), 'utf8'), '{"custom":true}'); }
+    await Promise.all([f.seed(undefined, undefined, 'reuse'), f.seed()]);
+    for (const item of archives) { assert.equal(hash(await fs.readFile(path.join(f.home, item.target))), item.sha256); }
+});
+
+test('a repair copy is retained if the original, duplicate or cancellation state cannot be verified', async t => {
+    const f = await fixture(t);
+    await f.seed();
+    const item = f.manifest.files.at(-1);
+    const archive = path.join(f.home, item.target), source = path.join(f.directory, item.path);
+    const original = await fs.readFile(source), modified = Buffer.alloc(item.size, 42);
+    assert.equal(await f.reclaim(AbortSignal.abort()), 0);
+    await fs.writeFile(source, modified);
+    await f.reclaim();
+    assert.deepEqual(await fs.readFile(archive), original);
+    await fs.writeFile(source, original);
+    await fs.writeFile(archive, modified);
+    assert.equal(await f.reclaim(), 0);
+    assert.deepEqual(await fs.readFile(archive), modified);
+    assert.deepEqual(await fs.readFile(source), original);
+    await fs.writeFile(archive, original);
+    await fs.unlink(source);
+    assert.equal(await f.reclaim(), 0);
+    assert.deepEqual(await fs.readFile(archive), original);
+    await fs.unlink(archive);
+    await assert.rejects(f.seed(), /修复 Nodu 安装/);
+});
+
+test('reclaim refuses aliased copies and does not traverse replaced download directories', async t => {
+    const f = await fixture(t);
+    await f.seed();
+    const item = f.manifest.files.at(-1), archive = path.join(f.home, item.target), source = path.join(f.directory, item.path);
+    await fs.unlink(archive);
+    await fs.link(source, archive);
+    await f.reclaim();
+    assert.equal(hash(await fs.readFile(archive)), item.sha256);
+    await fs.unlink(archive);
+    await fs.copyFile(source, archive);
+    const outside = path.join(f.root, 'outside');
+    await fs.rename(path.dirname(archive), outside);
+    await fs.symlink(outside, path.dirname(archive), process.platform === 'win32' ? 'junction' : 'dir');
+    assert.equal(await f.reclaim(), 0);
+    assert.equal(hash(await fs.readFile(path.join(outside, path.basename(archive)))), item.sha256);
+    await assert.rejects(f.seed(undefined, undefined, 'reuse'), /资源目录/);
+});
+
+test('file locks do not fail cleanup or cause unrelated downloads to be deleted', async t => {
+    const f = await fixture(t);
+    await f.seed();
+    const item = f.manifest.files.at(-1), archive = path.join(f.home, item.target);
+    const unlink = fs.unlink;
+    const lock = t.mock.method(fs, 'unlink', async name => {
+        if (name === archive) { throw Object.assign(new Error('in use'), { code: 'EBUSY' }); }
+        return unlink(name);
+    });
+    await f.reclaim();
+    assert.equal(hash(await fs.readFile(archive)), item.sha256);
+    lock.mock.restore();
+    assert.equal(await f.reclaim(), item.size);
 });

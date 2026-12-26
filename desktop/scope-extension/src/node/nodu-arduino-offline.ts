@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, promises as fs } from 'node:fs';
+import { constants, createReadStream, promises as fs, type Stats } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { arduinoResources } from './nodu-arduino-paths';
 
@@ -10,9 +10,18 @@ export interface ArduinoOfflineFile {
 }
 export interface ArduinoOfflineManifest {
     schemaVersion: 1; id: string; host: string; cliVersion: string; coreVersion: string; files: ArduinoOfflineFile[];
+    components?: { id: string; archive?: string }[];
 }
+export interface ArduinoOfflineBundle { root: string; manifest: ArduinoOfflineManifest }
 interface Receipt { sha256: string; size: number; mtimeMs: number; ctimeMs: number; ino: number }
-const pending = new Map<string, Promise<ArduinoOfflineManifest | undefined>>();
+export interface ArduinoStaging {
+    archives: ReadonlySet<string>;
+    profile: { record: ArduinoOfflineFile; bytes: Buffer };
+}
+type Staging = 'stage' | 'reuse' | ArduinoStaging;
+type ArchivePolicy = 'stage' | 'reuse' | ((bundle: ArduinoOfflineBundle) => Promise<Staging>);
+const isArchive = (file: ArduinoOfflineFile): boolean => file.kind === 'package' || file.kind === 'cli';
+const pending = new Map<string, { policy: ArchivePolicy; work: Promise<ArduinoOfflineManifest | undefined> }>();
 const repair = (detail: string): Error => new Error(`Arduino 内置环境不完整，请修复 Nodu 安装（${detail}）。`);
 const relative = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length < 2048
     && !/[\\\0\r\n:]/.test(value) && value.split('/').every(part => part && part !== '.' && part !== '..');
@@ -62,6 +71,7 @@ async function digest(file: string, signal: AbortSignal): Promise<string> {
 
 /** The chosen root may be canonicalized; no child directory/file may redirect a bundled write. */
 async function checkedPath(root: string, name: string, create: boolean, directories = new Map<string, Promise<void>>()): Promise<string> {
+    if (!relative(name)) { throw repair('资源路径'); }
     const parts = name.split('/'); let directory = root;
     for (const part of parts.slice(0, -1)) {
         directory = join(directory, part);
@@ -86,17 +96,73 @@ async function checkedPath(root: string, name: string, create: boolean, director
     return file;
 }
 
-/** Copies only verified, relocatable distribution inputs; never borrows Arduino IDE/Homebrew state. */
-export async function seedArduinoOfflineBundle(home: string, signal: AbortSignal, progress: (text: string) => void,
-    root = arduinoOfflineRoot(), host = `${process.platform}-${process.arch}`): Promise<ArduinoOfflineManifest | undefined> {
-    const key = `${resolve(home)}\0${resolve(root)}\0${host}`;
-    const existing = pending.get(key);
-    if (existing) { const result = await existing; signal.throwIfAborted(); return result; }
-    const operation = seed(home, signal, progress, root, host); pending.set(key, operation);
-    try { return await operation; } finally { if (pending.get(key) === operation) { pending.delete(key); } }
+/** A stable, read-only path for consumers that verify archive bytes independently. */
+export async function bundledArduinoArchive(root: string, host: string, file: ArduinoOfflineFile): Promise<string> {
+    if (!isArchive(file)) { throw repair('归档类型'); }
+    const path = await checkedPath(root, `${host}/${file.path}`, false);
+    if ((await fs.lstat(path)).size !== file.size) { throw repair(file.path); }
+    return path;
 }
 
-async function seed(home: string, signal: AbortSignal, progress: (text: string) => void, root: string, host: string): Promise<ArduinoOfflineManifest | undefined> {
+/** Read the pinned profile itself, independently of any mutable CLI cache. */
+export async function readBundledProfile({ root, manifest }: ArduinoOfflineBundle, record: ArduinoOfflineFile): Promise<Buffer> {
+    if (record.kind !== 'profile' || record.size > 16 * 1024 ** 2) { throw repair('平台元数据'); }
+    const name = await checkedPath(root, `${manifest.host}/${record.path}`, false);
+    if ((await fs.lstat(name).catch(() => undefined))?.size !== record.size) { throw repair(record.path); }
+    const bytes = await fs.readFile(name);
+    if (createHash('sha256').update(bytes).digest('hex') !== record.sha256) { throw repair(record.path); }
+    return bytes;
+}
+
+const unchanged = (before: Stats, after: Stats): boolean => after.isFile() && before.dev === after.dev && before.ino === after.ino
+    && before.size === after.size && before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs && before.nlink === after.nlink;
+
+/** Reclaim only byte-identical, recoverable downloads after a successful profile install.
+ * Neither seed receipts nor an installed-tool stamp authorize deleting an arbitrary file. */
+export async function reclaimArduinoArchives(home: string, manifest: ArduinoOfflineManifest, signal: AbortSignal,
+    root = arduinoOfflineRoot()): Promise<number> {
+    validateArduinoOfflineManifest(manifest, manifest.host);
+    let bytes = 0;
+    for (const file of manifest.files) {
+        if (signal.aborted) { break; }
+        if (!isArchive(file) || !file.target) { continue; }
+        try {
+            const target = await checkedPath(home, file.target, false);
+            const copy = await fs.lstat(target);
+            if (!copy.isFile() || copy.size !== file.size || copy.nlink !== 1) { continue; }
+            const source = await bundledArduinoArchive(root, manifest.host, file);
+            const original = await fs.lstat(source);
+            if (!original.isFile() || (original.dev === copy.dev && original.ino === copy.ino)) { continue; }
+            if (await digest(source, signal) !== file.sha256 || await digest(target, signal) !== file.sha256) { continue; }
+            // Check both paths again without the seed pass's directory cache, especially
+            // after a long compiler ZIP read. Never delete through a replaced parent.
+            if (!unchanged(original, await fs.lstat(await bundledArduinoArchive(root, manifest.host, file)))
+                || !unchanged(copy, await fs.lstat(await checkedPath(home, file.target, false))) || signal.aborted) { continue; }
+            await fs.unlink(target);
+            bytes += copy.size;
+        } catch { /* Missing, in use or no longer verifiable. Retry on a later successful operation. */ }
+    }
+    return bytes;
+}
+
+/** Copies only verified, relocatable distribution inputs; never borrows Arduino IDE/Homebrew state. */
+export async function seedArduinoOfflineBundle(home: string, signal: AbortSignal, progress: (text: string) => void,
+    root = arduinoOfflineRoot(), host = `${process.platform}-${process.arch}`, policy: ArchivePolicy = 'stage'): Promise<ArduinoOfflineManifest | undefined> {
+    const key = `${resolve(home)}\0${resolve(root)}\0${host}`;
+    const existing = pending.get(key);
+    if (existing) {
+        const result = await existing.work; signal.throwIfAborted();
+        if (typeof policy !== 'function' && typeof existing.policy !== 'function'
+            && (existing.policy === 'stage' || policy === 'reuse')) { return result; }
+        // A repair must not inherit a warm scan which deliberately omitted archives.
+        return seedArduinoOfflineBundle(home, signal, progress, root, host, policy);
+    }
+    const operation = seed(home, signal, progress, root, host, policy); pending.set(key, { policy, work: operation });
+    try { return await operation; } finally { if (pending.get(key)?.work === operation) { pending.delete(key); } }
+}
+
+async function seed(home: string, signal: AbortSignal, progress: (text: string) => void, root: string, host: string,
+    policy: ArchivePolicy): Promise<ArduinoOfflineManifest | undefined> {
     signal.throwIfAborted();
     if (!/^(?:darwin|linux|win32)-(?:arm64|x64)$/.test(host)) { throw repair('系统类型'); }
     const directory = join(root, host), manifestFile = join(directory, 'manifest.json');
@@ -108,6 +174,8 @@ async function seed(home: string, signal: AbortSignal, progress: (text: string) 
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 16 * 1024 * 1024) { throw repair('资源清单'); }
     const contents = await fs.readFile(manifestFile, 'utf8');
     const manifest = validateArduinoOfflineManifest(JSON.parse(contents), host);
+    const staging = typeof policy === 'function' ? await policy({ root, manifest }) : policy;
+    const projection = typeof staging === 'object' ? staging.profile : undefined;
     await fs.mkdir(home, { recursive: true }); home = await fs.realpath(home);
     const source = await fs.realpath(directory), manifestHash = createHash('sha256').update(contents).digest('hex');
     // Cache directory checks only for this scan: later calls still detect a replaced symlink.
@@ -116,13 +184,17 @@ async function seed(home: string, signal: AbortSignal, progress: (text: string) 
     let receipts: Record<string, Receipt> = Object.create(null);
     try { const value = JSON.parse(await fs.readFile(receiptFile, 'utf8')); if (value && typeof value === 'object' && !Array.isArray(value)) { receipts = value; } } catch { /* A receipt is only an optimization. */ }
     const next: Record<string, Receipt> = Object.create(null);
-    const files = manifest.files.filter(file => file.target); let completed = 0, repaired = 0;
+    const files = manifest.files.filter(file => file.target);
+    let completed = 0, repaired = 0;
     // Bound IO concurrency for thousands of small Core source files and large compiler archives.
     let cursor = 0;
     const workers = await Promise.allSettled(Array.from({ length: Math.min(4, files.length) }, async () => {
         for (;;) {
-            const file = files[cursor++]; if (!file) { return; } signal.throwIfAborted();
+            const record = files[cursor++]; if (!record) { return; } signal.throwIfAborted();
+            const bytes = projection?.record === record ? projection.bytes : undefined;
+            const file = bytes ? { ...record, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') } : record;
             const target = await checkedPath(home, file.target!, true, directories);
+            if (isArchive(file) && (staging === 'reuse' || typeof staging === 'object' && !staging.archives.has(file.path))) { ++completed; continue; }
             if (file.target === 'data/library_index.json.sig') {
                 const paired = files.find(item => item.target === file.target!.slice(0, -4));
                 const indexFile = target.slice(0, -4), indexStat = await fs.lstat(indexFile).catch(() => undefined);
@@ -145,11 +217,16 @@ async function seed(home: string, signal: AbortSignal, progress: (text: string) 
                 && saved.mtimeMs === actual.mtimeMs && saved.ctimeMs === actual.ctimeMs && saved.ino === actual.ino;
             if (!preserveIndex && !known && !(actual?.size === file.size && await digest(target, signal) === file.sha256)) {
                 if (repaired++ === 0) { progress('正在初始化 Arduino 环境'); }
-                const input = await checkedPath(source, file.path, false, directories), inputStat = await fs.lstat(input);
-                if (inputStat.size !== file.size) { throw repair(file.path); }
                 const temporary = join(dirname(target), `.nodu-${randomUUID()}.tmp`);
                 try {
-                    await fs.copyFile(input, temporary, 1);
+                    if (bytes) { await fs.writeFile(temporary, bytes, { flag: 'wx' }); }
+                    else {
+                        const input = await checkedPath(source, file.path, false, directories)
+                            .catch(error => { if (error.code === 'ENOENT') { throw repair(file.path); } throw error; });
+                        const inputStat = await fs.lstat(input).catch(() => { throw repair(file.path); });
+                        if (inputStat.size !== file.size) { throw repair(file.path); }
+                        await fs.copyFile(input, temporary, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+                    }
                     if (await digest(temporary, signal) !== file.sha256) { throw repair(file.path); }
                     if (process.platform !== 'win32') { await fs.chmod(temporary, file.mode ?? 0o644); }
                     signal.throwIfAborted(); await fs.rename(temporary, target);

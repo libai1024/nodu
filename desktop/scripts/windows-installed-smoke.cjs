@@ -6,18 +6,65 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
+const { size, measureSpace } = require('./arduino-space.cjs');
 const root = path.dirname(process.execPath), app = path.join(root, 'resources/app');
 const resources = path.join(app, 'node_modules/@scope/studio-extension/resources');
 const version = fs.readFileSync(path.resolve(__dirname, '../../VERSION'), 'utf8').trim();
 
-function size(directory) {
-    let bytes = 0;
-    for (const item of fs.readdirSync(directory, { withFileTypes: true })) {
-        const file = path.join(directory, item.name);
-        if (item.isDirectory()) bytes += size(file);
-        else if (item.isFile()) bytes += fs.statSync(file).size;
+async function exercise(profileRoot, first, installedBytes) {
+    const { configurePortableProfile } = require(path.join(app, 'scripts/portable-profile.cjs'));
+    const data = configurePortableProfile({
+        executable: path.join(profileRoot, 'Nodu.exe'), app: { isPackaged: true, setPath() {} }
+    });
+    assert.equal(data, path.join(profileRoot, 'Data'));
+    assert.equal(size(data), 0);
+    const cli = execFileSync(process.execPath, [path.join(resources, 'cli/nodu-cli.cjs'), 'version', '--json'], { encoding: 'utf8' });
+    assert.equal(JSON.parse(cli.trim().split(/\r?\n/).at(-1)).result.version, version);
+    const { NoduArduinoServer, createSourceProject, parseProjectRequest } = require('./packaged-arduino-acceptance-loader.cjs')(app);
+    const manifest = JSON.parse(fs.readFileSync(path.join(process.env.NODU_ARDUINO_OFFLINE_BUNDLES, 'win32-x64/manifest.json'), 'utf8'));
+    const archives = require('./arduino-archive-check.cjs')(process.env.NODU_ARDUINO_HOME, manifest);
+    let current;
+    class RecordedService extends NoduArduinoServer {
+        async run(...args) {
+            if (args[2][0] === 'version') archives.beforeCli(args[1].operationId, current);
+            return super.run(...args);
+        }
     }
-    return bytes;
+    const stages = [], projects = new Map();
+    const report = { first, offlineArchives: archives.report, stages };
+    for (const chip of [first, first === 'esp32c3' ? 'esp32s3' : 'esp32c3', first]) {
+        current = chip;
+        const service = new RecordedService();
+        const repeat = projects.has(chip);
+        try {
+            if (!repeat) {
+                const generated = await createSourceProject(parseProjectRequest({
+                    parent: process.env.NODU_PROJECTS_DIR, name: 'Hello_' + chip, chip, framework: 'arduino', template: 'hello'
+                }));
+                projects.set(chip, generated.path);
+            }
+            const project = projects.get(chip);
+            if (first === 'esp32s3' && !repeat) {
+                assert.equal((await service.inspect(project)).ready, true);
+                archives.afterSuccess('opened-' + chip);
+            }
+            const start = Date.now();
+            const result = await service.compile({ path: project, operationId: (repeat ? 'reopen-' : 'installed-') + chip });
+            const elapsedMs = Date.now() - start;
+            if (!result.ok) throw new Error(JSON.stringify([result.error, result.diagnostics?.slice(0, 3)]));
+            const file = path.join(result.buildPath, path.basename(project) + '.ino.elf');
+            assert.equal(createHash('sha256').update(fs.readFileSync(file)).digest('hex'), result.receipt.elfSha256);
+            const space = measureSpace(data);
+            console.log('Space', first, chip, JSON.stringify(space));
+            archives.afterSuccess((repeat ? 'reopened-' : 'compiled-') + chip);
+            archives.checkInstalled(space);
+            const stage = { chip, dataBytes: space.bytes, totalBytes: installedBytes + space.bytes,
+                breakdown: space.breakdown, elapsedMs, elfSha256: result.receipt.elfSha256 };
+            if (repeat) report.reopen = stage;
+            else stages.push(stage);
+        } finally { await service.onStop(); }
+    }
+    return report;
 }
 
 async function main() {
@@ -27,32 +74,22 @@ async function main() {
     assert.equal(info.version, version);
     assert.equal(info.profile, 'full');
     require('./package-stm32.cjs').validateToolkit(path.join(resources, 'toolkits/stm32/win32-x64'));
-    const report = { version, commit: info.sourceCommit, installedBytes: size(root), stages: [] };
-    const data = require(path.join(app, 'scripts/portable-profile.cjs')).configurePortableProfile({
-        app: { isPackaged: true, setPath() {} }
-    });
-    assert.equal(data, path.join(root, 'Data'));
-    assert.equal(size(data), 0);
-    const cli = execFileSync(process.execPath, [path.join(resources, 'cli/nodu-cli.cjs'), 'version', '--json'], {encoding: 'utf8'});
-    assert.equal(JSON.parse(cli.trim().split(/\r?\n/).at(-1)).result.version, version);
-    const { NoduArduinoServer, createSourceProject, parseProjectRequest } = require('./packaged-arduino-acceptance-loader.cjs')(app);
+    const installedBytes = size(root);
     process.env.NODU_ARDUINO_RESOURCES = path.join(resources, 'arduino');
     process.env.NODU_ARDUINO_OFFLINE_BUNDLES = path.join(resources, 'arduino/offline');
-    const service = new NoduArduinoServer();
+    // Run S3-first in a separate, disposable profile so no existing user data needs to be cleared.
+    const scratch = fs.mkdtempSync(path.join(path.dirname(root), 'NoduSmoke-'));
+    let reverse;
     try {
-        for (const chip of ['esp32c3', 'esp32s3']) {
-            const { path: project } = await createSourceProject(parseProjectRequest({
-                parent: process.env.NODU_PROJECTS_DIR, name: 'Hello_' + chip, chip, framework: 'arduino', template: 'hello'
-            }));
-            const result = await service.compile({ path: project, operationId: 'installed-' + chip });
-            if (!result.ok) throw new Error(JSON.stringify([result.error, result.diagnostics?.slice(0, 3)]));
-            const file = path.join(result.buildPath, path.basename(project) + '.ino.elf');
-            assert.equal(createHash('sha256').update(fs.readFileSync(file)).digest('hex'), result.receipt.elfSha256);
-            report.stages.push({ chip, dataBytes: size(data), totalBytes: size(root), elfSha256: result.receipt.elfSha256 });
-            console.log(report.stages.at(-1));
-        }
-    } finally { await service.onStop(); }
+        fs.copyFileSync(path.join(root, 'NoduPortable.json'), path.join(scratch, 'NoduPortable.json'));
+        reverse = await exercise(scratch, 'esp32s3', installedBytes);
+    } finally {
+        delete process.env.NODU_PROFILE_DIR;
+        fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+    }
+    const forward = await exercise(root, 'esp32c3', installedBytes);
+    const report = { version, commit: info.sourceCommit, installedBytes, ...forward, reverse };
     fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n');
-    console.log(report);
+    console.log('Both cold orders and reopen passed.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

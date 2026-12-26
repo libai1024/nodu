@@ -13,12 +13,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: nodu-windows-release
+  group: nodu-windows-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   windows:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/ci/nodu-verify-')
     runs-on: windows-latest
     timeout-minutes: 100
     defaults:
@@ -63,7 +63,7 @@ jobs:
           $proc = Start-Process pwsh -ArgumentList '-NoProfile','-File','scripts/windows-native-build.ps1' -PassThru -WindowStyle Hidden
           "NATIVE_PID=$($proc.Id)" >> $env:GITHUB_ENV
       - name: Test Unicode ZIP extraction and offline installer checks
-        run: node --test scripts/package-windows-installer.test.cjs
+        run: node --test scripts/package-windows-installer.test.cjs scripts/arduino-space.test.cjs
       - name: Restore verified SDKs, drivers, media and source distributions
         run: python scripts/windows-release-inputs.py
       - name: Check Windows C++ prerequisites and NSIS
@@ -121,8 +121,18 @@ jobs:
           Get-Content "$env:RUNNER_TEMP/smoke.out","$env:RUNNER_TEMP/smoke.err" -Tail 50
           if ($proc.ExitCode -or !(Test-Path $report)) { throw "Installed C3/S3 compilation failed ($($proc.ExitCode))" }
           Get-Content $report >> $env:GITHUB_STEP_SUMMARY
+      - name: Keep just the verification report for test branches
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-verification
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            desktop/dist/Nodu-*-win32-x64-space.json
+            desktop/dist/Nodu-*-win32-x64-setup.manifest.json
       - name: Keep the installer for diagnosis if installation checks fail
-        if: failure() && hashFiles('desktop/dist/Nodu-*-win32-x64-setup.manifest.json') != ''
+        if: failure() && github.ref == 'refs/heads/main' && hashFiles('desktop/dist/Nodu-*-win32-x64-setup.manifest.json') != ''
         uses: actions/upload-artifact@v4
         with:
           name: windows-diagnostics-only
@@ -132,6 +142,7 @@ jobs:
             desktop/dist/Nodu-*-win32-x64-setup.*
             desktop/dist/Nodu-*-win32-x64-*-sources.zip
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
         with:
           name: nodu-windows-x64
           compression-level: 0
@@ -144,6 +155,7 @@ jobs:
 
   stage:
     name: Attach verified files to the matching draft
+    if: github.ref == 'refs/heads/main'
     needs: windows
     runs-on: ubuntu-latest
     permissions:

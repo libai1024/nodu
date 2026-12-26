@@ -8,6 +8,7 @@ import { arduinoInputDigest, readArduinoProject } from './nodu-arduino-project';
 import { readArduinoLibraryProfile } from './nodu-arduino-libraries';
 import { readArduinoFlashPlan } from './nodu-arduino-upload';
 import { installedArduinoCore } from './nodu-arduino-boards';
+import { ArduinoOfflineBundle, bundledArduinoArchive } from './nodu-arduino-offline';
 
 export interface ArduinoSimulationDependency {
     provider: 'core' | 'tool' | 'library' | 'local'; name: string; version: string;
@@ -53,9 +54,10 @@ const excluded = /^(?:\.git|\.nodu|\.theia|\.vscode|build|node_modules)$/;
 
 /** Resolve evidence from installed official profile packages. Never installs or downloads anything.
  * Selected compiler/SDK/image tool and all project libraries lock installed contents. Unused Core
- * tool dependencies lock the actual cached archive and are explicitly labelled as declaration only.
+ * tool dependencies lock the original archive and are explicitly labelled as declaration only.
  */
-export async function discoverArduinoSimulationDependencies(home: string, projectPath: string, cliPath: string): Promise<ArduinoSimulationDependency[]> {
+export async function discoverArduinoSimulationDependencies(home: string, projectPath: string, cliPath: string,
+    offline?: ArduinoOfflineBundle): Promise<ArduinoSimulationDependency[]> {
     const project = await readArduinoProject(projectPath), profile = await readArduinoLibraryProfile(project.path);
     if (!['esp32c3', 'esp32s3'].includes(project.chip) || project.coreVersion !== '3.3.12') { fail('仅支持固定版本的 C3/S3 Arduino 工程。'); }
     const core = await installedArduinoCore(home, project.coreVersion); if (!core) { fail('请先准备固定版本的 Arduino 环境。'); }
@@ -68,13 +70,25 @@ export async function discoverArduinoSimulationDependencies(home: string, projec
     { provider: 'tool', name: 'arduino-cli', version: '1.5.1', path: await fs.realpath(cliPath), kind: 'file', license: 'NOASSERTION; installed CLI license review required', relationship: 'selected-build-executable; version must be verified by service' }];
     const internal = join(home, 'data', 'internal'), folders = await fs.readdir(internal);
     const selected = new Set([project.chip === 'esp32c3' ? 'esp-rv32' : 'esp-x32', `${project.chip}-libs`, 'esptool_py']);
+    const packages = new Map(offline?.manifest.files.filter(file => file.kind === 'package').map(file => [file.target, file]));
     for (const dependency of platform.toolsDependencies as { packager: string; name: string; version: string }[]) {
-        const tool = metadata.packages.find((p: { name?: string }) => p.name === dependency.packager)?.tools?.find((t: { name?: string; version?: string }) => t.name === dependency.name && t.version === dependency.version);
+        let provider = metadata.packages.find((p: { name?: string }) => p.name === dependency.packager);
+        if (!provider && offline && dependency.packager === 'arduino') {
+            // The ESP32 profile's installed.json omits the upstream Arduino packager (dfu-util).
+            const index = offline.manifest.files.find(file => file.target === 'data/package_index.json');
+            const bytes = await readFile(join(home, 'data/package_index.json'));
+            if (!index || index.size !== bytes.length || sha(bytes) !== index.sha256) { fail('内置 Arduino 工具索引校验失败。'); }
+            provider = JSON.parse(bytes.toString('utf8')).packages.find((p: { name?: string }) => p.name === dependency.packager);
+        }
+        const tool = provider?.tools?.find((t: { name?: string; version?: string }) => t.name === dependency.name && t.version === dependency.version);
         if (!tool || !Array.isArray(tool.systems)) { fail(`缺少工具来源记录：${dependency.name}`); }
         const archives: { system: { host: string; checksum: string; url: string }; archive: string }[] = [];
         for (const system of tool.systems) {
             if (typeof system.archiveFileName !== 'string' || basename(system.archiveFileName) !== system.archiveFileName) { continue; }
-            const archive = join(home, 'downloads', 'packages', system.archiveFileName);
+            // A snapshot survives cache reclamation and is re-verified on export.
+            const record = packages.get(`downloads/packages/${system.archiveFileName}`);
+            const archive = record && offline ? await bundledArduinoArchive(offline.root, offline.manifest.host, record)
+                : join(home, 'downloads', 'packages', system.archiveFileName);
             if ((await fs.stat(archive).catch(() => undefined))?.isFile()) { archives.push({ system, archive }); }
         }
         const rank = (host: string): number => {

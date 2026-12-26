@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { injectable } from '@theia/core/shared/inversify';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -8,14 +8,25 @@ import { ArduinoLanguageSpec, NoduArduinoLanguageService } from '../common/nodu-
 import { readArduinoProject } from './nodu-arduino-project';
 import { arduinoResources } from './nodu-arduino-paths';
 import { arduinoOfflineRoot } from './nodu-arduino-offline';
+import { arduinoReady, bundledEnvironmentIdentity } from './nodu-arduino-environment-cache';
+import { isArduinoTarget } from './nodu-arduino-target';
 
-export interface ArduinoLanguageEnvironment { home: string; cli: string; als: string; clangd: string; launcher?: string }
+export interface ArduinoLanguageEnvironment { home: string; cli: string; als: string; clangd: string; launcher?: string; managedRoot?: string }
 const quote = (value: string): string => `'${value.replace(/'/g, `'"'"'`)}'`;
 
 /** ALS owns .ino preprocessing and source mapping; this only locates the same prepared environment. */
 export async function arduinoLanguageSpec(path: string, environment: ArduinoLanguageEnvironment): Promise<ArduinoLanguageSpec> {
     try {
         const project = await readArduinoProject(path), home = await fs.realpath(environment.home);
+        let environmentId = '';
+        if (environment.managedRoot && isArduinoTarget(project.chip)) {
+            const identity = await bundledEnvironmentIdentity(home, environment.managedRoot);
+            const ready = identity && await arduinoReady(home, identity);
+            if (!ready || ready.targets.length && !ready.targets.includes(project.chip)) {
+                return { ok: false, error: '请先准备 ' + project.chip.toUpperCase() + ' 离线工具链。' };
+            }
+            environmentId = identity + ':' + ready.targets.join(',');
+        }
         const config = join(home, 'arduino-cli.yaml'); await fs.access(config);
         const cli = await fs.realpath(environment.cli), als = await fs.realpath(environment.als), clangd = await fs.realpath(environment.clangd);
         for (const tool of [cli, als, clangd]) { if (!isAbsolute(tool) || !(await fs.stat(tool)).isFile()) { throw new Error('Arduino 编辑器工具不可用。'); } }
@@ -30,7 +41,7 @@ export async function arduinoLanguageSpec(path: string, environment: ArduinoLang
         const data = await fs.realpath(join(home, 'data'));
         if (/[\r\n,]/.test(data)) { throw new Error('Arduino 工具路径包含不支持的字符。'); }
         const libraryProfile = await fs.readFile(join(project.path, 'sketch.yaml'), 'utf8');
-        const fingerprint = createHash('sha256').update([project.path, home, libraryProfile, cli, als, clangd,
+        const fingerprint = createHash('sha256').update([project.path, home, libraryProfile, cli, als, clangd, environmentId,
             await fs.readFile(config, 'utf8'), ...await Promise.all([cli, als, clangd].map(async tool => `${(await fs.stat(tool)).mtimeMs}`)),
         ].join('\0')).digest('hex');
         const runtime = join(home, 'language'); await fs.mkdir(runtime, { recursive: true });
@@ -46,8 +57,8 @@ export async function arduinoLanguageSpec(path: string, environment: ArduinoLang
             launcher = join(runtime, `clangd-${createHash('sha256').update(clangd + '\0' + data).digest('hex').slice(0, 20)}.sh`);
             // An explicit SDKROOT prevents macOS clangd from injecting the host SDK into Xtensa compilation.
             const source = `#!/bin/sh\n${process.platform === 'darwin' ? "SDKROOT=''; export SDKROOT\n" : ''}exec ${quote(clangd)} "$@" ${quote(`--query-driver=${data}/packages/**,${data}/internal/**`)}\n`;
-            const temporary = `${launcher}.${process.pid}.${Date.now()}.tmp`;
-            try { await fs.writeFile(temporary, source, { mode: 0o700 }); await fs.rename(temporary, launcher); }
+            const temporary = `${launcher}.${randomUUID()}.tmp`;
+            try { await fs.writeFile(temporary, source, { mode: 0o700, flag: 'wx' }); await fs.rename(temporary, launcher); }
             finally { await fs.rm(temporary, { force: true }); }
         }
         return { ok: true, command: als, args: ['-clangd', launcher, '-cli', cli, '-cli-config', config, '-fqbn', project.fqbn, '-jobs', '1'],
@@ -68,6 +79,7 @@ export class NoduArduinoLanguageServer implements NoduArduinoLanguageService {
             || existsSync(join(offline, `${process.platform}-${process.arch}`, 'manifest.json'));
         return arduinoLanguageSpec(request.path, {
             home,
+            managedRoot: released && !process.env.NODU_ARDUINO_CLI ? offline : undefined,
             cli: first([process.env.NODU_ARDUINO_CLI, join(home, 'bin/1.5.1', `${process.platform}-${process.arch}`, `arduino-cli${exe}`), join(bin, `arduino-cli${exe}`), ...released ? [] : ['/opt/homebrew/bin/arduino-cli', '/usr/local/bin/arduino-cli']]),
             als: first([process.env.NODU_ARDUINO_LANGUAGE_SERVER, join(bin, `arduino-language-server${exe}`), !released && process.platform === 'darwin' ? join(arduinoIDE, 'arduino-language-server') : undefined]),
             clangd: first([process.env.NODU_ARDUINO_CLANGD, join(bin, 'arduino-clangd/bin', `clangd${exe}`), ...released ? [] : ['/usr/bin/clangd']]),

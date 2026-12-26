@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync, inflateRawSync } from 'node:zlib';
 import { arduinoResources } from './nodu-arduino-paths';
+import { ArduinoOfflineBundle, bundledArduinoArchive } from './nodu-arduino-offline';
 
 interface Asset { file: string; url: string; sha256: string }
 interface Manifest { version: string; assets: Record<string, Asset> }
@@ -45,7 +46,8 @@ export function arduinoArchiveFile(archive: Buffer, zip: boolean, filename: stri
     throw new Error(`工具压缩包缺少 ${filename}。`);
 }
 
-export async function installArduinoCli(home: string, signal: AbortSignal, progress: (text: string) => void, allowDownload = true): Promise<string> {
+export async function installArduinoCli(home: string, signal: AbortSignal, progress: (text: string) => void, allowDownload = true,
+    offline?: ArduinoOfflineBundle): Promise<string> {
     const manifest: Manifest = JSON.parse(await fs.readFile(join(arduinoResources(), 'cli-manifest.json'), 'utf8'));
     const asset = manifest.assets[`${process.platform}-${process.arch}`];
     if (!asset) { throw new Error('当前系统暂无 Arduino 工具包。'); }
@@ -57,8 +59,15 @@ export async function installArduinoCli(home: string, signal: AbortSignal, progr
     const downloads = join(home, 'downloads'); await fs.mkdir(downloads, { recursive: true });
     const file = join(downloads, asset.file);
     let archive = await fs.readFile(file).catch(() => undefined);
+    if (!archive && offline) {
+        const entry = offline.manifest.files.find(item => item.kind === 'cli' && item.target === `downloads/${asset.file}`);
+        if (entry && entry.sha256 === asset.sha256 && entry.size <= MAX) {
+            archive = await bundledArduinoArchive(offline.root, offline.manifest.host, entry)
+                .then(source => fs.readFile(source)).catch(() => undefined);
+        }
+    }
     if (!archive || createHash('sha256').update(archive).digest('hex') !== asset.sha256) {
-        if (!allowDownload) { throw new Error('Arduino 内置工具包缺失或损坏，请修复 Nodu 安装。'); }
+        if (offline || !allowDownload) { throw new Error('Arduino 内置工具包缺失或损坏，请修复 Nodu 安装。'); }
         progress('下载 Arduino CLI');
         const response = await fetch(asset.url, { signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]) });
         if (!response.ok || !response.body) { throw new Error(`工具下载失败（${response.status}），请重试。`); }
