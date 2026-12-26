@@ -5690,5 +5690,9 @@
   ],
   "hosts": [
     "win32-x64"
-  ]
+  ],
+  "licenseInventory": {
+    "count": 4004,
+    "sha256": "98d9420f6346fde6bccb06f1316ebfc437fdaa8c673d8eb0c1b6739e5bd407e8"
+  }
 }

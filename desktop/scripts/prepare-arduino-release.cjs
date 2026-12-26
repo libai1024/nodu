@@ -111,7 +111,9 @@ async function prepareBundle({ host = `${process.platform}-${process.arch}`, cac
         const cli = JSON.parse(fs.readFileSync(path.join(desktop, 'scope-extension/resources/arduino/cli-manifest.json'), 'utf8')).assets[host];
         if (!cli) { throw new Error(`缺少 ${host} 的 CLI 发行记录`); }
         const cliFile = path.join(staging, 'cli', cli.file);
-        await getAsset(cli, [path.join(destination, 'cli', cli.file), ...cacheHomes.flatMap(home => [path.join(home, 'downloads', cli.file), path.join(home, cli.file)])], cliFile, allowDownload);
+        await getAsset(cli, [path.join(destination, 'cli', cli.file), ...cacheHomes.flatMap(home => [
+            path.join(home, 'downloads', cli.file), path.join(home, 'cli', cli.file), path.join(home, cli.file)
+        ])], cliFile, allowDownload);
         files.push(fileRecord(staging, cliFile, { kind: 'cli', target: `downloads/${cli.file}`, url: cli.url }));
         components.push({ id: `arduino-cli@${CLI_VERSION}`, archive: `cli/${cli.file}`, url: cli.url });
         for (const asset of plan.records) {
@@ -165,7 +167,8 @@ async function prepareBundle({ host = `${process.platform}-${process.arch}`, cac
             releaseReady: missingSources.length === 0 && !missingNative, missingSources, missingNative, components, sourceCoverage,
             totalBytes: files.reduce((sum, file) => sum + file.size, 0), files: files.sort((a, b) => a.path.localeCompare(b.path)) };
         fs.writeFileSync(path.join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
-        validateBundle(staging, host, { allowUnreleased: true });
+        // Do not replace a valid local bundle with an unaudited release candidate.
+        validateBundle(staging, host, { allowUnreleased: !manifest.releaseReady });
         const previous = `${destination}.${crypto.randomUUID()}.old`;
         if (fs.existsSync(destination)) { fs.renameSync(destination, previous); }
         try { fs.renameSync(staging, destination); } catch (error) { if (fs.existsSync(previous)) { fs.renameSync(previous, destination); } throw error; }

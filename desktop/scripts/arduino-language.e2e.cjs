@@ -9,8 +9,10 @@ const {spawn}=require('node:child_process');
 const vm=require('node:vm'),fsSync=require('node:fs');
 const {restrictArduinoCapabilities}=require('./arduino-language-capabilities.cjs');
 const {arduinoLineChange,arduinoPatchedChange,createArduinoResyncGate}=require('./arduino-language-sync.cjs');
-const {NoduArduinoLanguageServer}=require('../scope-extension/lib/node/nodu-arduino-language');
-const {createSourceProject,parseProjectRequest}=require('../scope-extension/lib/node/nodu-project-generator');
+const installedApp = process.argv.find(arg => arg.startsWith('--installed-app='))?.slice('--installed-app='.length);
+const applied = installedApp && require('./packaged-arduino-acceptance-loader.cjs')(installedApp);
+const {NoduArduinoLanguageServer}=applied || require('../scope-extension/lib/node/nodu-arduino-language');
+const {createSourceProject,parseProjectRequest}=applied || require('../scope-extension/lib/node/nodu-project-generator');
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 // VS Code encodes Windows drive letters this way. Use the same document URI
 // for opening, editing and matching the messages returned by the real ALS.
@@ -31,6 +33,15 @@ async function run(chip,root){
     if(guiSequence){source=JSON.parse(fsSync.readFileSync(path.join(__dirname,'arduino-language-plugin/gui-sync-fixture.json'),'utf8'))[0].before;await fs.writeFile(path.join(project.path,'review-helper.h'),'#pragma once\ninline int reviewValue() { return 42; }\n');}
     const file=path.join(project.path,`${name}.ino`);await fs.writeFile(file,source);
     const spec=await new NoduArduinoLanguageServer().spec({path:project.path});assert.equal(spec.ok,true,spec.error);
+    if (installedApp) {
+        assert.equal(process.platform, 'darwin');
+        const tools = path.join(installedApp, 'node_modules/@scope/studio-extension/resources/bin/darwin-arm64');
+        assert.equal(await fs.realpath(spec.command), await fs.realpath(path.join(tools, 'arduino-language-server')));
+        const launcher = await fs.readFile(spec.args[spec.args.indexOf('-clangd') + 1], 'utf8');
+        assert.ok(launcher.includes(await fs.realpath(path.join(tools, 'arduino-clangd/bin/clangd'))));
+        assert.equal(await fs.realpath(spec.args[spec.args.indexOf('-cli') + 1]),
+            await fs.realpath(path.join(process.env.NODU_ARDUINO_HOME, 'bin/1.5.1/darwin-arm64/arduino-cli')));
+    }
     if (installedBin) {
         assert.equal(process.platform, 'win32');
         const verify = async (actual, expected) => assert.equal(await fs.realpath(actual), await fs.realpath(expected));

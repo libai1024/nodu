@@ -15,7 +15,8 @@ const { createHash } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { parseArgs, promisify } = require('node:util');
 const { values } = parseArgs({ options: { worker: { type: 'boolean' }, root: { type: 'string' }, resources: { type: 'string' }, bundles: { type: 'string' },
-    first: { type: 'string', default: 'esp32c3' }, simulation: { type: 'boolean' } }, allowPositionals: false });
+    first: { type: 'string', default: 'esp32c3' }, simulation: { type: 'boolean' },
+    app: { type: 'string' }, language: { type: 'boolean' } }, allowPositionals: false });
 const { measureSpace } = require('./arduino-space.cjs');
 assert.ok(['esp32c3', 'esp32s3'].includes(values.first));
 const extensionRequire = createRequire(path.resolve(__dirname, '../scope-extension/package.json'));
@@ -100,11 +101,25 @@ async function worker() {
         let currentChip;
         const libraries = JSON.parse(await fs.readFile(path.join(resources, 'libraries/manifest.json'))).libraries;
         assert.equal(libraries.length, 11);
-        extensionRequire('reflect-metadata');
-        const { NoduArduinoServer } = require('../scope-extension/lib/node/nodu-arduino-server');
-        const { NoduArduinoLanguageServer } = require('../scope-extension/lib/node/nodu-arduino-language');
-        const { createSourceProject, parseProjectRequest } = require('../scope-extension/lib/node/nodu-project-generator');
-        const { ARDUINO_SIMULATION_PROFILES } = require('../scope-extension/lib/common/nodu-arduino-simulation-profiles');
+        const installed = values.app && path.join(values.app, 'Contents/Resources/app');
+        if (installed) {
+            assert.equal(await fs.realpath(process.execPath), await fs.realpath(path.join(values.app, 'Contents/MacOS/Nodu')));
+            assert.equal(manifest.releaseReady, true);
+            require('./package-arduino.cjs').validateBundle(path.dirname(bundlePath), manifest.host);
+            const info = JSON.parse(await fs.readFile(path.join(installed, 'build-info.json'), 'utf8'));
+            assert.equal(info.profile, 'full');
+            assert.equal(info.sourceDirty, false);
+            report.installed = { version: info.version, commit: info.sourceCommit, electron: process.versions.electron };
+        } else {
+            extensionRequire('reflect-metadata');
+        }
+        const api = installed ? require('./packaged-arduino-acceptance-loader.cjs')(installed) : {
+            ...require('../scope-extension/lib/node/nodu-arduino-server'),
+            ...require('../scope-extension/lib/node/nodu-arduino-language'),
+            ...require('../scope-extension/lib/node/nodu-project-generator'),
+        };
+        const { NoduArduinoServer, NoduArduinoLanguageServer, createSourceProject, parseProjectRequest } = api;
+        if (installed) report.installed.backendSha256 = api.productionBackend.sha256;
         const yaml = extensionRequire('yaml');
         class RecordedService extends NoduArduinoServer {
             resolvedCli() { return super.binary(); }
@@ -136,6 +151,7 @@ async function worker() {
             const item = { chip, name: `offline_${chip}` }; report.cases.push(item);
             const generated = await createSourceProject(parseProjectRequest({ parent, name: item.name, chip, framework: 'arduino', template: 'hello' }));
             if (values.simulation) {
+                const { ARDUINO_SIMULATION_PROFILES } = require('../scope-extension/lib/common/nodu-arduino-simulation-profiles');
                 const preset = ARDUINO_SIMULATION_PROFILES[chip];
                 await service.configure({ path: generated.path, fqbn: preset.fqbn, options: { ...preset.options } });
             }
@@ -321,6 +337,16 @@ async function worker() {
             assert.ok(!(await fs.readdir(isolated)).some(file => /^\.(repair|maintenance)-/.test(file)));
             report.maintenance = { chip, prepared, repaired: result.repaired };
         } finally { await maintenance.onStop(); }
+        if (values.language) {
+            console.log('Language: verifying C3 and S3 against the same offline profile');
+            const folder = path.join(evidence, 'language');
+            const args = [path.join(__dirname, 'arduino-language.e2e.cjs'), '--middleware', '--incremental',
+                '--check-libraries', '--evidence=' + folder];
+            if (installed) args.push('--installed-app=' + installed);
+            await execFileAsync(process.execPath, args, { timeout: 240000 });
+            report.language = JSON.parse(await fs.readFile(path.join(folder, 'result.json'), 'utf8')).results;
+            assert.equal(report.language.length, 2);
+        }
         report.ok = true;
     } catch (error) { report.ok = false; report.error = error.stack; process.exitCode = 1; console.error(error.stack); }
     finally {
@@ -333,7 +359,10 @@ async function launch() {
     assert.equal(process.platform, 'darwin', 'This acceptance runner requires macOS sandbox-exec; it does not claim offline isolation on other hosts.');
     assert.equal(process.arch, 'arm64', 'This acceptance runner checks Apple Silicon without Rosetta; other host variants need their own execution policy.');
     assert.equal(values.root, undefined, 'The launcher always creates a new empty root; --root is reserved for its worker.');
-    const resources = await fs.realpath(values.resources || path.resolve(__dirname, '../scope-extension/resources/arduino'));
+    if (values.app) assert.ok(!values.resources && !values.bundles, 'An installed test requires the application’s own resources');
+    const app = values.app && await fs.realpath(values.app);
+    const resources = await fs.realpath(app ? path.join(app, 'Contents/Resources/app/node_modules/@scope/studio-extension/resources/arduino')
+        : values.resources || path.resolve(__dirname, '../scope-extension/resources/arduino'));
     const bundles = await fs.realpath(values.bundles || path.join(resources, 'offline'));
     await fs.access(path.join(bundles, `${process.platform}-${process.arch}`, 'manifest.json'));
     const root = await fs.realpath(await fs.mkdtemp('/private/tmp/nodu-arduino-offline-'));
@@ -349,13 +378,23 @@ async function launch() {
         try { return [item, fsSync.realpathSync(item)]; } catch { return [item]; }
     }))];
     const policy = '(version 1)\n(allow default)\n(deny network*)\n'
+        + (app ? `(deny file-write* (subpath ${JSON.stringify(app)}))\n` : '')
         + allDenied.map(item => `(deny file-read* (subpath ${JSON.stringify(item)}))`).join('\n') + '\n'
-        + `(deny process-exec (literal ${JSON.stringify(path.join(root, 'home/data/packages/builtin/tools/ctags/5.8-arduino11/ctags'))}))\n`;
+        + ['home', 'maintenance'].map(name => `(deny process-exec (literal ${JSON.stringify(path.join(root, name, 'data/packages/builtin/tools/ctags/5.8-arduino11/ctags'))}))\n`).join('');
     const policyFile = path.join(root, 'sandbox.sb'); await fs.writeFile(policyFile, policy);
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('ARDUINO_') && !key.startsWith('NODU_ARDUINO_') && !['NODE_PATH', 'NODE_OPTIONS'].includes(key)));
     env.PATH = cleanPath; env.NODU_ARDUINO_HOME = path.join(root, 'home'); env.NODU_ARDUINO_RESOURCES = resources; env.NODU_ARDUINO_OFFLINE_BUNDLES = bundles;
     console.log(`Evidence root: ${root}`);
-    const args = ['-f', policyFile, process.execPath, __filename, '--worker', '--root', root, '--resources', resources, '--bundles', bundles, '--first', values.first];
+    const executable = app ? path.join(app, 'Contents/MacOS/Nodu') : process.execPath;
+    const args = ['-f', policyFile, executable, __filename, '--worker', '--root', root, '--resources', resources, '--bundles', bundles, '--first', values.first];
+    if (app) {
+        env.ELECTRON_RUN_AS_NODE = '1';
+        env.HOME = path.join(root, 'user');
+        env.TMPDIR = path.join(root, 'tmp');
+        await fs.mkdir(env.HOME); await fs.mkdir(env.TMPDIR);
+        args.push('--app', app);
+    }
+    if (values.language) args.push('--language');
     if (values.simulation) { args.push('--simulation'); }
     await fs.writeFile(path.join(root, 'launch.json'), JSON.stringify({ executable: '/usr/bin/sandbox-exec', args, path: cleanPath, deniedPaths: allDenied,
         runnerSha256: sha(await fs.readFile(__filename)) }, null, 2) + '\n');
