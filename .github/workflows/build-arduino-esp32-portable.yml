@@ -1,0 +1,133 @@
+name: Build Arduino for ESP32 Portable (Windows x64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      esp32_version:
+        description: 'Official Espressif arduino-esp32 version'
+        required: false
+        default: '3.3.12'
+        type: string
+      release_tag:
+        description: 'GitHub Release tag to create or update'
+        required: false
+        default: 'arduino-esp32-1.8.19-3.3.12'
+        type: string
+      publish_release:
+        description: 'Publish packed archive and checksums to GitHub Release'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-portable:
+    name: Build, Verify & Pack Windows Portable
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build, relocate-verify, and pack portable archive
+        shell: pwsh
+        run: |
+          & .\tools\arduino-esp32-portable\build-portable-ci.ps1 `
+            -WorkRoot "C:\arduino-esp32-work" `
+            -OutDir "${{ github.workspace }}\dist-arduino-esp32" `
+            -Esp32VersionOverride "${{ inputs.esp32_version }}"
+
+      - name: Write job summary
+        shell: pwsh
+        run: |
+          $inv = Get-Content -Raw -Encoding UTF8 "${{ github.workspace }}\dist-arduino-esp32\inventory.json" | ConvertFrom-Json
+          $bt = [char]96
+          $lines = @(
+            "## Arduino for ESP32 - Portable Build Summary",
+            "",
+            "- **Arduino IDE**: ${bt}$($inv.ideVersion)${bt} (native portable mode)",
+            "- **ESP32 Core**: ${bt}esp32:esp32@$($inv.esp32CoreVersion)${bt} (**$($inv.esp32BoardsCount)** official board definitions)",
+            "- **Pre-installed Libraries**: **$($inv.librariesCount)** libraries",
+            "- **Unpacked Size**: ${bt}$($inv.unpackedGB) GB${bt}",
+            "",
+            "### Relocated-Path Compilation Verifications",
+            "| Test | FQBN | Duration | App BIN | Merged BIN | Status |",
+            "|---|---|---:|---:|---:|---|"
+          )
+          foreach ($v in $inv.verifications) {
+            $lines += "| ${bt}$($v.id)${bt} | ${bt}$($v.fqbn)${bt} | $($v.durationSeconds) s | $($v.binBytes) B | $($v.mergedBinBytes) B | $($v.status) |"
+          }
+          $lines += @(
+            "",
+            "### Release Artifacts",
+            "| File | Size (MB) | SHA-256 |",
+            "|---|---:|---|"
+          )
+          foreach ($a in $inv.artifacts) {
+            $lines += "| ${bt}$($a.fileName)${bt} | $($a.sizeMB) | ${bt}$($a.sha256)${bt} |"
+          }
+          ($lines -join "`n") | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      - name: Upload verification logs & inventory artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arduino-esp32-portable-logs
+          path: |
+            dist-arduino-esp32/inventory.json
+            dist-arduino-esp32/*.log
+            dist-arduino-esp32/*.sha256
+          if-no-files-found: warn
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.publish_release }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ inputs.release_tag }}"
+          $outDir = "${{ github.workspace }}\dist-arduino-esp32"
+          $inv = Get-Content -Raw -Encoding UTF8 (Join-Path $outDir "inventory.json") | ConvertFrom-Json
+
+          $notesFile = Join-Path $outDir "RELEASE_NOTES.md"
+          $bt = [char]96
+          $artifactRows = @($inv.artifacts | ForEach-Object { "- $bt$($_.fileName)$bt ($($_.sizeMB) MB) — SHA-256: $bt$($_.sha256)$bt" })
+          $noteLines = @(
+            "# Arduino for ESP32 - 离线便携版（Windows x64）",
+            "",
+            "基于未修改的官方 **Arduino IDE $($inv.ideVersion)** 原生 ${bt}portable${bt} 模式，内置乐鑫官方 **esp32:esp32 $($inv.esp32CoreVersion)**（**$($inv.esp32BoardsCount)** 款官方 ESP32 板卡 + 全套 Xtensa/RISC-V 工具链）与 **$($inv.librariesCount)** 个常用开源库，解压到纯英文路径即可离线编译与烧录。",
+            "",
+            "## 构建与异地迁移实测结果",
+            "- 解压后体积：${bt}$($inv.unpackedGB) GB${bt}",
+            "- 已在全新 Windows x64 环境移动到独立路径并通过 ${bt}arduino_debug.exe --verify${bt} 编译验证（覆盖 ESP32-S3 Xtensa 与 ESP32-C3 RISC-V，且零 ${bt}AppData\Local\Arduino15${bt} 引用）。",
+            "",
+            "## 下载文件与校验"
+          ) + $artifactRows + @(
+            "",
+            "> 非官方整理声明：本包由 Nodu 开源生态整理打包，包含未修改的官方 Arduino IDE (GPL-2.0)、Espressif arduino-esp32 (LGPL-2.1) 与开源工具链/第三方库，详见包内 ${bt}THIRD-PARTY-LICENSES.txt${bt}。"
+          )
+          [System.IO.File]::WriteAllText($notesFile, ($noteLines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
+
+          $filesToUpload = @(Get-ChildItem -Path $outDir -File | Where-Object {
+            $_.Name -like "*.7z*" -or $_.Name -eq "inventory.json"
+          } | ForEach-Object { $_.FullName })
+
+          $ErrorActionPreference = "Continue"
+          gh release view $tag --repo "${{ github.repository }}" 2>$null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+
+          if ($exists) {
+            Write-Host "Release $tag already exists -> updating notes and clobbering assets..."
+            gh release edit $tag --repo "${{ github.repository }}" --title "Arduino for ESP32 离线便携版 ($($inv.ideVersion) + ESP32 $($inv.esp32CoreVersion))" --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
+            gh release upload $tag @filesToUpload --repo "${{ github.repository }}" --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+          } else {
+            Write-Host "Creating new release $tag..."
+            gh release create $tag @filesToUpload --repo "${{ github.repository }}" --title "Arduino for ESP32 离线便携版 ($($inv.ideVersion) + ESP32 $($inv.esp32CoreVersion))" --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          }

@@ -1,0 +1,471 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="zh-CN" class="m-enter">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arduino for ESP32 - 离线版 | Nodu 开源生态</title>
+  <meta name="description" content="Arduino for ESP32 离线便携版（Windows x64）：基于原生 Arduino IDE 1.8.19 portable 模式，内置乐鑫官方 esp32 3.3.12 全系 410 款开发板、Xtensa/RISC-V 工具链与 40 个高频开源库，解压即用、零联网依赖。">
+  <meta name="theme-color" content="#0B0D11">
+  <link rel="canonical" href="https://nodu.top/arduino-esp32/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Nodu · 见微">
+  <meta property="og:title" content="Arduino for ESP32 - 离线版 — 解压即用的 Windows ESP32 绿色便携包">
+  <meta property="og:description" content="内置官方 Arduino IDE 1.8.19 portable + 乐鑫 ESP32 3.3.12 全系 410 板卡 + 40 个常用开源库，校园网、机房与无外网环境开箱即编译。">
+  <meta property="og:url" content="https://nodu.top/arduino-esp32/">
+
+  <link rel="icon" type="image/svg+xml" href="../assets/brand/mark.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/brand/app-icon-32.png">
+  <link rel="preload" href="../assets/fonts/plex-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/plex-mono.woff2" as="font" type="font/woff2" crossorigin>
+
+  <link rel="stylesheet" href="../styles/tokens.css?v=20261226b">
+  <link rel="stylesheet" href="../styles/base.css?v=20261226b">
+  <link rel="stylesheet" href="../styles/components.css?v=20261226b">
+  <link rel="stylesheet" href="../styles/motion.css?v=20261226b">
+  <link rel="stylesheet" href="./styles/page.css?v=20261226b">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳至主要内容</a>
+
+  <!-- ==================== 1. 顶栏 ==================== -->
+  <header class="nav">
+    <div class="wrap nav__inner">
+      <div class="nav__brand-group">
+        <a class="brand-lockup" href="#" aria-label="Arduino for ESP32 - 离线版 首页">
+          <span class="brand-lockup__icons" aria-hidden="true">
+            <img src="../assets/icons/arduino.svg" width="18" height="18" alt="">
+            <span class="brand-lockup__plus">+</span>
+            <img src="../assets/icons/espressif.svg" width="18" height="18" alt="">
+          </span>
+          <span class="brand-lockup__title">
+            <span class="brand-lockup__name">Arduino for ESP32</span>
+            <span class="brand-lockup__sub">离线便携版 · 1.8.19 + Core 3.3.12</span>
+          </span>
+        </a>
+        <a class="nav__sibling" href="../">← 返回 Nodu 官网</a>
+      </div>
+
+      <nav class="nav__links" aria-label="主导航">
+        <a class="nav__link" href="#portable">便携架构与实测</a>
+        <a class="nav__link" href="#boards">410 款官方板卡</a>
+        <a class="nav__link" href="#libraries">40 个预装库</a>
+        <a class="nav__link" href="#download">离线下载</a>
+        <a class="nav__link" href="#compliance">协议与商标</a>
+      </nav>
+
+      <div class="nav__actions">
+        <a class="btn btn--primary btn--sm" href="#download">获取离线便携版</a>
+        <button class="nav__toggle" id="ae-nav-toggle" type="button" aria-expanded="false" aria-controls="ae-nav-drawer" aria-label="打开导航菜单">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="nav-drawer" id="ae-nav-drawer" hidden>
+    <a class="nav-drawer__link" href="#portable">便携架构与实测</a>
+    <a class="nav-drawer__link" href="#boards">410 款官方板卡</a>
+    <a class="nav-drawer__link" href="#libraries">40 个预装库</a>
+    <a class="nav-drawer__link" href="#download">离线下载</a>
+    <a class="nav-drawer__link" href="#compliance">协议与商标</a>
+    <a class="nav-drawer__link" href="../">← 返回 Nodu · 见微主官网</a>
+    <div class="nav-drawer__cta">
+      <a class="btn btn--primary" href="#download">获取 Windows 离线便携版</a>
+    </div>
+  </div>
+
+  <main id="main-content">
+    <!-- ==================== 2. 首屏 Hero + 实测数据指标 + 双面板舞台 ==================== -->
+    <section class="ae-hero" id="portable" aria-labelledby="ae-hero-title">
+      <div class="wrap">
+        <div class="hero__head">
+          <div class="hero__pill" data-enter-item="1">
+            <span class="hero__pill-led" aria-hidden="true"></span>
+            <span>Nodu 社区离线整理发行 · 原生 portable 绿色模式</span>
+          </div>
+
+          <h1 id="ae-hero-title" data-enter-item="2">Arduino for ESP32 - 离线版</h1>
+
+          <p class="hero__sub" data-enter-item="3">
+            基于未修改的官方 <strong>Arduino IDE 1.8.19</strong> 原生 <code>portable</code> 便携模式，预装乐鑫官方 <strong>ESP32 3.3.12</strong> 全系 410 款开发板、Xtensa/RISC-V 交叉工具链与 40 个教学/毕设高频开源库。不翻墙、不配路径、不污染系统盘，解压双击即编译。
+          </p>
+
+          <div class="hero__ctas" data-enter-item="4">
+            <a class="btn btn--primary btn--lg" href="#download">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12m-4-4 4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+              </svg>
+              <span>获取 Windows 离线便携包</span>
+            </a>
+            <a class="btn btn--ghost btn--lg" href="#libraries">检索 40 个内置开源库</a>
+          </div>
+
+          <div class="hero__meta" data-enter-item="4">
+            <span>Arduino IDE 1.8.19 (GPL-2.0)</span>
+            <span aria-hidden="true">·</span>
+            <span>Espressif ESP32 3.3.12 (LGPL-2.1)</span>
+            <span aria-hidden="true">·</span>
+            <span>Windows 10 / 11 (x64) 实测通过</span>
+          </div>
+        </div>
+
+        <!-- 4 项真实实测指标带 -->
+        <div class="ae-metrics" data-enter-item="4">
+          <div class="ae-metric">
+            <span class="ae-metric__val tabular">410</span>
+            <span class="ae-metric__label">款官方 ESP32 板卡定义</span>
+            <span class="ae-metric__sub">覆盖 S3 / ESP32 / C3 / S2 / C6 / C5 / P4 / H2</span>
+          </div>
+          <div class="ae-metric">
+            <span class="ae-metric__val tabular">40</span>
+            <span class="ae-metric__label">个预装高频第三方库</span>
+            <span class="ae-metric__sub">OLED / MQTT / JSON / 温湿度 / 称重 / RFID / 舵机</span>
+          </div>
+          <div class="ae-metric">
+            <span class="ae-metric__val ae-metric__val--ok">0 报错</span>
+            <span class="ae-metric__label">Windows 10 真机实测验证</span>
+            <span class="ae-metric__sub">洗手台 ESP32-S3 工程全量编译并输出 4 MB 镜像</span>
+          </div>
+          <div class="ae-metric">
+            <span class="ae-metric__val">100%</span>
+            <span class="ae-metric__label">原生 portable 目录自包含</span>
+            <span class="ae-metric__sub">不读写 %LOCALAPPDATA%\Arduino15，支持 U 盘拷贝</span>
+          </div>
+        </div>
+
+        <!-- 主舞台：左 便携目录浏览器 / 右 Windows 10 实测编译记录 -->
+        <div class="stage-shell" data-enter-item="4">
+          <div class="ae-stage-grid">
+            <!-- 左侧：portable 目录交互检视 -->
+            <section class="ae-panel" aria-label="portable 绿色便携目录结构">
+              <div class="ae-panel__head">
+                <span class="ae-panel__title">PORTABLE DIRECTORY · 绿色自包含结构</span>
+                <span class="ae-panel__badge">零系统目录污染</span>
+              </div>
+              <div class="tree-split">
+                <div class="tree-nav" id="ae-tree-nav" role="tablist" aria-label="点击查看各目录作用"></div>
+                <div class="tree-detail" id="ae-tree-detail" role="tabpanel">
+                  <div class="tree-detail__path" id="ae-tree-path"></div>
+                  <p class="tree-detail__summary" id="ae-tree-summary"></p>
+                  <ul class="tree-detail__list" id="ae-tree-bullets"></ul>
+                </div>
+              </div>
+            </section>
+
+            <!-- 右侧：Windows 10 真机实测日志 -->
+            <section class="ae-panel" aria-label="Windows 10 真机编译实测结果">
+              <div class="ae-panel__head">
+                <span class="ae-panel__title">WINDOWS 10 VERIFIED · 洗手台 ESP32-S3 实测</span>
+                <div class="term-tabs" role="tablist" aria-label="切换编译实测视图">
+                  <button class="term-tab" type="button" role="tab" data-verify-tab="summary" aria-selected="true">编译实录</button>
+                  <button class="term-tab" type="button" role="tab" data-verify-tab="libs" aria-selected="false">库解析路径</button>
+                  <button class="term-tab" type="button" role="tab" data-verify-tab="cmd" aria-selected="false">CLI 复验命令</button>
+                </div>
+              </div>
+
+              <div class="verify-body">
+                <pre class="verify-pre" id="ae-verify-summary"><code><span class="verify-muted"># 环境：Windows 10 x64 (19045) · Arduino IDE 1.8.19 portable</span>
+Using board 'esp32s3' from platform in folder:
+  ...\arduino-1.8.19\portable\packages\esp32\hardware\esp32\3.3.12
+Using core 'esp32' from platform in folder:
+  ...\arduino-1.8.19\portable\packages\esp32\hardware\esp32\3.3.12
+
+esptool v5.3.1
+Wrote 0x400000 bytes to file 'esp32_firmware.ino.merged.bin', ready to flash to offset 0x0.
+
+<span class="verify-ok">项目使用了 1054285 字节，占用了 (80%) 程序存储空间。最大为 1310720 字节。</span>
+<span class="verify-ok">全局变量使用了 48784 字节，(14%) 的动态内存，余留 278896 字节局部变量。</span></code></pre>
+
+                <pre class="verify-pre" id="ae-verify-libs" hidden><code><span class="verify-muted"># 全部核心库与外部库 100% 从 portable 内部解析，零 C 盘依赖：</span>
+Wire (3.3.12)              → portable\packages\esp32\...\libraries\Wire
+WiFi (3.3.12)              → portable\packages\esp32\...\libraries\WiFi
+Network (3.3.12)           → portable\packages\esp32\...\libraries\Network
+Preferences (3.3.12)       → portable\packages\esp32\...\libraries\Preferences
+SPI (3.3.12)               → portable\packages\esp32\...\libraries\SPI
+Adafruit_GFX_Library       → portable\sketchbook\libraries\Adafruit_GFX_Library
+Adafruit_BusIO (1.17.4)    → portable\sketchbook\libraries\Adafruit_BusIO
+Adafruit_SSD1306           → portable\sketchbook\libraries\Adafruit_SSD1306
+ArduinoMqttClient (0.1.8)  → portable\sketchbook\libraries\ArduinoMqttClient
+ArduinoJson (7.4.3)        → portable\sketchbook\libraries\ArduinoJson</code></pre>
+
+                <pre class="verify-pre" id="ae-verify-cmd" hidden><code><span class="verify-muted"># 在任意 Windows 目录解压后，可直接用内置 arduino_debug.exe 命令行验证：</span>
+.\arduino_debug.exe ^
+  --board "esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,UploadMode=default" ^
+  --verify ^
+  "D:\your_project\esp32_firmware\esp32_firmware.ino"</code></pre>
+
+                <div class="verify-meters">
+                  <div class="verify-meter">
+                    <div class="verify-meter__row">
+                      <span>Program Flash</span>
+                      <span class="tabular">1,054,285 / 1,310,720 B (80%)</span>
+                    </div>
+                    <div class="verify-bar"><span class="verify-bar__fill" style="width: 80%;"></span></div>
+                  </div>
+                  <div class="verify-meter">
+                    <div class="verify-meter__row">
+                      <span>Global RAM</span>
+                      <span class="tabular">48,784 / 327,680 B (14%)</span>
+                    </div>
+                    <div class="verify-bar"><span class="verify-bar__fill verify-bar__fill--ok" style="width: 14%;"></span></div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 410 款官方 ESP32 板卡矩阵 + 工具链清单 ==================== -->
+    <section class="ide-section ide-section--band ide-section--grid-bg" id="boards" aria-labelledby="ae-boards-title">
+      <div class="wrap">
+        <div class="sec-header">
+          <div class="sec-tag"><span class="sec-tag__dot" aria-hidden="true"></span><span>OFFICIAL ESPRESSIF CORE 3.3.12 · 全芯片家族齐备</span></div>
+          <h2 id="ae-boards-title">一次打包 410 款官方 ESP32 板卡与全套 Xtensa / RISC-V 工具链</h2>
+          <p class="sec-lead">完整收录乐鑫官方 <code>package_esp32_index.json</code> 中的 <code>esp32:esp32 3.3.12</code> 发行版（同时保留 IDE 自带的 Arduino AVR 经典板卡）。从入门 ESP32-WROOM、ESP32-CAM 到双核 ESP32-S3、Wi-Fi 6 的 ESP32-C6 和多媒体 ESP32-P4 全部离线可用。</p>
+        </div>
+
+        <div class="board-grid" id="ae-board-grid"></div>
+
+        <div class="tc-table-wrap" aria-label="随包内置工具链与核心版本明细">
+          <table class="tc-table">
+            <thead>
+              <tr>
+                <th>内置组件</th>
+                <th>精确版本</th>
+                <th>职责说明</th>
+                <th>开源协议</th>
+              </tr>
+            </thead>
+            <tbody id="ae-toolchain-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. 40 个预装库实时检索目录 ==================== -->
+    <section class="ide-section" id="libraries" aria-labelledby="ae-libs-title">
+      <div class="wrap">
+        <div class="sec-header">
+          <div class="sec-tag"><span class="sec-tag__dot" aria-hidden="true"></span><span>40 CURATED LIBRARIES · 高频外设库开箱即用</span></div>
+          <h2 id="ae-libs-title">覆盖物联网、显示、传感、称重、RFID 与电机的 40 个常用开源库</h2>
+          <p class="sec-lead">所有库均直接预装在 <code>portable/sketchbook/libraries/</code> 下并保留原始 <code>LICENSE</code> 与 <code>library.properties</code>。支持按分类或关键词（如 <code>OLED</code>、<code>MQTT</code>、<code>舵机</code>、<code>HX711</code>）实时检索。</p>
+        </div>
+
+        <div class="lib-toolbar">
+          <div class="lib-filters" id="ae-lib-filters" role="group" aria-label="按类别筛选内置库"></div>
+          <label class="lib-search-box" aria-label="搜索内置库名称、传感器或协议">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+            </svg>
+            <input id="ae-lib-search" type="search" placeholder="搜索库名、传感器或协议（如 OLED、MQTT、MIT）…" autocomplete="off">
+          </label>
+        </div>
+
+        <div class="lib-count-bar">
+          <span id="ae-lib-count">正在加载库清单…</span>
+          <span>除下表 40 个外部库外，还内置全部 ESP32 Core 官方库（WiFi / BLE / Wire / SPI / Preferences / HTTPClient / WebServer / LittleFS / SD / OTA 等）</span>
+        </div>
+
+        <div class="lib-grid" id="ae-lib-grid"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 5. 三步上手与下载区（含与 Nodu 2.0 协同选择） ==================== -->
+    <section class="ide-section ide-section--band" id="download" aria-labelledby="ae-dl-title">
+      <div class="wrap">
+        <div class="sec-header">
+          <div class="sec-tag"><span class="sec-tag__dot" aria-hidden="true"></span><span>UNZIP &amp; COMPILE · 三步离线开跑</span></div>
+          <h2 id="ae-dl-title">下载与使用指南</h2>
+          <p class="sec-lead">无需安装向导、无需改环境变量。建议解压到简短纯英文路径（如 <code>D:\Arduino-ESP32</code>），避免部分老工程或工具链遇到中文路径问题。</p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <span class="step-card__num">01</span>
+            <h3>解压到无中文路径</h3>
+            <p>使用 7-Zip 或系统解压工具将完整包解压至如 <code>D:\Arduino-ESP32</code>，确认目录内能同时看到 <code>arduino.exe</code> 与 <code>portable</code> 文件夹。</p>
+          </article>
+          <article class="step-card">
+            <span class="step-card__num">02</span>
+            <h3>双击打开并选择开发板</h3>
+            <p>运行 <code>arduino.exe</code> 打开 <code>.ino</code> 工程，在「工具 → 开发板 → esp32」中选择对应芯片（如 <code>ESP32S3 Dev Module</code>，USB-CDC 板卡开启 <code>USB CDC On Boot</code>）。</p>
+          </article>
+          <article class="step-card">
+            <span class="step-card__num">03</span>
+            <h3>一键验证与串口上传</h3>
+            <p>点击左上角「✓ 验证」即可离线完成编译；接入开发板并在「工具 → 端口」选中对应 COM 口后点「→ 上传」烧录固件。</p>
+          </article>
+        </div>
+
+        <div class="dl-grid">
+          <!-- 左卡：Arduino for ESP32 离线版下载 -->
+          <article class="dl-box is-recommended">
+            <div>
+              <div class="dl-box__top">
+                <div class="dl-box__os">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M3 5.3 10.4 4.3v7.1H3V5.3Zm8.3-1.1L21 2.8v8.6h-9.7V4.2ZM3 12.4h7.4v7.2L3 18.6v-6.2Zm8.3 0H21v8.8l-9.7-1.4v-7.4Z"/>
+                  </svg>
+                  <h3>Arduino for ESP32 - 离线便携版</h3>
+                </div>
+                <span class="dl-box__arch">Windows 10 / 11 · x64</span>
+              </div>
+              <p>基于原生 <code>Arduino IDE 1.8.19</code>（<code>portable</code> 模式），内含 <code>esp32:esp32 3.3.12</code>（410 款官方板卡 + Xtensa/RISC-V 工具链 + esptool 5.3.1）与 40 个高频开源库。</p>
+            </div>
+
+            <div class="dl-box__stack">
+              <div class="status-banner" id="ae-dl-pending" hidden></div>
+              <div class="dl-box__actions" id="ae-dl-ready-actions">
+                <a class="btn btn--primary" id="ae-dl-primary" href="/dl/arduino-esp32/Arduino-1.8.19-ESP32-3.3.12-Portable-win64.7z">直接下载 Windows 离线便携包</a>
+                <a class="inline-link" id="ae-dl-sha256" href="/dl/arduino-esp32/Arduino-1.8.19-ESP32-3.3.12-Portable-win64.7z.sha256" style="font-family: var(--font-mono); font-size: 12px;">SHA-256 校验文件</a>
+              </div>
+              <div class="dl-box__parts" id="ae-dl-parts" aria-label="分卷下载列表"></div>
+            </div>
+          </article>
+
+          <!-- 右卡：Nodu · 见微 2.0 姊妹推荐 -->
+          <article class="dl-box">
+            <div>
+              <div class="dl-box__top">
+                <div class="dl-box__os">
+                  <img src="../assets/brand/mark-small.svg" width="22" height="22" alt="Nodu">
+                  <h3>想要更现代的原生嵌入式 IDE？</h3>
+                </div>
+                <span class="dl-box__arch">macOS &amp; Windows</span>
+              </div>
+              <p>如果你除了 ESP32 还需要开发 <strong>STM32 / GD32 / K210</strong>，或希望获得 <code>clangd</code> 智能补全、Keil 工程同步、单线 SWD 变量观测与 MCP 外部 Agent 协同，推荐搭配使用 <strong>Nodu · 见微 2.0</strong>。</p>
+            </div>
+
+            <div class="dl-box__actions">
+              <a class="btn btn--ghost" href="../">前往 Nodu · 见微官网 →</a>
+              <a class="inline-link" href="../#download" style="font-size: 13px;">查看 Nodu 2.0 离线完整包</a>
+            </div>
+          </article>
+        </div>
+
+        <!-- 常见问题 -->
+        <div class="faq-grid">
+          <div class="faq-item">
+            <h3>为什么选择 Arduino IDE 1.8.19 而不是 2.x 做绿色离线版？</h3>
+            <p>Arduino IDE 2.x 基于 Electron/Theia，目前官方仍未原生支持 <code>portable</code> 文件夹模式，会固定读写系统用户目录；而官方 1.8.19 完整支持原生 <code>portable</code> 模式，且经 Windows 10 真机实测，配合 <code>esp32 3.3.12</code> 可完整编译输出 4 MB 合并固件。</p>
+          </div>
+          <div class="faq-item">
+            <h3>电脑上原来装过 Arduino IDE 2.x，解压这个包会冲突吗？</h3>
+            <p>完全不会。本包根目录内置 <code>portable</code> 文件夹后，IDE 1.8.19 会强制把板卡包、库和配置全部锁定在当前目录内，绝不读取或覆盖 <code>%LOCALAPPDATA%\Arduino15</code> 与 <code>文档\Arduino</code>。</p>
+          </div>
+          <div class="faq-item">
+            <h3>ESP32-S3 插上电脑串口没输出或端口识别不到怎么办？</h3>
+            <p>请先确认数据线支持数据传输（非纯充电线）。若使用 ESP32-S3 原生 USB 接口，在「工具」菜单中将 <code>USB Mode</code> 设为 <code>Hardware CDC and JTAG</code>、<code>USB CDC On Boot</code> 设为 <code>Enabled</code>；CH340 / CP2102 转接板请确认系统已装对应串口驱动。</p>
+          </div>
+          <div class="faq-item">
+            <h3>如何自行添加新的第三方库？</h3>
+            <p>将下载好的库文件夹（首层可见 <code>library.properties</code>）直接复制到本包内的 <code>portable\sketchbook\libraries\</code> 目录，重启 Arduino IDE 即可在「项目 → 加载库」中看到。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 6. 开源协议、源码获取与商标合规声明 ==================== -->
+    <section class="ide-section" id="compliance" aria-labelledby="ae-comp-title">
+      <div class="wrap">
+        <div class="sec-header">
+          <div class="sec-tag"><span class="sec-tag__dot" aria-hidden="true"></span><span>OPEN SOURCE &amp; TRADEMARK · 开源合规与商标归属</span></div>
+          <h2 id="ae-comp-title">透明遵守上游开源许可证，尊重品牌商标边界</h2>
+          <p class="sec-lead">本离线版由 Nodu 开源生态面向国内教学、毕设与创客场景整理制作，<strong>未对官方 IDE 与工具链源码进行闭源修改</strong>，完整保留所有上游许可证文本与源码获取途径。</p>
+        </div>
+
+        <div class="compliance-grid">
+          <article class="compliance-card">
+            <h3>核心组件上游源码与许可证</h3>
+            <p>依据 GPL-2.0、LGPL-2.1 与 GPL-3.0 协议要求，本整合包中所有开源组件的对应版本完整源码均可在下方官方仓库获取，且包内根目录附带完整的 <code>THIRD-PARTY-LICENSES.txt</code> 与各库自带的 <code>LICENSE</code> 文件：</p>
+            <div class="compliance-links">
+              <div class="compliance-row">
+                <div><strong>Arduino IDE 1.8.19</strong> · <code>GPL-2.0</code></div>
+                <a href="https://github.com/arduino/Arduino/releases/tag/1.8.19" target="_blank" rel="noopener noreferrer">github.com/arduino/Arduino (v1.8.19) ↗</a>
+              </div>
+              <div class="compliance-row">
+                <div><strong>arduino-esp32 Core 3.3.12</strong> · <code>LGPL-2.1</code></div>
+                <a href="https://github.com/espressif/arduino-esp32/releases/tag/3.3.12" target="_blank" rel="noopener noreferrer">github.com/espressif/arduino-esp32 (3.3.12) ↗</a>
+              </div>
+              <div class="compliance-row">
+                <div><strong>esptool 5.3.1 / OpenOCD / GCC 工具链</strong> · <code>GPL-2.0 / GPL-3.0</code></div>
+                <a href="https://github.com/espressif/esptool" target="_blank" rel="noopener noreferrer">github.com/espressif ↗</a>
+              </div>
+              <div class="compliance-row">
+                <div><strong>40 个预装第三方库</strong> · <code>MIT / BSD / Apache-2.0 / LGPL / GPL / Unlicense</code></div>
+                <a href="#libraries">查看上方逐项协议标注 ↑</a>
+              </div>
+            </div>
+          </article>
+
+          <article class="compliance-card">
+            <h3>非官方整理声明与商标归属</h3>
+            <p><strong>非官方发行：</strong>「Arduino for ESP32 - 离线版」是由 Nodu 团队整理的社区离线便携打包方案，旨在降低国内网络环境下配置 ESP32 开发环境的门槛，<strong>并非 Arduino SA 或乐鑫信息科技官方发布的安装包</strong>。</p>
+            <p><strong>未修改本体：</strong>包内包含的 <code>arduino.exe</code>、<code>arduino-builder.exe</code>、<code>esp32:esp32 3.3.12</code> 及交叉编译工具链均取自官方公开下载源，未修改其可执行程序与版权声明。</p>
+            <p><strong>商标声明：</strong><code>Arduino®</code> 及无限符号标志为 Arduino SA 的注册商标；<code>ESP32</code>、<code>Espressif®</code> 及乐鑫标志为乐鑫信息科技（上海）股份有限公司的商标。本页面提及上述商标仅用于客观说明所包含和兼容的开源软件生态，不构成任何官方背书或商业代理关系。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 7. 页脚 ==================== -->
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-dir">
+        <div class="footer-brand">
+          <a href="../" aria-label="返回 Nodu 官网">
+            <img src="../assets/brand/logo-on-dark.svg" width="108" height="29" alt="nodu">
+          </a>
+          <p>Arduino for ESP32 - 离线版由 Nodu · 见微开源生态整理维护，与 Nodu 2.0 桌面 IDE 互补共存。</p>
+        </div>
+
+        <div class="footer-col">
+          <h3>本页导览</h3>
+          <ul>
+            <li><a href="#portable">便携结构与实测编译</a></li>
+            <li><a href="#boards">410 款官方 ESP32 板卡</a></li>
+            <li><a href="#libraries">40 个预装库检索</a></li>
+            <li><a href="#download">下载与上手指南</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h3>Nodu 生态</h3>
+          <ul>
+            <li><a href="../">Nodu · 见微 2.0 官网</a></li>
+            <li><a href="../#download">下载 Nodu 2.0 (STM32/ESP32/K210)</a></li>
+            <li><a href="https://github.com/libai1024/nodu" target="_blank" rel="noopener noreferrer">GitHub 仓库</a></li>
+            <li><a href="https://github.com/libai1024/nodu/issues" target="_blank" rel="noopener noreferrer">问题反馈 (Issues)</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h3>上游官方源</h3>
+          <ul>
+            <li><a href="https://github.com/arduino/Arduino/releases/tag/1.8.19" target="_blank" rel="noopener noreferrer">Arduino IDE 1.8.19</a></li>
+            <li><a href="https://github.com/espressif/arduino-esp32/releases/tag/3.3.12" target="_blank" rel="noopener noreferrer">Espressif arduino-esp32 3.3.12</a></li>
+            <li><a href="#compliance">开源许可证与商标声明</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-legal">
+        <span>© 2026 Nodu · 见微开源生态 · 本页面与整理脚本采用 MIT 协议发布，包内 Arduino IDE、ESP32 Core 及各第三方库遵循各自上游开源许可证。</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="actionbar" id="ae-mobile-actionbar">
+    <a class="btn btn--primary" href="#download">获取 Arduino for ESP32 离线版</a>
+  </div>
+
+  <script type="module" src="./scripts/main.js?v=20261226b"></script>
+</body>
+</html>
