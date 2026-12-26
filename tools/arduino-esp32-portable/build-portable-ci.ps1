@@ -80,6 +80,7 @@ $portableDir = Join-Path $ideDir "portable"
 $sketchbookDir = Join-Path $portableDir "sketchbook"
 $archiveBase = "Arduino-$ideVersion-ESP32-$esp32Version-Portable-win64"
 
+if ($esp32Version -notmatch '^\d+\.\d+\.\d+$') { throw "Expected a stable ESP32 version" }
 Write-Step "0. Environment & Disk Space Check"
 Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, @{n='UsedGB';e={[math]::Round($_.Used/1GB,2)}}, @{n='FreeGB';e={[math]::Round($_.Free/1GB,2)}} -AutoSize
 Write-Host "IDE Version     : $ideVersion"
@@ -96,6 +97,9 @@ $ideZip = Join-Path $cacheDir "arduino-$ideVersion-windows.zip"
 $cliZip = Join-Path $cacheDir "arduino-cli_${ArduinoCliVersion}_Windows_64bit.zip"
 Invoke-Download "https://downloads.arduino.cc/arduino-$ideVersion-windows.zip" $ideZip
 Invoke-Download "https://downloads.arduino.cc/arduino-cli/arduino-cli_${ArduinoCliVersion}_Windows_64bit.zip" $cliZip
+
+if ($ideVersion -eq '1.8.19' -and (Get-FileHash $ideZip).Hash -ne 'c704a821089eab2588f1deae775916219b1517febd1dd574ff29958dca873945') { throw "IDE checksum mismatch" }
+if ($ArduinoCliVersion -eq '1.3.1' -and (Get-FileHash $cliZip).Hash -ne 'cfece6f356fdc9ca003cc3f0a488470030719c8e0e7bfce5e42ac9410d87441f') { throw "CLI checksum mismatch" }
 
 if (Test-Path $ideDir) { Remove-Item -Recurse -Force $ideDir }
 $extractTmp = Join-Path $WorkRoot "_extract_ide"
@@ -129,7 +133,7 @@ Invoke-Native $cliExe @("core", "list") | Out-Null
 Write-Step "3. Install All $($libraries.Count) Curated Libraries into portable\sketchbook\libraries\"
 foreach ($lib in $libraries) {
     Write-Host ">>> Installing library: $lib"
-    $rc = Invoke-Native $cliExe @("lib", "install", $lib)
+    $rc = Invoke-Native $cliExe @("lib", "install", "--no-deps", $lib)
     if ($rc -ne 0) {
         throw "Failed to install library: $lib ($rc)"
     }
@@ -168,7 +172,7 @@ Arduino for ESP32 - 离线便携版（Windows x64）
 2. 双击本目录内的 arduino.exe 即可启动经典 Arduino IDE 界面。
 3. 全部官方 ESP32 板卡包与交叉工具链位于 portable\packages\，
    全部 $($libraries.Count) 个预装开源库位于 portable\sketchbook\libraries\，
-   完全不读写系统 C:\Users\<用户名>\AppData\Local\Arduino15，不会影响已装的 IDE 2.x。
+   移动时请保留整个 portable 目录。
 4. ESP32-S3 原生 USB 串口烧录提示：
    工具 -> 开发板 -> esp32 -> ESP32S3 Dev Module
    工具 -> USB Mode -> Hardware CDC and JTAG
@@ -251,10 +255,12 @@ foreach ($dir in (Get-ChildItem -Directory (Join-Path $sketchbookDir "libraries"
 }
 Write-Host "ESP32 Boards Count : $($boardNames.Count)"
 Write-Host "Installed Libraries: $($installedLibs.Count)"
-if ($installedLibs.Count -lt $libraries.Count) {
-    throw "Expected at least $($libraries.Count) installed libraries, found $($installedLibs.Count)"
+if ($installedLibs.Count -ne $libraries.Count) {
+    throw "Expected $($libraries.Count) installed libraries, found $($installedLibs.Count)"
 }
 
+# This must work with no path overrides from the install process.
+Remove-Item Env:ARDUINO_DIRECTORIES_DATA, Env:ARDUINO_DIRECTORIES_DOWNLOADS, Env:ARDUINO_DIRECTORIES_USER
 Write-Step "6. Relocated-Path Native Arduino IDE 1.8.19 Verification (ESP32-S3 + ESP32-C3)"
 $relocParent = Join-Path $WorkRoot "_relocated_verify"
 $relocIdeDir = Join-Path $relocParent "Moved-Arduino-ESP32"
@@ -328,11 +334,9 @@ try {
     Remove-Item -Recurse -Force $relocParent -ErrorAction SilentlyContinue
 }
 
-# Re-assert portable/preferences.txt has zero hardcoded paths
-$prefsFinal = Get-Content -Raw -Encoding UTF8 $prefsPath
-if ($prefsFinal -match 'Moved-Arduino-ESP32|arduino-esp32-work|Users\\') {
-    throw "preferences.txt was polluted with absolute paths!"
-}
+# Do not ship IDE-generated recent files, build paths, or runner preferences.
+Write-Utf8NoBom $prefsPath $prefsContent
+Remove-Item -Recurse -Force (Join-Path $portableDir "tmp") -ErrorAction SilentlyContinue
 
 $unpackedBytes = (Get-ChildItem -Recurse -File $ideDir | Measure-Object -Property Length -Sum).Sum
 Write-Host ("Unpacked Portable Directory Size: {0:N2} GB" -f ($unpackedBytes / 1GB))
@@ -343,30 +347,21 @@ Get-ChildItem -Path $OutDir -Filter "$archiveBase.7z*" -ErrorAction SilentlyCont
 
 Push-Location $WorkRoot
 try {
-    & $sevenZip a -t7z -mx=7 -mmt=on $singleArchive $bundleFolderName
+    & $sevenZip a -t7z -mx=5 -mmt=on -v1800m $singleArchive $bundleFolderName
     if ($LASTEXITCODE -ne 0) { throw "7z compression failed ($LASTEXITCODE)" }
 } finally {
     Pop-Location
 }
 
-$archiveSize = (Get-Item $singleArchive).Length
-$maxSingleAssetBytes = 1950MB
-$releaseFiles = @()
-
-if ($archiveSize -gt $maxSingleAssetBytes) {
-    Write-Host ("Single archive ({0:N2} MB) exceeds 1950 MB GitHub Release safety limit -> creating 1800m split volumes..." -f ($archiveSize / 1MB)) -ForegroundColor Yellow
-    Remove-Item -Force $singleArchive
-    Push-Location $WorkRoot
-    try {
-        & $sevenZip a -t7z -mx=7 -mmt=on -v1800m $singleArchive $bundleFolderName
-        if ($LASTEXITCODE -ne 0) { throw "7z split compression failed ($LASTEXITCODE)" }
-    } finally {
-        Pop-Location
-    }
-    $releaseFiles = @(Get-ChildItem -Path $OutDir -Filter "$archiveBase.7z.*" | Sort-Object Name)
-} else {
+# Write volumes once to keep the CI runner within its disk budget.
+$releaseFiles = @(Get-ChildItem -Path $OutDir -Filter "$archiveBase.7z.*" | Sort-Object Name)
+if ($releaseFiles.Count -eq 0) { throw "Archive missing" }
+if ($releaseFiles.Count -eq 1) {
+    Move-Item $releaseFiles[0].FullName $singleArchive
     $releaseFiles = @(Get-Item $singleArchive)
 }
+& $sevenZip t $releaseFiles[0].FullName
+if ($LASTEXITCODE -ne 0) { throw "Archive verification failed" }
 
 $shaLines = @()
 $artifactMeta = @()
@@ -386,7 +381,7 @@ $shaFile = Join-Path $OutDir "$archiveBase.7z.sha256"
 Write-Utf8NoBom $shaFile (($shaLines -join "`n") + "`n")
 
 $inventory = [ordered]@{
-    generatedAt = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssZ")
+    generatedAt = [datetime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
     ideVersion = $ideVersion
     esp32CoreVersion = $esp32Version
     esp32BoardsCount = $boardNames.Count

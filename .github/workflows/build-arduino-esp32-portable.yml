@@ -31,14 +31,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Build, relocate-verify, and pack portable archive
         shell: pwsh
+        env:
+          ESP32_VERSION: ${{ inputs.esp32_version }}
         run: |
           & .\tools\arduino-esp32-portable\build-portable-ci.ps1 `
             -WorkRoot "C:\arduino-esp32-work" `
             -OutDir "${{ github.workspace }}\dist-arduino-esp32" `
-            -Esp32VersionOverride "${{ inputs.esp32_version }}"
+            -Esp32VersionOverride $env:ESP32_VERSION
 
       - name: Write job summary
         shell: pwsh
@@ -87,10 +91,12 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          $tag = "${{ inputs.release_tag }}"
+          $tag = $env:RELEASE_TAG
           $outDir = "${{ github.workspace }}\dist-arduino-esp32"
           $inv = Get-Content -Raw -Encoding UTF8 (Join-Path $outDir "inventory.json") | ConvertFrom-Json
+          if ($tag -cne "arduino-esp32-$($inv.ideVersion)-$($inv.esp32CoreVersion)") { throw "Unexpected portable release tag" }
 
           $notesFile = Join-Path $outDir "RELEASE_NOTES.md"
           $bt = [char]96
@@ -98,10 +104,10 @@ jobs:
           $noteLines = @(
             "# Arduino for ESP32 - 离线便携版（Windows x64）",
             "",
-            "基于未修改的官方 **Arduino IDE $($inv.ideVersion)** 原生 ${bt}portable${bt} 模式，内置乐鑫官方 **esp32:esp32 $($inv.esp32CoreVersion)**（**$($inv.esp32BoardsCount)** 款官方 ESP32 板卡 + 全套 Xtensa/RISC-V 工具链）与 **$($inv.librariesCount)** 个常用开源库，解压到纯英文路径即可离线编译与烧录。",
+            "基于 **Arduino IDE $($inv.ideVersion)** 原生 ${bt}portable${bt} 模式，内置乐鑫 **esp32:esp32 $($inv.esp32CoreVersion)**（**$($inv.esp32BoardsCount)** 条板卡定义，含隐藏项）、Xtensa/RISC-V 工具链和 **$($inv.librariesCount)** 个常用库。若有分卷，将全部分卷放入同一目录，从 .001 开始解压。请使用简短、无空格的英文路径。",
             "",
             "## 构建与异地迁移实测结果",
-            "- 解压后体积：${bt}$($inv.unpackedGB) GB${bt}",
+            "- 解压后体积：${bt}$($inv.unpackedGB) GiB${bt}",
             "- 已在全新 Windows x64 环境移动到独立路径并通过 ${bt}arduino_debug.exe --verify${bt} 编译验证（覆盖 ESP32-S3 Xtensa 与 ESP32-C3 RISC-V，且零 ${bt}AppData\Local\Arduino15${bt} 引用）。",
             "",
             "## 下载文件与校验"
@@ -128,6 +134,6 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
           } else {
             Write-Host "Creating new release $tag..."
-            gh release create $tag @filesToUpload --repo "${{ github.repository }}" --title "Arduino for ESP32 离线便携版 ($($inv.ideVersion) + ESP32 $($inv.esp32CoreVersion))" --notes-file $notesFile
+            gh release create $tag @filesToUpload --latest=false --target $env:GITHUB_SHA --repo "${{ github.repository }}" --title "Arduino for ESP32 离线便携版 ($($inv.ideVersion) + ESP32 $($inv.esp32CoreVersion))" --notes-file $notesFile
             if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
           }
