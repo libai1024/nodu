@@ -218,14 +218,18 @@ if (-not $KeepCache) {
 
 Write-Step "5. Collect Board & Library Inventory"
 $boardsTxt = Join-Path $portableDir "packages\esp32\hardware\esp32\$esp32Version\boards.txt"
+# Match top-level keys only. Debug presets also end in .name.
+$hiddenBoards = @{}
 $boardNames = @{}
 $boardMcus = @{}
 foreach ($line in Get-Content -Encoding UTF8 $boardsTxt) {
     $trimmed = $line.Trim()
-    if ($trimmed -match '^([A-Za-z0-9_.-]+)\.name=(.+)$') {
+    if ($trimmed -match '^([A-Za-z0-9_-]+)\.name=(.+)$') {
         $boardNames[$Matches[1]] = $Matches[2].Trim()
-    } elseif ($trimmed -match '^([A-Za-z0-9_.-]+)\.build\.mcu=(.+)$') {
+    } elseif ($trimmed -match '^([A-Za-z0-9_-]+)\.build\.mcu=(.+)$') {
         $boardMcus[$Matches[1]] = $Matches[2].Trim()
+    } elseif ($trimmed -match '^([A-Za-z0-9_-]+)\.hide=true$') {
+        $hiddenBoards[$Matches[1]] = $true
     }
 }
 $mcuCounts = @{}
@@ -386,6 +390,9 @@ $inventory = [ordered]@{
     esp32CoreVersion = $esp32Version
     esp32BoardsCount = $boardNames.Count
     esp32McuCounts = $mcuCounts
+    boards = @($boardNames.Keys | Sort-Object | ForEach-Object {
+        [ordered]@{ id = $_; name = $boardNames[$_]; mcu = $boardMcus[$_]; hidden = $hiddenBoards.ContainsKey($_) }
+    })
     librariesCount = $installedLibs.Count
     libraries = $installedLibs
     unpackedBytes = $unpackedBytes
