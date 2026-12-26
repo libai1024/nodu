@@ -26,6 +26,22 @@ def create_archive(directory: Path, destination: Path):
     with zipfile.ZipFile(destination) as z:
         if len(entries) != len(z.namelist()) or entries != set(z.namelist()):
             raise ValueError('Portable ZIP filenames did not round-trip')
+        totals = {}
+        for item in z.infolist():
+            if item.is_dir():
+                continue
+            component = 'application'
+            if '/studio-extension/resources/toolkits/stm32/' in item.filename:
+                component = 'stm32'
+            elif '/studio-extension/resources/arduino/' in item.filename:
+                component = 'arduino'
+            elif '/resources/app/' not in item.filename:
+                component = 'electron-and-drivers'
+            entry = totals.setdefault(component, [0, 0])
+            entry[0] += item.compress_size
+            entry[1] += item.file_size
+        for component, (packed, unpacked) in sorted(totals.items()):
+            print(f'Windows package {component}: packed={packed} unpacked={unpacked}')
         corrupt = z.testzip()
         if corrupt:
             raise ValueError(f'ZIP integrity check failed: {corrupt}')

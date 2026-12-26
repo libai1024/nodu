@@ -8,8 +8,9 @@ const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 
 const quote = value => String(value).replace(/\$/g, '$$$$').replace(/"/g, '$\\"');
-function scriptFor({ archive, output, version, profile = 'stm32', assemblyScript }) {
+function scriptFor({ archive, output, version, profile = 'stm32', assemblyScript, archiveSha256 }) {
     if (!['stm32', 'full'].includes(profile)) throw new Error('Unsupported installer profile');
+    if (!/^[a-f0-9]{64}$/.test(archiveSha256)) throw new Error('Invalid portable archive checksum');
     const full = profile === 'full';
     const label = full ? 'STM32 / ESP32' : 'STM32';
     const directory = full ? 'Nodu' : 'Nodu-STM32';
@@ -80,10 +81,16 @@ Section "Nodu 与 ${label} 开发工具（必需）" AppSection
   \${EndIf}
   SetOutPath "$INSTDIR"
   ${payload}
-  ExecWait '$\\"$WINDIR\\Sysnative\\tar.exe$\\" -xf $\\"$INSTDIR\\.nodu-payload.zip$\\" -C $\\"$INSTDIR$\\" --strip-components 1' $0
+  InitPluginsDir
+  File /oname=$PLUGINSDIR\\nodu-extract.ps1 "${quote(path.join(__dirname, 'windows-extract.ps1'))}"
+  ClearErrors
+  ExecWait '$\\"$WINDIR\\Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe$\\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $\\"$PLUGINSDIR\\nodu-extract.ps1$\\" -Archive $\\"$INSTDIR\\.nodu-payload.zip$\\" -Destination $\\"$INSTDIR$\\" -ExpectedHash ${archiveSha256}' $0
+  \${If} \${Errors}
+    StrCpy $0 1
+  \${EndIf}
   \${If} $0 != 0
     Delete "$INSTDIR\\.nodu-payload.zip"
-    MessageBox MB_ICONSTOP "解压失败（$0），请检查剩余磁盘空间并重新安装。" /SD IDOK
+    MessageBox MB_ICONSTOP "解压失败（$0），请查看安装目录的 install-error.log 并检查剩余磁盘空间。" /SD IDOK
     SetErrorLevel 1
     Quit
   \${EndIf}
@@ -242,7 +249,7 @@ function main() {
         assemblyScript = path.join(path.dirname(output), `nodu-${profile}-assemble.ps1`);
         fs.writeFileSync(assemblyScript, '\ufeff' + assemblyScriptFor(parts, portableManifest.sha256));
     }
-    fs.writeFileSync(script, '\ufeff' + scriptFor({ archive, output, version: info.version, profile, assemblyScript }));
+    fs.writeFileSync(script, '\ufeff' + scriptFor({ archive, output, version: info.version, profile, assemblyScript, archiveSha256: portableManifest.sha256 }));
     execFileSync(nsis, ['/V2', script], { stdio: 'inherit' });
     const manifest = { version: info.version, profile, targetPlatform: 'win32-x64', artifact: path.basename(output), size: fs.statSync(output).size, sha256: sha256(output), sourceCommit: info.sourceCommit, sourceDirty: info.sourceDirty, defaultDirectory: profile === 'full' ? 'D:\\Nodu' : 'D:\\Nodu-STM32', internetDownloads: false, portableArchiveSha256: portableManifest.sha256, bundledDrivers: profile === 'full' ? ['ST-LINK', 'CH343'] : ['ST-LINK'], payloadParts: parts, signing: 'unsigned installer', generatedAt: new Date().toISOString() };
     fs.writeFileSync(output.replace(/\.exe$/, '.manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
