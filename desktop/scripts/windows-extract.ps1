@@ -9,7 +9,9 @@ param(
 $ErrorActionPreference = 'Stop'
 try {
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-    $root = [IO.Path]::GetFullPath($Destination).TrimEnd('\') + '\'
+    $separator = [IO.Path]::DirectorySeparatorChar
+    $root = [IO.Path]::GetFullPath($Destination).TrimEnd($separator) + $separator
+    if ($root -eq [IO.Path]::GetPathRoot($root)) { throw 'Select an application directory, not a drive root' }
     $stream = [IO.File]::OpenRead($Archive)
     try {
         $hash = [Security.Cryptography.SHA256]::Create()
@@ -22,7 +24,7 @@ try {
         $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Read)
         try {
             $prefix = $zip.Entries[0].FullName.Split('/')[0] + '/'
-            if ($prefix -cnotin 'Nodu-win32-x64/', 'Nodu-STM32-win32-x64/') { throw 'Invalid portable root' }
+            if ($prefix -cnotin 'Nodu-win32-x64/', 'Nodu-STM32-win32-x64/', 'Nodu-Base-win32-x64/') { throw 'Invalid portable root' }
             foreach ($entry in $zip.Entries) {
                 if (!$entry.FullName.StartsWith($prefix, [StringComparison]::Ordinal)) { throw 'Unexpected portable root' }
                 $name = $entry.FullName.Substring($prefix.Length)

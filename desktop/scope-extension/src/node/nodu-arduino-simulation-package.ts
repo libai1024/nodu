@@ -87,7 +87,7 @@ export async function discoverArduinoSimulationDependencies(home: string, projec
             if (typeof system.archiveFileName !== 'string' || basename(system.archiveFileName) !== system.archiveFileName) { continue; }
             // A snapshot survives cache reclamation and is re-verified on export.
             const record = packages.get(`downloads/packages/${system.archiveFileName}`);
-            const archive = record && offline ? await bundledArduinoArchive(offline.root, offline.manifest.host, record)
+            const archive = record && offline ? await bundledArduinoArchive(offline.root, offline.manifest.host, record, offline.packSource)
                 : join(home, 'downloads', 'packages', system.archiveFileName);
             if ((await fs.stat(archive).catch(() => undefined))?.isFile()) { archives.push({ system, archive }); }
         }

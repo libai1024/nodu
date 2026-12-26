@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import type { ArduinoMaintenance, ArduinoMaintenanceResult, ArduinoStorage } from './nodu-arduino-storage-protocol';
 import { Diagnostic } from './nodu-embedded-protocol';
 import { ArduinoLibraryQuery, ArduinoLibraryList, ArduinoLibraryChange, ArduinoLibraryChangeResult } from './nodu-arduino-libraries-protocol';
 
@@ -32,6 +33,8 @@ export type ArduinoPhase = 'preparing' | 'compiling' | 'uploading' | 'verifying'
 export interface ArduinoEvent { operationId: string; path: string; line: string; phase?: ArduinoPhase }
 export interface ArduinoClient { onArduinoOutput(event: ArduinoEvent): void }
 export interface NoduArduinoService {
+    storage(): Promise<ArduinoStorage>;
+    maintain(request: ArduinoMaintenance): Promise<ArduinoMaintenanceResult>;
     inspect(path: string): Promise<ArduinoProjectInfo>;
     boards(path: string): Promise<ArduinoBoard[]>;
     boardOptions(path: string, fqbn?: string): Promise<ArduinoBoardOption[]>;

@@ -17,6 +17,11 @@ function createReact(state) {
             if (!(i in state.slots)) state.slots[i] = typeof initial === 'function' ? initial() : initial;
             return [state.slots[i], value => { state.slots[i] = typeof value === 'function' ? value(state.slots[i]) : value; state.dirty = true; }];
         },
+        useReducer(reducer, initial, init) {
+            const i = state.cursor++;
+            if (!(i in state.slots)) state.slots[i] = init ? init(initial) : initial;
+            return [state.slots[i], action => { state.slots[i] = reducer(state.slots[i], action); state.dirty = true; }];
+        },
         useRef(value) { const i = state.cursor++; return state.slots[i] ??= { current: value }; },
         useMemo(fn, deps) { const i = state.cursor++; if (!state.slots[i] || !same(state.slots[i].deps, deps)) state.slots[i] = { value: fn(), deps }; return state.slots[i].value; },
         useCallback(fn, deps) { const i = state.cursor++; if (!state.slots[i] || !same(state.slots[i].deps, deps)) state.slots[i] = { fn, deps }; return state.slots[i].fn; },

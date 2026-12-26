@@ -63,7 +63,7 @@ jobs:
           $proc = Start-Process pwsh -ArgumentList '-NoProfile','-File','scripts/windows-native-build.ps1' -PassThru -WindowStyle Hidden
           "NATIVE_PID=$($proc.Id)" >> $env:GITHUB_ENV
       - name: Test Unicode ZIP extraction and offline installer checks
-        run: node --test scripts/package-windows-installer.test.cjs scripts/arduino-space.test.cjs
+        run: node --test scripts/package-windows-installer.test.cjs scripts/windows-esp32-pack.test.cjs scripts/arduino-space.test.cjs
       - name: Restore verified SDKs, drivers, media and source distributions
         run: python scripts/windows-release-inputs.py
       - name: Check Windows C++ prerequisites and NSIS
@@ -121,8 +121,55 @@ jobs:
           Get-Content "$env:RUNNER_TEMP/smoke.out","$env:RUNNER_TEMP/smoke.err" -Tail 50
           if ($proc.ExitCode -or !(Test-Path $report)) { throw "Installed C3/S3 compilation failed ($($proc.ExitCode))" }
           Get-Content $report >> $env:GITHUB_STEP_SUMMARY
-      - name: Keep just the verification report for test branches
+      - name: Build and verify the base installer and local ESP32 import
         if: github.ref != 'refs/heads/main'
+        run: |
+          # Only discard the full installation created above on this disposable runner.
+          $full = Get-Content 'D:\NoduTest\resources\app\build-info.json' -Raw | ConvertFrom-Json
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $full.sourceCommit -ne $env:GITHUB_SHA -or $full.profile -ne 'full') {
+            throw 'Unexpected test installation'
+          }
+          Remove-Item -LiteralPath 'D:\NoduTest' -Recurse -Force
+          python scripts/windows-esp32-pack.py --portable dist/Nodu-win32-x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/package-windows-installer.cjs --portable dist/Nodu-Base-win32-x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $base = "dist/Nodu-$env:VERSION-base-win32-x64-setup"
+          $manifest = Get-Content "$base.manifest.json" -Raw | ConvertFrom-Json
+          if ($manifest.payloadParts.Count -or $manifest.sourceDirty -or $manifest.sourceCommit -ne $env:GITHUB_SHA -or $manifest.profile -ne 'base') {
+            throw 'Unexpected base metadata'
+          }
+          if ((Get-FileHash "$base.exe").Hash -ne $manifest.sha256) { throw 'Base installer hash mismatch' }
+          if (Test-Path D:\NoduBaseTest) { throw 'Base test path already exists' }
+          $proc = Start-Process "$base.exe" -ArgumentList '/S','/NO_DRIVERS','/D=D:\NoduBaseTest' -Wait -PassThru
+          if ($proc.ExitCode -or !(Test-Path D:\NoduBaseTest\Nodu.exe)) {
+            Get-Content D:\NoduBaseTest\install-error.log -ErrorAction SilentlyContinue
+            Get-PSDrive -PSProvider FileSystem
+            throw "Base installation failed ($($proc.ExitCode))"
+          }
+          Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          $smoke = (Resolve-Path scripts/windows-installed-smoke.cjs).Path
+          $pack = (Resolve-Path "dist/Nodu-$env:VERSION-esp32-win32-x64.zip").Path
+          $report = "$PWD\dist\Nodu-$env:VERSION-base-win32-x64-space.json"
+          $env:HTTP_PROXY = $env:HTTPS_PROXY = 'http://127.0.0.1:1'
+          $env:NO_PROXY = ''
+          $app = 'D:\NoduBaseTest\Nodu.exe'
+          $cli = 'D:\NoduBaseTest\Data\arduino\bin\1.5.1\win32-x64\arduino-cli.exe'
+          $rules = @()
+          try {
+            foreach ($exe in $app,$cli) {
+              $rules += New-NetFirewallRule -DisplayName "Nodu offline smoke $env:GITHUB_RUN_ID" -Direction Outbound -Action Block -Program $exe -Profile Any -ErrorAction Stop
+            }
+            $proc = Start-Process $app -ArgumentList $smoke,$report,$pack -PassThru -Wait -RedirectStandardOutput "$env:RUNNER_TEMP/base.out" -RedirectStandardError "$env:RUNNER_TEMP/base.err"
+            Get-Content "$env:RUNNER_TEMP/base.out","$env:RUNNER_TEMP/base.err" -Tail 50
+            if ($proc.ExitCode -or !(Test-Path $report)) { throw "Base import or compilation failed ($($proc.ExitCode))" }
+          } finally {
+            foreach ($rule in $rules) { Remove-NetFirewallRule -InputObject $rule }
+          }
+          Get-Content $report >> $env:GITHUB_STEP_SUMMARY
+      - name: Keep just the verification report for test branches
+        if: "!cancelled() && github.ref != 'refs/heads/main' && hashFiles('desktop/dist/Nodu-*-win32-x64-space.json') != ''"
         uses: actions/upload-artifact@v4
         with:
           name: windows-verification
@@ -131,6 +178,7 @@ jobs:
           path: |
             desktop/dist/Nodu-*-win32-x64-space.json
             desktop/dist/Nodu-*-win32-x64-setup.manifest.json
+            desktop/dist/Nodu-*-esp32-win32-x64.manifest.json
       - name: Keep the installer for diagnosis if installation checks fail
         if: failure() && github.ref == 'refs/heads/main' && hashFiles('desktop/dist/Nodu-*-win32-x64-setup.manifest.json') != ''
         uses: actions/upload-artifact@v4

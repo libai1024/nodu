@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: MIT */
+.scope-widget.nodu-professional-settings.nodu-storage-only {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'title header' 'content content';
+    width: min(580px, 100%);
+}
+.nodu-professional-settings-storage {
+    grid-area: content;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 8px 24px 24px;
+    container-type: inline-size;
+}
+.nodu-storage { color: var(--theia-foreground); font: 13px/1.5 var(--theia-ui-font-family); }
+.nodu-storage :is(h3, p) { margin: 0; overflow-wrap: anywhere; }
+.nodu-storage h3 { font-size: 16px; font-weight: 600; }
+.nodu-storage strong { font-weight: 600; }
+.nodu-storage small, .nodu-storage-note { display: block; font-size: 12px; color: var(--theia-descriptionForeground); line-height: 1.5; }
+.nodu-storage small { margin-top: 2px; overflow-wrap: anywhere; }
+.nodu-storage-header, .nodu-storage-progress, .nodu-storage-confirm > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.nodu-storage-total { margin: 18px 0 8px; font-size: 13px; }
+.nodu-storage-total strong { font-size: 19px; margin-inline-start: 4px; }
+.nodu-storage-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content 104px;
+    gap: 14px;
+    align-items: center;
+    min-height: 42px;
+    padding: 9px 0;
+    border-top: 1px solid var(--theia-panel-border);
+}
+.nodu-storage-size, .nodu-storage-total strong { font-variant-numeric: tabular-nums; }
+.nodu-storage-size { text-align: right; white-space: nowrap; }
+.nodu-storage button {
+    display: inline-flex;
+    flex: none;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 4px 10px;
+    color: var(--theia-button-secondaryForeground);
+    background: var(--theia-button-secondaryBackground);
+    border: 1px solid var(--theia-contrastBorder, transparent);
+    border-radius: 4px;
+    font: inherit;
+    cursor: pointer;
+}
+.nodu-storage button:disabled { cursor: default; opacity: 0.55; }
+.nodu-storage button:hover:not(:disabled) { background: var(--theia-button-secondaryHoverBackground); }
+.nodu-storage button:focus-visible { outline: 2px solid var(--theia-focusBorder); outline-offset: 2px; }
+.nodu-storage button.nodu-storage-primary { color: var(--theia-button-foreground); background: var(--theia-button-background); }
+.nodu-storage button.nodu-storage-primary:hover:not(:disabled) { background: var(--theia-button-hoverBackground); }
+.nodu-storage .nodu-storage-note, .nodu-storage-confirm { border-top: 1px solid var(--theia-panel-border); padding-top: 12px; }
+.nodu-storage-confirm p { margin-block: 6px 10px; }
+.nodu-storage-confirm > div { justify-content: flex-end; flex-wrap: wrap; }
+.nodu-storage-progress { margin-top: 12px; overflow-wrap: anywhere; }
+.nodu-storage .nodu-storage-error { color: var(--theia-errorForeground); }
+@container (max-width: 415px) {
+    .nodu-storage-row { grid-template-columns: minmax(0, 1fr) max-content; gap: 8px; }
+    .nodu-storage-row button { grid-column: 1 / -1; justify-self: start; }
+    .nodu-storage-header, .nodu-storage-progress { flex-wrap: wrap; }
+}
+@media (max-width: 520px) { .nodu-professional-settings-storage { padding: 8px 12px 16px; } }

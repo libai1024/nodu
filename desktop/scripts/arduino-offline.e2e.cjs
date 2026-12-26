@@ -219,6 +219,81 @@ async function worker() {
         assert.equal(repeat.receipt.elfSha256, reopened.compile.receipt.elfSha256);
         assert.ok(report.reopen.cli.startsWith(path.join(home, 'bin') + path.sep));
         assert.ok(report.commands.every(command => command.executable.startsWith(path.join(home, 'bin') + path.sep)));
+        // CLI accepts an existing tool directory even if g++ has disappeared. Exercise
+        // real partial recovery in the disposable home and check both previous outputs.
+        const internal = path.join(home, 'data/internal');
+        const prefix = currentChip === 'esp32c3' ? 'esp32_esp-rv32_' : 'esp32_esp-x32_';
+        const compiler = currentChip === 'esp32c3' ? 'riscv32-esp-elf-g++' : 'xtensa-esp32s3-elf-g++';
+        const folders = (await fs.readdir(internal)).filter(name => name.startsWith(prefix));
+        assert.equal(folders.length, 1);
+        const binary = path.join(internal, folders[0], 'bin', compiler);
+        const digest = sha(await fs.readFile(binary));
+        await fs.rename(binary, path.join(root, 'removed-g++'));
+        archives.invalidateEvidence();
+        console.log(currentChip + ': restoring a missing compiler binary without removing the tool directory');
+        const repaired = await service.compile({ path: reopened.project, operationId: 'offline-repair-' + currentChip });
+        assert.ok(repaired.ok, JSON.stringify(repaired));
+        archives.afterSuccess('repaired-' + currentChip);
+        assert.equal(sha(await fs.readFile(binary)), digest);
+        assert.equal(repaired.receipt.elfSha256, reopened.compile.receipt.elfSha256);
+        assert.ok(!(await fs.readdir(home)).some(name => name.startsWith('.repair-')));
+        const peer = report.cases[1];
+        currentChip = peer.chip;
+        const other = await service.compile({ path: peer.project, operationId: 'offline-peer-' + currentChip });
+        assert.ok(other.ok, JSON.stringify(other));
+        archives.afterSuccess('peer-' + currentChip);
+        assert.equal(other.receipt.elfSha256, peer.compile.receipt.elfSha256);
+        report.repair = { ok: true, compiler, digest, restored: repaired.receipt.elfSha256, peer: other.receipt.elfSha256 };
+        console.log('Storage: confirm a cache preview, preserve published firmware and rebuild offline');
+        const snapshot = await service.storage();
+        assert.equal(snapshot.bytes, measureSpace(home, 'arduino').bytes);
+        assert.ok(snapshot.cache.files && snapshot.cache.bytes);
+        const savedElf = path.join(other.buildPath, (await fs.readdir(other.buildPath)).find(name => name.endsWith('.elf')));
+        const saved = sha(await fs.readFile(savedElf));
+        assert.equal(saved, other.receipt.elfSha256);
+        const cleanup = await service.maintain({ kind: 'clean', preview: snapshot.cache.preview, operationId: 'offline-clean' });
+        const after = await service.storage();
+        assert.equal(cleanup.removed, snapshot.cache.bytes);
+        assert.equal(after.cache.bytes, 0);
+        assert.equal(after.bytes, snapshot.bytes - cleanup.removed);
+        assert.deepEqual(after.chips, snapshot.chips);
+        assert.equal(sha(await fs.readFile(savedElf)), saved);
+        const rebuilt = await service.compile({ path: peer.project, operationId: 'offline-rebuild-' + currentChip });
+        assert.ok(rebuilt.ok, JSON.stringify(rebuilt));
+        assert.equal(sha(await fs.readFile(savedElf)), saved);
+        archives.afterSuccess('rebuilt-' + currentChip);
+        report.cleanup = { files: snapshot.cache.files, bytes: cleanup.removed, saved, rebuilt: rebuilt.receipt.elfSha256 };
+        console.log('Storage: prepare and verify a separate empty profile, without an open project');
+        const isolated = path.join(root, 'maintenance');
+        class MaintenanceService extends NoduArduinoServer {
+            directory() { return isolated; }
+            async run(...args) {
+                assert.ok(this.binary().startsWith(isolated + path.sep));
+                return super.run(...args);
+            }
+        }
+        const maintenance = new MaintenanceService();
+        try {
+            const chip = values.first;
+            assert.equal((await maintenance.storage()).bytes, 0);
+            assert.equal(await fs.stat(isolated).catch(() => undefined), undefined);
+            await maintenance.maintain({ kind: 'prepare', chip, operationId: 'offline-provision' });
+            const prepared = await maintenance.storage();
+            assert.equal(prepared.chips[chip].state, 'ready');
+            assert.equal(prepared.chips[peer.chip].bytes, 0);
+            const data = path.join(isolated, 'data/internal');
+            const sdk = (await fs.readdir(data)).find(name => name.startsWith('esp32_' + chip + '-libs_'));
+            const flag = path.join(data, sdk, 'flags/defines'), original = await fs.readFile(flag);
+            const corrupt = Buffer.from(original); corrupt[0] ^= 1; await fs.writeFile(flag, corrupt);
+            assert.equal((await maintenance.storage()).chips[chip].state, 'unverified');
+            const result = await maintenance.maintain({ kind: 'repair', chip, operationId: 'offline-verify' });
+            assert.equal(result.repaired, 1);
+            assert.deepEqual(await fs.readFile(flag), original);
+            assert.equal((await maintenance.storage()).chips[chip].state, 'ready');
+            assert.deepEqual(await fs.readdir(path.join(isolated, 'downloads/packages')), []);
+            assert.ok(!(await fs.readdir(isolated)).some(file => /^\.(repair|maintenance)-/.test(file)));
+            report.maintenance = { chip, prepared, repaired: result.repaired };
+        } finally { await maintenance.onStop(); }
         report.ok = true;
     } catch (error) { report.ok = false; report.error = error.stack; process.exitCode = 1; console.error(error.stack); }
     finally {

@@ -44,6 +44,7 @@ function bucket(file) {
     if (/^(bin|tools|data\/packages)\//.test(name)) return 'sharedTools';
     if (/^(cache|prepare)\//.test(name)) return 'cache';
     if (name.startsWith('builds/')) return 'builds';
+    if (name.startsWith('offline-packs/')) return 'offlinePacks';
     if (name.startsWith('downloads/libraries/')) return 'libraryDownloads';
     if (name.startsWith('downloads/')) return 'otherDownloads';
     if (name.startsWith('user/')) return 'user';
@@ -57,7 +58,7 @@ function measureSpace(root, kind = 'data') {
     if (kind !== 'data' && kind !== 'arduino') throw new Error('Unknown measurement root');
     const breakdown = { c3Compiler: 0, c3Sdk: 0, s3Compiler: 0, s3Sdk: 0, core: 0, sharedTools: 0,
         libraries: 0, libraryDownloads: 0, otherDownloads: 0, indexes: 0, cache: 0, builds: 0,
-        temporary: 0, user: 0, otherArduino: 0, otherData: 0 };
+        temporary: 0, user: 0, offlinePacks: 0, otherArduino: 0, otherData: 0 };
     let bytes = 0;
     walk(root, (name, count) => {
         breakdown[bucket(kind === 'arduino' ? 'arduino/' + name : name)] += count;

@@ -283,6 +283,7 @@ export class ScopeToolbar extends ReactWidget {
                     autoSave={this.preferences.get<string>('files.autoSave', 'afterDelay') !== 'off'} onAutoSave={value => preference('files.autoSave', value ? 'afterDelay' : 'off')}
                     wordWrap={this.preferences.get<string>('editor.wordWrap', 'off') !== 'off'} onWordWrap={value => preference('editor.wordWrap', value ? 'on' : 'off')}
                     tabSize={this.preferences.get<number>('editor.tabSize', 4)} onTabSize={value => preference('editor.tabSize', value)}
+                    onStorage={anchor => this.professionalSettings.open('storage', anchor)}
                     onAllSettings={() => this.execute('preferences:open')}
                     onOpen={() => { this.layoutState.setDeviceOpen(false); if (this.updater) { void this.refreshUpdate(); } }}
                     {...(this.updater ? {

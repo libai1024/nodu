@@ -62,7 +62,7 @@ export async function installArduinoCli(home: string, signal: AbortSignal, progr
     if (!archive && offline) {
         const entry = offline.manifest.files.find(item => item.kind === 'cli' && item.target === `downloads/${asset.file}`);
         if (entry && entry.sha256 === asset.sha256 && entry.size <= MAX) {
-            archive = await bundledArduinoArchive(offline.root, offline.manifest.host, entry)
+            archive = await bundledArduinoArchive(offline.root, offline.manifest.host, entry, offline.packSource)
                 .then(source => fs.readFile(source)).catch(() => undefined);
         }
     }

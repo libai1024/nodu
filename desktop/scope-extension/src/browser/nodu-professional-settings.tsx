@@ -7,9 +7,12 @@ import { PreferenceService } from '@theia/core/lib/common/preferences/preference
 import { PreferenceScope } from '@theia/core/lib/common/preferences/preference-scope';
 import { getThemeMode } from '@theia/core/lib/common/theme';
 import { ThemeService } from '@theia/core/lib/browser/theming';
+import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog';
 import { EditorManager } from '@theia/editor/lib/browser';
 import { ScopeLayoutState } from './scope-layout-state';
 import { SCOPE_LIGHT_THEME_ID, SCOPE_THEME_ID } from './scope-theme';
+import { NoduArduinoModel } from './nodu-arduino-model';
+import { ArduinoStoragePanel } from './nodu-arduino-storage';
 import { NoduTutorModel } from './nodu-tutor-model';
 import { AISettingsPanel } from './nodu-ai-provider-settings';
 import { MinimalThemeIcon, NoduMinimalPreferencesProps } from './nodu-minimal-preferences';
@@ -80,9 +83,10 @@ function describeProUpdate(snapshot: NoduUpdateSnapshot | undefined): {
 }
 
 // Keep the existing 'ai' deep link for provider configuration commands.
-export type ProfessionalSettingsPage = 'general' | 'ai' | 'teaching';
+export type ProfessionalSettingsPage = 'general' | 'storage' | 'ai' | 'teaching';
 const SETTINGS_PAGES: readonly { page: ProfessionalSettingsPage; label: string; icon: string }[] = [
     { page: 'general', label: '通用', icon: 'settings-gear' },
+    { page: 'storage', label: 'Arduino 存储', icon: 'database' },
     { page: 'ai', label: 'AI 服务商', icon: 'server' },
     { page: 'teaching', label: 'AI 教学', icon: 'mortar-board' },
 ];
@@ -96,6 +100,8 @@ const TEACHING_OPTIONS = [
 type SettingsValues = Pick<NoduMinimalPreferencesProps, 'theme' | 'onTheme' | 'mode' | 'onMode' | 'fontSize' | 'onFontSize' | 'autoSave' | 'onAutoSave' | 'wordWrap' | 'onWordWrap' | 'tabSize' | 'onTabSize'>;
 interface ProfessionalSettingsProps extends SettingsValues {
     tutor: NoduTutorModel;
+    arduino: NoduArduinoModel;
+    choosePack(): Promise<string | undefined>;
     page: ProfessionalSettingsPage;
     onPage(page: ProfessionalSettingsPage): void;
     close(): void;
@@ -107,13 +113,14 @@ interface ProfessionalSettingsProps extends SettingsValues {
 
 /** One modal surface; provider/key editing stays owned by AISettingsPanel. */
 export function ProfessionalSettingsDialog(props: ProfessionalSettingsProps): React.ReactElement {
+    const storageOnly = props.mode === 'simple' && props.page === 'storage';
     const id = React.useId(), dialog = React.useRef<HTMLDivElement>(null);
     const alive = React.useRef(true), pending = React.useRef(false);
     const [busy, setBusy] = React.useState(false), [error, setError] = React.useState(false);
     const fontSize = Math.min(40, Math.max(8, Number.isFinite(props.fontSize) ? Math.round(props.fontSize) : 14));
     React.useLayoutEffect(() => {
         alive.current = true;
-        dialog.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+        dialog.current?.querySelector<HTMLElement>(storageOnly ? '.nodu-professional-settings-header button' : '[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
         return () => { alive.current = false; };
     }, []);
     const perform = async (action: () => void | Promise<void>): Promise<void> => {
@@ -155,9 +162,10 @@ export function ProfessionalSettingsDialog(props: ProfessionalSettingsProps): Re
             dialog.current?.querySelector<HTMLElement>(`[id="${id}-${next}-tab"]`)?.focus();
         }}><i className={`codicon codicon-${icon}`} aria-hidden="true"/><span>{label}</span></button>;
     return <div className="nodu-professional-settings-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) { event.preventDefault(); props.close(); } }}>
-        <div ref={dialog} className="scope-widget nodu-professional-settings" role="dialog" aria-modal="true" aria-label="设置" tabIndex={-1} onKeyDown={keyboard}>
-            <div className="nodu-professional-settings-title"><h2>设置</h2></div>
+        <div ref={dialog} className={'scope-widget nodu-professional-settings' + (storageOnly ? ' nodu-storage-only' : '')} role="dialog" aria-modal="true" aria-label={storageOnly ? 'Arduino 存储' : '设置'} tabIndex={-1} onKeyDown={keyboard}>
+            <div className="nodu-professional-settings-title"><h2>{storageOnly ? 'Arduino 存储' : '设置'}</h2></div>
             <header className="nodu-professional-settings-header"><button type="button" className="nodu-ai-icon" title="关闭 Esc" aria-label="关闭设置" onClick={props.close}><i className="codicon codicon-close" aria-hidden="true"/></button></header>
+            {!storageOnly && <>
             <div className="nodu-professional-settings-tabs" role="tablist" aria-orientation="vertical" aria-label="设置分类">{SETTINGS_PAGES.map(tab)}</div>
             <section id={`${id}-general`} role="tabpanel" aria-labelledby={`${id}-general-tab`} hidden={props.page !== 'general'} className="nodu-professional-settings-general" aria-busy={busy}>
                 <h3 className="nodu-professional-settings-page-title">通用</h3>
@@ -222,6 +230,12 @@ export function ProfessionalSettingsDialog(props: ProfessionalSettingsProps): Re
                 {props.tutor.paused && <p className="nodu-professional-settings-description" role="status">编辑指导已关闭；以上偏好会保留，重新开启后生效。</p>}
                 {error && props.page === 'teaching' && <div className="nodu-minimal-preferences-error" role="alert">设置未保存，请重试</div>}
             </section>
+            </>}
+            <section id={`${id}-storage`} role={storageOnly ? 'region' : 'tabpanel'}
+                aria-labelledby={storageOnly ? undefined : `${id}-storage-tab`} aria-label={storageOnly ? 'Arduino 工作目录' : undefined}
+                hidden={props.page !== 'storage'} className="nodu-professional-settings-storage">
+                {props.arduino && <ArduinoStoragePanel model={props.arduino} choosePack={props.choosePack} visible={props.page === 'storage'}/>}
+            </section>
         </div>
     </div>;
 }
@@ -229,6 +243,8 @@ export function ProfessionalSettingsDialog(props: ProfessionalSettingsProps): Re
 /** Shared professional settings for the corner gear and every AI settings command. */
 @injectable()
 export class NoduProfessionalSettings {
+    @inject(FileDialogService) protected readonly dialogs!: FileDialogService;
+    @inject(NoduArduinoModel) protected readonly arduino!: NoduArduinoModel;
     @inject(NoduTutorModel) protected readonly tutor!: NoduTutorModel;
     @inject(PreferenceService) protected readonly preferences!: PreferenceService;
     @inject(ThemeService) protected readonly themes!: ThemeService;
@@ -266,7 +282,8 @@ export class NoduProfessionalSettings {
         if (this.host) { this.close(); } else { this.open(page, anchor); }
     }
     open(page: ProfessionalSettingsPage = 'general', anchor?: HTMLElement): void {
-        if (this.layout.mode !== 'pro') { return; }
+        const mode = this.layout.mode;
+        if (mode !== 'pro' && page !== 'storage') { return; }
         this.page = page;
         if (this.host) { this.render(); return; }
         this.anchor = anchor ?? (document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
@@ -280,12 +297,12 @@ export class NoduProfessionalSettings {
         this.root = createRoot(host);
         this.listeners = new DisposableCollection();
         const project = this.layout.projectPath;
-        this.listeners.push(this.layout.onDidChange(() => { if (this.layout.mode !== 'pro' || this.layout.projectPath !== project) { this.close(false); } }));
+        this.listeners.push(this.layout.onDidChange(() => { if (this.layout.mode !== mode || this.layout.projectPath !== project) { this.close(false); } }));
         this.listeners.push(this.preferences.onPreferenceChanged(() => this.render()));
         this.listeners.push(this.themes.onDidColorThemeChange(() => this.render()));
         this.listeners.push(this.tutor.onDidChange(() => this.render()));
         this.render(); this.changed.fire();
-        void this.tutor.refreshSettings();
+        if (mode === 'pro') { void this.tutor.refreshSettings(); }
         if (this.updater) { void this.refreshUpdate(); }
     }
     close(restoreFocus = true): void {
@@ -302,7 +319,13 @@ export class NoduProfessionalSettings {
     private render(): void {
         if (!this.root) { return; }
         const preference = (key: string, value: unknown): Promise<void> => this.preferences.set(key, value, PreferenceScope.User);
-        this.root.render(<ProfessionalSettingsDialog tutor={this.tutor} page={this.page} onPage={page => { this.page = page; this.render(); }} close={() => this.close()}
+        this.root.render(<ProfessionalSettingsDialog arduino={this.arduino} choosePack={async () => {
+            const picked = await this.dialogs.showOpenDialog({ title: '选择 Nodu ESP32 离线包', openLabel: '选择',
+                canSelectFiles: true, canSelectMany: false, canSelectFolders: false, filters: { 'ESP32 离线包': ['zip'] } });
+            const uri = Array.isArray(picked) ? picked[0] : picked;
+            if (uri && uri.scheme !== 'file') { throw new Error('请选择本机文件。'); }
+            return uri?.path.fsPath();
+        }} tutor={this.tutor} page={this.page} onPage={page => { this.page = page; this.render(); }} close={() => this.close()}
             theme={getThemeMode(this.themes.getCurrentTheme().type)} onTheme={theme => this.themes.setCurrentTheme(theme === 'light' ? SCOPE_LIGHT_THEME_ID : SCOPE_THEME_ID)}
             mode={this.layout.mode} onMode={async mode => { await this.commands.executeCommand(`scope.layout.${mode}`); this.editors.currentEditor?.activate(); }}
             fontSize={this.preferences.get<number>('editor.fontSize', 14)} onFontSize={value => preference('editor.fontSize', value)}

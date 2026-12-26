@@ -31,6 +31,7 @@ module.exports = function archiveCheck(home, manifest) {
     }
     return {
         report,
+        invalidateEvidence() { installed.clear(); },
         // Observe the downloads before a CLI call as well as after success. Checking only the
         // final size would miss a full re-copy followed by another cleanup on every build.
         beforeCli(operation, chip) {

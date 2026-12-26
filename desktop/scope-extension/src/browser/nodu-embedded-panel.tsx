@@ -190,9 +190,10 @@ export class NoduEmbeddedPanel extends ReactWidget {
         if (!build?.capacity) { return null; }
         const model = this.model;
         const id = build.receipt?.buildId || build.buildId;
+        const suffix = typeof id === 'string' && id ? ' · ' + id.slice(0, 8) : '';
         if (model.isArduino) {
             return <div className="nodu-c-build-summary" aria-label="Arduino 构建记录">
-                {build.ok && <strong title={id}>Arduino CLI 构建通过 · {id.slice(0, 8)}</strong>}
+                {build.ok && <strong title={id}>Arduino CLI 构建通过{suffix}</strong>}
                 {model.diagnosticsStale && <span>源码已更改</span>}
                 {Object.entries(build.capacity).map(([region, size]) =>
                     <span key={region}>{region === 'FLASH' ? '应用分区' : '静态 RAM'}　{size.used.toLocaleString()} / {size.size.toLocaleString()} B · {size.percent}%</span>)}
@@ -201,7 +202,7 @@ export class NoduEmbeddedPanel extends ReactWidget {
         const keil = build.keil;
         return <>
             {build.ok && <div className="nodu-c-build-summary" aria-label="构建记录">
-                <strong title={id}>GCC 构建通过 · {id.slice(0, 8)}</strong>
+                <strong title={id}>GCC 构建通过{suffix}</strong>
                 {model.diagnosticsStale && <span>源码已更改</span>}
                 {keil && <span>Keil 兼容检查通过</span>}
                 {keil?.compilation === 'unavailable' && <span>本机未检测到 Keil，未实编</span>}

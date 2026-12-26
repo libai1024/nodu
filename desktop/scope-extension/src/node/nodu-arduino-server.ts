@@ -17,12 +17,16 @@ import { boardCatalog, catalogBoards, catalogOptions, configureArduinoProject, i
 import { arduinoResources } from './nodu-arduino-paths';
 import { bundledEnvironmentIdentity, arduinoEnvironmentScope, arduinoReady, ArduinoEnvironmentScope, rememberArduinoEnvironment } from './nodu-arduino-environment-cache';
 import { ArduinoTarget, isArduinoTarget, planArduinoTarget } from './nodu-arduino-target';
+import type { ArduinoMaintenance, ArduinoMaintenanceResult, ArduinoStorage } from '../common/nodu-arduino-storage-protocol';
+import { importArduinoPack } from './nodu-arduino-pack';
+import { arduinoStorage, clearArduinoCache } from './nodu-arduino-storage';
+import { changedArduinoTools, damagedArduinoTools, restoreArduinoTools } from './nodu-arduino-repair';
 import { lockArduinoHome } from './nodu-arduino-lock';
 import { NoduEmbeddedServer } from './nodu-embedded-server';
 import { PortInfo } from '../common/nodu-embedded-protocol';
 import { executeArduinoUpload, readArduinoFlashPlan, ArduinoUploadTarget } from './nodu-arduino-upload';
 import { installArduinoCli } from './nodu-arduino-toolchain';
-import { arduinoInitializationErrors, ArduinoOfflineBundle, arduinoOfflineRoot, reclaimArduinoArchives, seedArduinoOfflineBundle } from './nodu-arduino-offline';
+import { arduinoInitializationErrors, ArduinoOfflineBundle, arduinoOfflineRoot, readArduinoOfflineManifest, reclaimArduinoArchives, seedArduinoOfflineBundle } from './nodu-arduino-offline';
 import { createSourceProject, parseProjectRequest } from './nodu-project-generator';
 import { arduinoBuildPath, arduinoCapacity, arduinoDiagnostics, arduinoInputDigest, readArduinoProject } from './nodu-arduino-project';
 import { ArduinoSimulationSnapshot, captureArduinoSimulationInputs, createArduinoSimulationPackage,
@@ -36,7 +40,7 @@ import type { DeviceOperation } from '../common/nodu-records';
 interface Operation { writing?: string; id: string; cancelled: boolean; child?: ChildProcess; abort?: AbortController; finished?: Promise<void> }
 interface Environment {
     home: string; config: string; env: NodeJS.ProcessEnv;
-    offline?: ArduinoOfflineBundle & { identity: string; scope?: ArduinoEnvironmentScope; targets: ArduinoTarget[] };
+    offline?: ArduinoOfflineBundle & { identity: string; scope?: ArduinoEnvironmentScope; target?: ArduinoTarget; targets: ArduinoTarget[] };
 }
 interface Built { files: Record<string, string>; path: string; directory: string; digest: string; artifacts: string; fqbn: string;
     simulation?: { snapshot: ArduinoSimulationSnapshot; log: Buffer }; simulationError?: string }
@@ -45,7 +49,7 @@ interface Built { files: Record<string, string>; path: string; directory: string
 export function arduinoConnection(server: NoduArduinoServer, client: ArduinoClient): { service: NoduArduinoService; dispose(): void } {
     const owned = new Map<string, { id: string; release(): void; abort?: AbortController }>(); let closed = false;
     const service = Object.create(null) as NoduArduinoService;
-    for (const method of ['boards', 'boardOptions', 'configure', 'ports', 'lastUpload', 'decodeCrash'] as const) {
+    for (const method of ['storage', 'boards', 'boardOptions', 'configure', 'ports', 'lastUpload', 'decodeCrash'] as const) {
         (service as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => {
             if (closed) { throw new Error('Arduino 连接已关闭。'); }
             return (server[method] as (...values: unknown[]) => unknown).apply(server, args);
@@ -60,7 +64,7 @@ export function arduinoConnection(server: NoduArduinoServer, client: ArduinoClie
         try { return await server.inspect(path, id, abort.signal); }
         finally { owned.delete(id); }
     };
-    for (const method of ['compile', 'prepare', 'upload', 'exportSource', 'exportSimulation', 'changeLibrary', 'listLibraries'] as const) {
+    for (const method of ['maintain', 'compile', 'prepare', 'upload', 'exportSource', 'exportSimulation', 'changeLibrary', 'listLibraries'] as const) {
         (service as unknown as Record<string, unknown>)[method] = async (request: ArduinoBuildRequest) => {
             if (closed || !request || (request.operationId !== undefined && !/^[\w-]{1,100}$/.test(request.operationId))) {
                 throw new Error('编译连接已关闭或请求无效。');
@@ -114,10 +118,10 @@ export class NoduArduinoServer implements NoduArduinoService {
             catch { this.clients.delete(client); }
         }
     }
-    private async environment(): Promise<Environment> {
-        await fs.mkdir(this.directory(), { recursive: true });
+    private async environment(directory = this.directory()): Promise<Environment> {
+        await fs.mkdir(directory, { recursive: true });
         // Canonical paths are essential: CLI profiles misclassify libraries when /tmp and /private/tmp are mixed.
-        const home = await fs.realpath(this.directory()), config = join(home, 'arduino-cli.yaml');
+        const home = await fs.realpath(directory), config = join(home, 'arduino-cli.yaml');
         const contents = JSON.stringify({ directories: { data: join(home, 'data'), downloads: join(home, 'downloads'), user: join(home, 'user') },
             build_cache: { path: join(home, 'cache') }, library: { enable_unsafe_install: false } }) + '\n';
         // The language server also reads this configuration. Never expose a truncated file.
@@ -168,22 +172,8 @@ export class NoduArduinoServer implements NoduArduinoService {
                 await this.finishOfflineInstall(operation, environment, 'base');
                 return;
             }
-            const parent = join(environment.home, 'bootstrap'); await fs.mkdir(parent, { recursive: true });
-            const scratch = await fs.mkdtemp(join(parent, 'environment-'));
-            try {
-                const project = await createSourceProject(parseProjectRequest({ parent: scratch, name: 'environment', chip, framework: 'arduino', template: 'hello' }));
-                // The official profile installer expands the shipped tool archives and all 11 fixed libraries.
-                // Do not use the user's (possibly unfinished) sketch for initial preparation.
-                const build = join(scratch, 'build');
-                const result = await this.run(operation, { ...request, path: project.path }, ['compile', '--profile', 'nodu', '--only-compilation-database',
-                    '--build-path', build, '--no-color', project.path], project.path, environment.config, { ...environment.env, LC_ALL: 'C', LANG: 'en_US.UTF-8' }, true);
-                const errors = arduinoInitializationErrors(result.output);
-                const database: unknown = await fs.readFile(join(build, 'compile_commands.json'), 'utf8').then(text => JSON.parse(text)).catch(() => undefined);
-                if (operation.cancelled || result.code !== 0 || errors.length || !Array.isArray(database) || !database.length) {
-                    throw new Error(operation.cancelled ? '已停止' : `Arduino 内置环境初始化失败：${(errors.join('\n') || result.output || '未生成编译环境').slice(-2000)}`);
-                }
-                await this.finishOfflineInstall(operation, environment, 'base', database);
-            } finally { await fs.rm(scratch, { recursive: true, force: true }); }
+            const database = await this.bootstrap(operation, request, environment, chip);
+            await this.finishOfflineInstall(operation, environment, 'base', database);
         });
         this.baseEnvironment = { chip, work };
         try { await work; signal?.throwIfAborted(); }
@@ -192,6 +182,85 @@ export class NoduArduinoServer implements NoduArduinoService {
             if (this.baseEnvironment?.work === work) { this.baseEnvironment = undefined; }
             signal?.removeEventListener('abort', abort);
         }
+    }
+    private async bootstrap(operation: Operation, request: ArduinoBuildRequest, environment: Environment, chip: string): Promise<unknown[]> {
+        const parent = join(environment.home, 'bootstrap'); await fs.mkdir(parent, { recursive: true });
+        const scratch = await fs.mkdtemp(join(parent, 'environment-'));
+        try {
+            const project = await createSourceProject(parseProjectRequest({ parent: scratch, name: 'environment', chip, framework: 'arduino', template: 'hello' }));
+            // The official profile installer expands the shipped tool archives and all 11 fixed libraries.
+            // Do not use the user's (possibly unfinished) sketch for initial preparation.
+            const build = join(scratch, 'build');
+            const result = await this.run(operation, { ...request, path: project.path }, ['compile', '--profile', 'nodu', '--only-compilation-database',
+                '--build-path', build, '--no-color', project.path], project.path, environment.config, { ...environment.env, LC_ALL: 'C', LANG: 'en_US.UTF-8' }, true);
+            const errors = arduinoInitializationErrors(result.output);
+            const database: unknown = await fs.readFile(join(build, 'compile_commands.json'), 'utf8').then(text => JSON.parse(text)).catch(() => undefined);
+            if (operation.cancelled || result.code !== 0 || errors.length || !Array.isArray(database) || !database.length) {
+                throw new Error(operation.cancelled ? '已停止' : `Arduino 内置环境初始化失败：${(errors.join('\n') || result.output || '未生成编译环境').slice(-2000)}`);
+            }
+            return database;
+        } finally { await fs.rm(scratch, { recursive: true, force: true }); }
+    }
+    private async repairTools(operation: Operation, request: ArduinoBuildRequest, environment: Environment, chip: ArduinoTarget, verify: 'full' | 'essential'): Promise<number> {
+        const bundle = environment.offline!, signal = operation.abort!.signal;
+        const missing = verify === 'essential' ? await damagedArduinoTools(environment.home, bundle.manifest, chip) : undefined;
+        if (missing && !missing.length) { return 0; }
+        this.output(request, '正在离线修复 ' + chip.toUpperCase() + ' 工具链', 'preparing');
+        const scratch = await fs.mkdtemp(join(environment.home, '.repair-'));
+        try {
+            const clean = await this.environment(scratch);
+            await seedArduinoOfflineBundle(clean.home, signal, () => {}, bundle.root, bundle.manifest.host,
+                verified => planArduinoTarget(verified, chip, []), environment.home);
+            await prepareBundledArduinoLibraries(this.libraryContext(clean, operation, request));
+            await this.bootstrap(operation, request, clean, chip);
+            const damaged = missing ?? await changedArduinoTools(environment.home, clean.home, signal);
+            await restoreArduinoTools(environment.home, clean.home, damaged, signal);
+            return damaged.length;
+        } finally { await fs.rm(scratch, { recursive: true, force: true }); }
+    }
+    async storage(): Promise<ArduinoStorage> {
+        if (this.active) { throw new Error('Arduino 正在工作，请稍后刷新。'); }
+        return arduinoStorage(this.directory());
+    }
+    async maintain(request: ArduinoMaintenance): Promise<ArduinoMaintenanceResult> {
+        if (request?.kind === 'clean') {
+            return this.exclusive(request, async (operation, home) => ({
+                removed: await clearArduinoCache(home, request.preview, operation.abort!.signal), repaired: 0
+            }));
+        }
+        if (request?.kind === 'import') {
+            return this.exclusive(request, async (operation, home) => {
+                const bundle = await readArduinoOfflineManifest(arduinoOfflineRoot(), process.platform + '-' + process.arch);
+                if (!bundle?.pack || process.env.NODU_ARDUINO_CLI) { throw new Error('当前安装无需导入 ESP32 离线包。'); }
+                await importArduinoPack(home, request.file, bundle.pack, operation.abort!.signal,
+                    line => this.output({ path: '', operationId: operation.id }, line, 'preparing'));
+                return { removed: 0, repaired: 0 };
+            });
+        }
+        if (!request || !['prepare', 'repair'].includes(request.kind) || !isArduinoTarget(request.chip)) {
+            throw new Error('无效的 Arduino 维护操作。');
+        }
+        if (process.env.NODU_ARDUINO_CLI) { throw new Error('已指定外部 Arduino CLI，请在外部管理工具链。'); }
+        return this.operation({ path: '', operationId: request.operationId }, async (operation, environment) => {
+            const scratch = await fs.mkdtemp(join(environment.home, '.maintenance-'));
+            try {
+                const { path } = await createSourceProject(parseProjectRequest({ parent: scratch, name: 'check', chip: request.chip,
+                    framework: 'arduino', template: 'hello' }));
+                const build = { path, operationId: operation.id };
+                const repaired = await this.checkCli(operation, build, environment, request.kind);
+                const offline = environment.offline!;
+                await prepareBundledArduinoLibraries(this.libraryContext(environment, operation, build));
+                const database = await this.bootstrap(operation, build, environment, request.chip);
+                offline.scope = undefined;
+                await this.finishOfflineInstall(operation, environment, 'base', database);
+                operation.abort!.signal.throwIfAborted();
+                const ready = await arduinoReady(environment.home, offline.identity);
+                if (ready?.scope !== 'base' || !ready.targets.includes(request.chip)) {
+                    throw new Error('工具链未通过验证，请检查离线资源后重试。');
+                }
+                return { removed: 0, repaired };
+            } finally { await fs.rm(scratch, { recursive: true, force: true }); }
+        });
     }
     async boards(path: string): Promise<ArduinoBoard[]> {
         const project = await readArduinoProject(path); return catalogBoards(await boardCatalog(this.directory(), project.coreVersion), project.chip);
@@ -211,17 +280,23 @@ export class NoduArduinoServer implements NoduArduinoService {
         return (response.result as PortInfo[]).map(port => ({ path: port.path, label: port.description, serialNumber: port.serial_number, vid: port.vid, pid: port.pid }));
     }
     private async operation<T>(request: ArduinoBuildRequest, task: (operation: Operation, environment: Environment) => Promise<T>): Promise<T> {
+        return this.exclusive(request, async (operation, home) => task(operation, await this.environment(home)));
+    }
+    private async exclusive<T>(request: { operationId: string }, task: (operation: Operation, home: string) => Promise<T>): Promise<T> {
         if (!request || typeof request.operationId !== 'string' || !/^[\w-]{1,100}$/.test(request.operationId)) { throw new Error('无效的 Arduino 请求。'); }
         if (this.active) { throw new Error('另一个 Arduino 操作正在进行。'); }
         let finish!: () => void;
         const operation: Operation = { id: request.operationId, cancelled: false, abort: new AbortController(), finished: new Promise<void>(resolve => { finish = resolve; }) }; this.active = operation;
         try {
-            const environment = await this.environment(), release = await lockArduinoHome(environment.home);
-            try { return await task(operation, environment); } finally { await release(); }
+            const directory = this.directory();
+            await fs.mkdir(directory, { recursive: true });
+            const home = await fs.realpath(directory), release = await lockArduinoHome(home);
+            try { operation.abort!.signal.throwIfAborted(); return await task(operation, home); } finally { await release(); }
         }
         finally { if (this.active === operation) { this.active = undefined; } finish(); }
     }
-    private async checkCli(operation: Operation, request: ArduinoBuildRequest, environment: Environment, physicalUpload = false): Promise<void> {
+    private async checkCli(operation: Operation, request: ArduinoBuildRequest, environment: Environment,
+        mode: 'use' | 'upload' | 'prepare' | 'repair' = 'use'): Promise<number> {
         const root = arduinoOfflineRoot(), host = `${process.platform}-${process.arch}`;
         const manifest = join(root, host, 'manifest.json');
         const identity = !process.env.NODU_ARDUINO_CLI && existsSync(manifest) ? await bundledEnvironmentIdentity(environment.home, root) : undefined;
@@ -235,7 +310,7 @@ export class NoduArduinoServer implements NoduArduinoService {
                     catalogOptions(await boardCatalog('', project.coreVersion), project.fqbn, project.chip);
                     const plan = await planArduinoTarget(bundle, project.chip, ready?.targets ?? []);
                     const scope = ready?.targets.includes(project.chip) ? ready.scope : undefined;
-                    environment.offline = { ...bundle, identity, scope, targets: plan.targets };
+                    environment.offline = { ...bundle, identity, scope, target: project.chip, targets: plan.targets };
                     if (!scope) { this.output(request, '准备 ' + project.chip.toUpperCase() + ' 离线工具链', 'preparing'); }
                     return plan;
                 }
@@ -243,6 +318,9 @@ export class NoduArduinoServer implements NoduArduinoService {
                 environment.offline = { ...bundle, identity, scope, targets: [] };
                 return scope ? 'reuse' : 'stage';
             });
+        if ((mode === 'prepare' || mode === 'repair') && !environment.offline?.target) {
+            throw new Error('缺少当前系统的 Arduino 离线资源，请修复 Nodu 安装。');
+        }
         if (bundled && !process.env.NODU_ARDUINO_CLI) {
             // A release always uses its own verified CLI; PATH/Homebrew cannot silently replace it.
             this.managedCli = await installArduinoCli(environment.home, operation.abort!.signal,
@@ -252,15 +330,21 @@ export class NoduArduinoServer implements NoduArduinoService {
             try { const version = await this.run(operation, request, ['version', '--format', 'json'], request.path, environment.config, environment.env, true);
                 return version.code === 0 && JSON.parse(version.output).VersionString === '1.5.1'; } catch { return false; }
         };
-        if (physicalUpload && !this.managedCli && !process.env.NODU_ARDUINO_CLI) {
+        if (mode === 'upload' && !this.managedCli && !process.env.NODU_ARDUINO_CLI) {
             this.managedCli = await installArduinoCli(environment.home, operation.abort!.signal, text => this.output(request, text, 'preparing'));
         }
-        if (await check()) { return; }
-        if (operation.cancelled) { throw new Error('已停止'); }
-        if (process.env.NODU_ARDUINO_CLI) { throw new Error('指定的 Arduino CLI 无效，需要 1.5.1。'); }
-        this.managedCli = await installArduinoCli(environment.home, operation.abort!.signal,
-            text => this.output(request, text, 'preparing'), !bundled, environment.offline);
-        if (!await check()) { throw new Error('Arduino CLI 安装后未能启动，请重试准备环境。'); }
+        if (!await check()) {
+            if (operation.cancelled) { throw new Error('已停止'); }
+            if (process.env.NODU_ARDUINO_CLI) { throw new Error('指定的 Arduino CLI 无效，需要 1.5.1。'); }
+            this.managedCli = await installArduinoCli(environment.home, operation.abort!.signal,
+                text => this.output(request, text, 'preparing'), !bundled, environment.offline);
+            if (!await check()) { throw new Error('Arduino CLI 安装后未能启动，请重试准备环境。'); }
+        }
+        const offline = environment.offline;
+        if (offline?.target && (mode === 'repair' || !offline.scope)) {
+            return this.repairTools(operation, request, environment, offline.target, mode === 'repair' ? 'full' : 'essential');
+        }
+        return 0;
     }
     /** Only successful CLI operations can authorize reuse. A cache failure must never discard a build. */
     private async finishOfflineInstall(operation: Operation, environment: Environment, scope: ArduinoEnvironmentScope,
@@ -271,7 +355,7 @@ export class NoduArduinoServer implements NoduArduinoService {
             if (!offline.scope || (scope === 'base' && offline.scope !== 'base')) {
                 if (!await rememberArduinoEnvironment(environment.home, offline.identity, database, scope, offline.targets)) { return; }
             } else if (await arduinoEnvironmentScope(environment.home, offline.identity) !== offline.scope) { return; }
-            await reclaimArduinoArchives(environment.home, offline.manifest, operation.abort!.signal, offline.root);
+            await reclaimArduinoArchives(environment.home, offline.manifest, operation.abort!.signal, offline.root, offline.packSource);
         } catch { /* Retain the downloads and try again on the next successful operation. */ }
     }
     async listLibraries(request: ArduinoLibraryQuery): Promise<ArduinoLibraryList> {
@@ -446,7 +530,7 @@ export class NoduArduinoServer implements NoduArduinoService {
             };
             await current();
             const target = this.uploadTarget(request);
-            await this.checkCli(operation, request, environment, target.kind === 'serial');
+            await this.checkCli(operation, request, environment, target.kind === 'serial' ? 'upload' : 'use');
             const chip = project.chip as 'esp32s3' | 'esp32c3';
             await readArduinoFlashPlan(built!.directory, { ...project, chip });
             if (target.kind === 'emulator') {

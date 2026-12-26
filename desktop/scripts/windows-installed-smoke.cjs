@@ -11,7 +11,7 @@ const root = path.dirname(process.execPath), app = path.join(root, 'resources/ap
 const resources = path.join(app, 'node_modules/@scope/studio-extension/resources');
 const version = fs.readFileSync(path.resolve(__dirname, '../../VERSION'), 'utf8').trim();
 
-async function exercise(profileRoot, first, installedBytes) {
+async function exercise(profileRoot, first, installedBytes, packFile) {
     const { configurePortableProfile } = require(path.join(app, 'scripts/portable-profile.cjs'));
     const data = configurePortableProfile({
         executable: path.join(profileRoot, 'Nodu.exe'), app: { isPackaged: true, setPath() {} }
@@ -32,6 +32,24 @@ async function exercise(profileRoot, first, installedBytes) {
     }
     const stages = [], projects = new Map();
     const report = { first, offlineArchives: archives.report, stages };
+    if (packFile) {
+        const service = new RecordedService();
+        try {
+            const before = await service.storage();
+            assert.equal(before.bundle, 'import');
+            assert.equal(before.pack.name, path.basename(packFile));
+            assert.equal(before.pack.size, fs.statSync(packFile).size);
+            await assert.rejects(service.maintain({ kind: 'prepare', chip: first, operationId: 'missing' }),
+                error => error.message.includes(before.pack.name));
+            assert.equal(archives.report.samples.length, 0, 'Cannot run CLI without a pack');
+            await service.maintain({ kind: 'import', operationId: 'local-zip', file: packFile });
+            const after = await service.storage();
+            assert.equal(after.bundle, 'available');
+            assert.equal(after.pack.installed, true);
+            assert.equal(after.pack.bytes, archives.report.bytes + 64);
+            report.imported = after.pack;
+        } finally { await service.onStop(); }
+    }
     for (const chip of [first, first === 'esp32c3' ? 'esp32s3' : 'esp32c3', first]) {
         current = chip;
         const service = new RecordedService();
@@ -58,6 +76,7 @@ async function exercise(profileRoot, first, installedBytes) {
             console.log('Space', first, chip, JSON.stringify(space));
             archives.afterSuccess((repeat ? 'reopened-' : 'compiled-') + chip);
             archives.checkInstalled(space);
+            assert.equal(space.breakdown.offlinePacks, report.imported?.bytes ?? 0);
             const stage = { chip, dataBytes: space.bytes, totalBytes: installedBytes + space.bytes,
                 breakdown: space.breakdown, elapsedMs, elfSha256: result.receipt.elfSha256 };
             if (repeat) report.reopen = stage;
@@ -72,11 +91,20 @@ async function main() {
     assert.equal(info.sourceCommit, process.env.GITHUB_SHA);
     assert.equal(info.sourceDirty, false);
     assert.equal(info.version, version);
-    assert.equal(info.profile, 'full');
+    const packFile = process.argv[3];
+    assert.equal(info.profile, packFile ? 'base' : 'full');
     require('./package-stm32.cjs').validateToolkit(path.join(resources, 'toolkits/stm32/win32-x64'));
     const installedBytes = size(root);
     process.env.NODU_ARDUINO_RESOURCES = path.join(resources, 'arduino');
     process.env.NODU_ARDUINO_OFFLINE_BUNDLES = path.join(resources, 'arduino/offline');
+    if (packFile) {
+        assert.ok(path.isAbsolute(packFile));
+        const forward = await exercise(root, 'esp32c3', installedBytes, packFile);
+        const report = { version, profile: info.profile, commit: info.sourceCommit, installedBytes, ...forward };
+        fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n');
+        console.log('Base import, offline C3/S3 and reopen passed.');
+        return;
+    }
     // Run S3-first in a separate, disposable profile so no existing user data needs to be cleared.
     const scratch = fs.mkdtempSync(path.join(path.dirname(root), 'NoduSmoke-'));
     let reverse;
@@ -88,7 +116,7 @@ async function main() {
         fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
     }
     const forward = await exercise(root, 'esp32c3', installedBytes);
-    const report = { version, commit: info.sourceCommit, installedBytes, ...forward, reverse };
+    const report = { version, profile: info.profile, commit: info.sourceCommit, installedBytes, ...forward, reverse };
     fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n');
     console.log('Both cold orders and reopen passed.');
 }

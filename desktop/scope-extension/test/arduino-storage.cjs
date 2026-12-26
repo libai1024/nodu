@@ -86,7 +86,8 @@ async function fixture(t, grouped = false) {
     const seen = [], staged = [], request = { path: project.path, operationId: 'storage' };
     class Server extends NoduArduinoServer {
         directory() { return home; }
-        async run(operation, _request, args, cwd) {
+        async run(operation, _request, args, cwd, config) {
+            const activeHome = dirname(config);
             if (args.includes('version')) {
                 staged.push((await fs.readdir(join(home, 'downloads/packages'))).sort());
                 return { code: 0, output: '{"VersionString":"1.5.1"}' };
@@ -100,11 +101,11 @@ async function fixture(t, grouped = false) {
             if (grouped) {
                 const chip = JSON.parse(await fs.readFile(join(cwd, 'nodu.json'))).target.mcu;
                 const name = chip === 'esp32c3' ? 'esp-rv32' : 'esp-x32';
-                const metadata = JSON.parse(await fs.readFile(join(home, core, 'installed.json')));
+                const metadata = JSON.parse(await fs.readFile(join(activeHome, core, 'installed.json')));
                 const deps = metadata.packages[0].platforms[0].toolsDependencies.map(d => d.name);
                 assert.ok(deps.includes(name) && deps.includes(chip + '-libs'));
-                binary = join(home, 'data/internal/esp32_' + name + '_1_hash/bin/test-g++' + suffix);
-                const flags = join(home, 'data/internal/esp32_' + chip + '-libs_1_hash/flags/cpp_flags');
+                binary = join(activeHome, 'data/internal/esp32_' + name + '_1_hash/bin/test-g++' + suffix);
+                const flags = join(activeHome, 'data/internal/esp32_' + chip + '-libs_1_hash/flags/cpp_flags');
                 if (!existsSync(flags)) { await fs.mkdir(dirname(flags), { recursive: true }); await fs.writeFile(flags, '-Os'); }
             }
             if (!existsSync(binary)) {
@@ -209,7 +210,9 @@ test('unavailable S3 package never blocks C3 or silently falls back to the netwo
     const f = await targets(t);
     await fs.unlink(join(f.offline.root, host, 'package/esp-x32.zip'));
     assert.equal((await f.start().prepare(f.c3)).ok, true);
+    const profile = join(f.home, core, 'installed.json'), before = await fs.readFile(profile);
     const bad = await f.start().prepare(f.s3);
+    assert.deepEqual(await fs.readFile(profile), before);
     assert.equal(bad.ok, false); assert.match(bad.error, /修复 Nodu/);
     assert.equal(f.staged.length, 1);
     assert.equal((await f.start().prepare(f.c3)).ok, true);
@@ -255,4 +258,275 @@ test('language service cannot start a different board on C3 readiness alone', as
     assert.equal((await arduinoLanguageSpec(f.s3.path, env)).ok, true);
     await fs.unlink(join(f.home, 'data/internal/esp32_esp32s3-libs_1_hash/flags/cpp_flags'));
     assert.equal((await arduinoLanguageSpec(f.s3.path, env)).ok, false);
+});
+
+test('partial tool repair is cancellable, scoped to pinned versions and never replaces a directory', async t => {
+    const { damagedArduinoTools, restoreArduinoTools } = require('../lib/node/nodu-arduino-repair');
+    const f = await targets(t), clean = join(f.dir, 'scratch');
+    const folder = 'data/internal/esp32_esp-rv32_1_0123456789abcdef/bin/';
+    const file = folder + 'riscv32-esp-elf-g++' + suffix;
+    await fs.mkdir(join(f.home, folder), { recursive: true });
+    await fs.mkdir(join(f.home, folder.replace('_1_', '_old_')), { recursive: true });
+    await fs.writeFile(join(f.home, folder, 'private'), 'keep');
+    await fs.mkdir(join(clean, folder), { recursive: true });
+    await fs.writeFile(join(clean, file), 'verified', { mode: 0o755 });
+    const scan = target => damagedArduinoTools(f.home, f.offline.manifest, target);
+    assert.deepEqual(await scan('esp32s3'), []);
+    const missing = await scan('esp32c3');
+    assert.ok(missing.includes(file) && missing.every(name => name.startsWith(folder)));
+    await assert.rejects(restoreArduinoTools(f.home, clean, [file], AbortSignal.abort()), /abort/i);
+    assert.ok(!existsSync(join(f.home, file)));
+    await restoreArduinoTools(f.home, clean, [file], new AbortController().signal);
+    assert.equal(await fs.readFile(join(f.home, folder, 'private'), 'utf8'), 'keep');
+    assert.equal((await scan('esp32c3')).includes(file), false);
+    await fs.unlink(join(f.home, file));
+    await fs.symlink(join(clean, folder), join(f.home, file), 'junction');
+    await assert.rejects(scan('esp32c3'), /资源文件/);
+    await assert.rejects(restoreArduinoTools(f.home, clean, [file], new AbortController().signal), /资源文件/);
+    assert.equal(await fs.readFile(join(clean, file), 'utf8'), 'verified');
+});
+
+test('storage inspection is read-only, accounts for disjoint categories and never initializes CLI', async t => {
+    const f = await targets(t), server = f.start();
+    const empty = await server.storage();
+    assert.equal(empty.bytes, 0); assert.equal(empty.chips.esp32c3.state, 'absent');
+    assert.equal(empty.bundle, 'available');
+    assert.ok(!existsSync(f.home)); assert.equal(f.staged.length, 0);
+    assert.equal((await server.inspect(f.c3.path)).ready, true);
+    await fs.mkdir(join(f.home, 'user'), { recursive: true });
+    await fs.writeFile(join(f.home, 'user/my-lib.h'), 'private');
+    const current = await server.storage();
+    assert.equal(current.chips.esp32c3.state, 'ready'); assert.ok(current.chips.esp32c3.bytes > 0);
+    assert.deepEqual(current.chips.esp32s3, { state: 'absent', bytes: 0 });
+    assert.equal(current.bytes, current.shared + current.chips.esp32c3.bytes + current.cache.bytes + current.retained);
+    assert.ok(current.retained >= 7 && current.shared > 0);
+    assert.equal(f.staged.length, 1);
+    await fs.unlink(join(f.offline.root, host, 'manifest.json'));
+    assert.equal((await server.storage()).bundle, 'invalid');
+    process.env.NODU_ARDUINO_CLI = join(f.dir, 'external');
+    assert.equal((await server.storage()).bundle, 'external');
+});
+
+async function cacheFixture(t) {
+    const f = await targets(t), server = f.start(), sketch = arduinoBuildPath(f.home, f.c3.path);
+    const put = async (path, data) => { await fs.mkdir(dirname(path), { recursive: true }); await fs.writeFile(path, data); };
+    const options = JSON.stringify({ sketchLocation: f.c3.path, fqbn: 'esp32:esp32:esp32c3' });
+    await put(join(sketch, 'build.options.json'), options);
+    const core = join(f.home, 'cache/cores', 'a'.repeat(32));
+    await put(join(core, '.last-used'), '');
+    const deletable = [join(core, 'core.a'), join(sketch, basename(f.c3.path) + '.ino.bin'), join(sketch, 'libraries/lcd/a.cpp.o')];
+    for (const file of deletable) { await put(file, 'generated'); }
+    const wrong = join(f.home, 'cache/sketches', '1'.repeat(32));
+    await put(join(wrong, 'build.options.json'), options);
+    const retained = [join(sketch, 'sketch/notes.cpp'), join(sketch, 'custom.bin'), join(wrong, 'compile_commands.json'),
+        join(f.home, 'builds/123/program.ino.bin'), join(f.home, 'projects/current.json'), join(f.home, 'user/libraries/a/lib.h'),
+        join(f.home, 'downloads/packages/extra.zip'), join(f.home, 'cache/cores/user/core.a'), join(f.dir, 'outside/hidden.o')];
+    for (const file of retained) { await put(file, 'keep'); }
+    await fs.symlink(join(f.dir, 'outside'), join(sketch, 'libraries/redirect'), 'junction');
+    await fs.link(retained[0], join(sketch, 'libraries/hardlink.o'));
+    const clean = preview => server.maintain({ operationId: 'clean-storage', kind: 'clean', preview });
+    return { ...f, server, clean, retained, deletable };
+}
+
+test('cache cleanup never removes user files, links, inactive profiles, published binaries or stale previews', async t => {
+    const f = await cacheFixture(t), { server } = f;
+    const before = await server.storage();
+    assert.equal(before.cache.files, 3); assert.equal(before.cache.bytes, 27);
+    await assert.rejects(f.clean('../../outside'), /重新确认/);
+    await fs.writeFile(f.deletable[1], 'different');
+    await assert.rejects(f.clean(before.cache.preview), /重新确认/);
+    assert.ok(f.deletable.every(existsSync));
+    const preview = await server.storage();
+    assert.notEqual(preview.cache.preview, before.cache.preview);
+    const result = await f.clean(preview.cache.preview);
+    assert.deepEqual(result, { removed: 27, repaired: 0 });
+    for (const file of f.retained) { assert.equal(await fs.readFile(file, 'utf8'), 'keep'); }
+    assert.ok(!f.deletable.some(existsSync));
+    assert.ok(!existsSync(join(f.home, 'arduino-cli.yaml')));
+    const after = await server.storage();
+    assert.equal(after.bytes, before.bytes - result.removed); assert.equal(after.cache.bytes, 0);
+    await assert.rejects(f.clean(preview.cache.preview), /重新确认/);
+});
+
+test('cleanup refuses active profile locks, replaced cache directories, and cancelled operations', async t => {
+    const { lockArduinoHome } = require('../lib/node/nodu-arduino-lock');
+    const { clearArduinoCache } = require('../lib/node/nodu-arduino-storage');
+    const f = await cacheFixture(t);
+    const { cache } = await f.server.storage();
+    const release = await lockArduinoHome(f.home);
+    try { await assert.rejects(f.clean(cache.preview), /其他窗口/); } finally { await release(); }
+    await assert.rejects(clearArduinoCache(f.home, cache.preview, AbortSignal.abort()), /abort/i);
+    assert.ok(f.deletable.every(existsSync));
+    const old = join(f.dir, 'was-cache');
+    await fs.rename(join(f.home, 'cache'), old);
+    await fs.symlink(old, join(f.home, 'cache'), 'junction');
+    assert.equal((await f.server.storage()).cache.bytes, 0);
+    await assert.rejects(f.clean(cache.preview), /重新确认/);
+    assert.ok(f.deletable.every(existsSync));
+});
+
+test('maintenance runs without a project, repairs same-size damage and is owned by the requesting connection', async t => {
+    const { arduinoConnection } = require('../lib/node/nodu-arduino-server');
+    const f = await targets(t), server = f.start(), events = [];
+    const connection = arduinoConnection(server, { onArduinoOutput(event) { events.push(event); } });
+    t.after(() => connection.dispose());
+    const { service } = connection;
+    assert.equal((await service.storage()).bytes, 0);
+    await assert.rejects(service.maintain({ kind: 'prepare', chip: '../../unsupported', operationId: 'invalid' }), /无效/);
+    assert.ok(!existsSync(f.home));
+    const req = { operationId: 'setup', kind: 'prepare', chip: 'esp32s3' };
+    const source = await fs.readFile(join(f.s3.path, 'nodu.json'));
+    await service.maintain(req);
+    const report = await service.storage();
+    assert.equal(report.chips.esp32s3.state, 'ready');
+    assert.equal(report.chips.esp32c3.state, 'absent');
+    const flags = join(f.home, 'data/internal/esp32_esp32s3-libs_1_hash/flags/cpp_flags');
+    await fs.writeFile(flags, 'bad');
+    const privateFile = join(dirname(flags), 'extra');
+    await fs.writeFile(privateFile, 'keep');
+    const result = await service.maintain({ ...req, kind: 'repair' });
+    assert.equal(result.repaired, 1); assert.equal(await fs.readFile(flags, 'utf8'), '-Os');
+    assert.equal(await fs.readFile(privateFile, 'utf8'), 'keep');
+    assert.equal((await service.storage()).chips.esp32s3.state, 'ready');
+    assert.ok(events.length > 0 && events.every(e => e.operationId === 'setup'));
+    assert.ok(!(await fs.readdir(f.home)).some(name => /^\.(maintenance|repair)-/.test(name)));
+    assert.deepEqual(await fs.readFile(join(f.s3.path, 'nodu.json')), source);
+    assert.equal((await service.maintain({ ...req, kind: 'repair' })).repaired, 0);
+    connection.dispose();
+    await assert.rejects(async () => service.storage(), /关闭/);
+    await assert.rejects(service.maintain(req), /关闭/);
+});
+
+test('repair respects legitimate archive hard links without writing through linked copies', async t => {
+    const { changedArduinoTools, restoreArduinoTools } = require('../lib/node/nodu-arduino-repair');
+    const f = await targets(t), clean = join(f.dir, 'clean'), signal = new AbortController().signal;
+    const group = 'data/internal/esp32_esp-x32_1_0123456789abcdef/lib';
+    for (const [root, value] of [[f.home, 'old'], [clean, 'new']]) {
+        const dir = join(root, group);
+        await fs.mkdir(dir, { recursive: true }); await fs.writeFile(join(dir, 'libc.a'), value);
+        await fs.link(join(dir, 'libc.a'), join(dir, 'libg.a'));
+    }
+    const changes = await changedArduinoTools(f.home, clean, signal);
+    assert.equal(changes.length, 2);
+    await restoreArduinoTools(f.home, clean, [group + '/libc.a'], signal);
+    assert.equal(await fs.readFile(join(f.home, group, 'libg.a'), 'utf8'), 'old');
+    await restoreArduinoTools(f.home, clean, [group + '/libg.a'], signal);
+    assert.deepEqual(await changedArduinoTools(f.home, clean, signal), []);
+    await fs.link(join(f.home, group, 'libc.a'), join(f.dir, 'external'));
+    await fs.link(join(f.home, group, 'libc.a'), join(f.dir, 'outside'));
+    await assert.rejects(changedArduinoTools(f.home, clean, signal), /共享/);
+});
+
+test('a cancelled repair, missing bundle and external CLI cannot report successful setup', async t => {
+    const f = await targets(t), server = f.start();
+    const action = { kind: 'repair', operationId: 'fix', chip: 'esp32c3' };
+    server.cancelled = true;
+    await assert.rejects(server.maintain(action), /停止|abort/i);
+    assert.ok(!(await fs.readdir(f.home)).some(name => /^\.(maintenance|repair)-/.test(name)));
+    server.cancelled = false;
+    await server.maintain({ ...action, kind: 'prepare' });
+    await fs.unlink(join(f.offline.root, host, 'manifest.json'));
+    await assert.rejects(server.maintain(action), /修复 Nodu/);
+    process.env.NODU_ARDUINO_CLI = 'external';
+    await assert.rejects(server.maintain(action), /外部/);
+});
+
+// The pack reader uses pinned offsets, not the selected file's directory. Actual ZIP structure is
+// verified with the release builder in scripts/windows-esp32-pack.test.cjs.
+async function optionalPack(t) {
+    const f = await targets(t), { manifest, root } = f.offline;
+    const version = require('../package.json').version, name = 'Nodu-' + version + '-esp32-' + host + '.zip';
+    const entries = [], parts = [Buffer.from('PK')];
+    let length = 2;
+    for (const item of manifest.files.filter(x => ['cli', 'package'].includes(x.kind))) {
+        const original = join(root, host, item.path), bytes = await fs.readFile(original);
+        const component = manifest.components.find(c => c.archive === item.path);
+        item.path = item.kind === 'cli' ? 'cli/arduino-cli.zip' : item.target;
+        if (component) { component.archive = item.path; }
+        entries.push({ path: item.path, start: length });
+        parts.push(bytes); length += bytes.length;
+        await fs.unlink(original);
+    }
+    const contents = JSON.stringify(manifest), buffer = Buffer.concat(parts);
+    const file = join(f.dir, '离线资源.zip'), index = join(root, 'required.json');
+    const pack = { schema: 1, version, host, name, size: length, sha256: sha(buffer), manifestSha256: sha(contents), entries };
+    await fs.writeFile(join(root, host, 'manifest.json'), contents);
+    await fs.writeFile(index, JSON.stringify({ optionalPack: pack }));
+    await fs.writeFile(file, buffer);
+    return { ...f, file, index, buffer, pack, receipt: join(f.home, 'offline-packs', pack.sha256, '.verified'),
+        action: { kind: 'import', file, operationId: 'pack' } };
+}
+
+test('base installation blocks silent downloads, imports from disk and can restart, switch targets and repair', async t => {
+    const f = await optionalPack(t), server = f.start();
+    const before = await server.storage();
+    assert.equal(before.bundle, 'import'); assert.equal(before.pack.name, f.pack.name);
+    assert.equal(before.pack.installed, false);
+    const rejected = await server.prepare(f.c3);
+    assert.equal(rejected.ok, false); assert.ok(rejected.error.includes(f.pack.name)); assert.equal(f.seen.length, 0);
+    await server.maintain(f.action);
+    assert.equal((await server.storage()).pack.installed, true);
+    assert.deepEqual(await fs.readFile(f.file), f.buffer);
+    await fs.rm(f.file);
+    const result = await server.compile(f.c3); assert.ok(result.ok, result.error);
+    assert.equal(f.staged[0].length, 10);
+    const second = f.start(), peer = await second.compile(f.s3);
+    assert.ok(peer.ok, peer.error); assert.deepEqual(f.staged.at(-1), ['esp-x32.zip', 'esp32s3-libs.zip']);
+    const storage = await second.storage();
+    assert.ok(storage.pack.bytes > 0); assert.equal(storage.bundle, 'available');
+    await second.maintain({ kind: 'clean', preview: storage.cache.preview, operationId: 'clean' });
+    const binary = join(f.home, 'data/internal/esp32_esp-rv32_1_hash/bin/test-g++' + suffix);
+    await fs.unlink(binary);
+    await second.maintain({ kind: 'repair', chip: 'esp32c3', operationId: 'restore' });
+    assert.equal(await fs.readFile(binary, 'utf8'), 'compiler');
+    assert.equal((await second.storage()).pack.installed, true);
+    assert.ok((await f.start().compile(f.c3)).ok);
+    assert.deepEqual(f.staged.at(-1), []);
+});
+
+test('a damaged or interrupted import cannot replace a valid pack, and a damaged copy can be reimported', async t => {
+    const f = await optionalPack(t), server = f.start();
+    await server.maintain(f.action);
+    const proof = await fs.readFile(f.receipt);
+    const bad = Buffer.from(f.buffer); bad[3] ^= 1;
+    for (const bytes of [bad, f.buffer.subarray(1)]) {
+        await fs.writeFile(f.file, bytes);
+        await assert.rejects(server.maintain(f.action), /不匹配/);
+        assert.deepEqual(await fs.readFile(f.receipt), proof);
+    }
+    await fs.writeFile(f.file, f.buffer);
+    const { importArduinoPack } = require('../lib/node/nodu-arduino-pack');
+    const { readArduinoOfflineManifest } = require('../lib/node/nodu-arduino-offline');
+    const { pack } = await readArduinoOfflineManifest(f.offline.root, host);
+    const cancel = new AbortController();
+    await assert.rejects(importArduinoPack(f.home, f.file, pack, cancel.signal, line => {
+        if (line.includes('2 /')) { cancel.abort(); }
+    }), { name: 'AbortError' });
+    assert.equal((await fs.readdir(f.home)).some(n => n.startsWith('.esp32-install-')), false);
+    assert.deepEqual(await fs.readFile(f.receipt), proof);
+    const original = join(dirname(f.receipt), 'downloads/packages/tool.zip');
+    await fs.writeFile(original, 'edit');
+    assert.equal((await server.storage()).bundle, 'import');
+    await server.maintain(f.action);
+    assert.equal(await fs.readFile(original, 'utf8'), 'tool');
+    assert.equal((await server.storage()).bundle, 'available');
+});
+
+test('base pack descriptor, selected file and destination cannot redirect the import', async t => {
+    const f = await optionalPack(t), server = f.start();
+    for (const change of [{ version: '0' }, { host: 'other' }, { manifestSha256: '0'.repeat(64) },
+        { entries: f.pack.entries.map((item, i) => i ? item : { ...item, start: -1 }) },
+        { entries: f.pack.entries.map((item, i) => i ? item : { ...item, path: '../bad' }) }]) {
+        await fs.writeFile(f.index, JSON.stringify({ optionalPack: { ...f.pack, ...change } }));
+        assert.equal((await server.storage()).bundle, 'invalid');
+        await assert.rejects(server.maintain(f.action), /离线包描述/);
+    }
+    await fs.writeFile(f.index, JSON.stringify({ optionalPack: f.pack }));
+    for (const file of ['example.zip', '//server/path.zip', f.file + '.exe']) {
+        await assert.rejects(server.maintain({ ...f.action, file }), /不匹配/);
+    }
+    const redirected = join(f.dir, 'outside');
+    await fs.mkdir(redirected); await fs.symlink(redirected, join(f.home, 'offline-packs'), 'junction');
+    await assert.rejects(server.maintain(f.action), /资源目录/);
+    assert.deepEqual(await fs.readdir(redirected), []);
 });

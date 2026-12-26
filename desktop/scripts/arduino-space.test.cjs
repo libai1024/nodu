@@ -25,7 +25,7 @@ test('reports exact non-overlapping totals for either measurement root', t => {
         core: 'data/internal/esp32_esp32_3/boards.txt', libraries: 'data/internal/ArduinoJson_7/library.properties',
         libraryDownloads: 'downloads/libraries/ArduinoJson.zip', otherDownloads: 'downloads/packages/gcc.zip',
         indexes: 'data/package_index.json', builds: 'builds/token/app.elf', cache: 'cache/core.a', user: 'user/example.ino',
-        otherArduino: '.test' };
+        offlinePacks: 'offline-packs/verified/cli/cli.zip', otherArduino: '.test' };
     for (const [index, name] of Object.values(files).entries()) put('arduino/' + name, index + 1);
     put('temp/cli-staging/tmp', 101); put('Projects/示例/test.ino', 32);
     const { bytes, breakdown } = measureSpace(data);

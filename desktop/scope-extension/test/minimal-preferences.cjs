@@ -173,3 +173,12 @@ test('theme buttons use visible SVG geometry without relying on missing codicon 
         assert.doesNotMatch(markup, /codicon/);
     }
 });
+
+test('Arduino storage opens from the compact gear with a focus return target', () => {
+    const anchors = [], c = setup({ onStorage: node => anchors.push(node) });
+    c.show();
+    const gear = c.button('设置').dom;
+    c.button('Arduino 存储').props.onClick();
+    assert.deepEqual(anchors, [gear]); c.render();
+    assert.equal(c.panel(), undefined); c.unmount();
+});

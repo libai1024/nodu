@@ -112,15 +112,15 @@ function component(overrides = {}) {
     return { props, calls, render, dialog, button, key, doc, tree: () => tree, flush: async () => { for (let i = 0; i < 3; i++) { await new Promise(setImmediate); if (!dead) render(); } },
         unmount() { dead = true; slots.forEach(x => x?.cleanup?.()); }, get late() { return late; } };
 }
-test('three categories isolate provider and teaching controls while preserving the mounted provider form', () => {
+test('four categories isolate provider and teaching controls while preserving the mounted provider form', () => {
     const c = component(); assert.equal(c.doc.activeElement, c.button('通用').dom);
     assert.equal(walk(c.tree()).filter(x => x.type === AISettingsPanel).length, 1);
     assert.equal(walk(c.tree()).filter(x => x.props?.role === 'tab' && x.props.tabIndex === 0).length, 1);
     c.button('AI 服务商').props.onClick(); c.render(); assert.equal(c.button('AI 服务商').props['aria-selected'], true);
     assert.equal(walk(c.tree()).find(x => x.props.id === 'settings-general').props.hidden, true);
     const panels = walk(c.tree()).filter(x => x.props?.role === 'tabpanel');
-    assert.equal(panels.length, 3);
-    assert.deepEqual(walk(c.tree()).filter(x => x.props?.role === 'tab').map(text), ['通用', 'AI 服务商', 'AI 教学']);
+    assert.equal(panels.length, 4);
+    assert.deepEqual(walk(c.tree()).filter(x => x.props?.role === 'tab').map(text), ['通用', 'Arduino 存储', 'AI 服务商', 'AI 教学']);
     const providerPanel = panels.find(x => x.props.id === 'settings-ai');
     assert.equal(walk(providerPanel).filter(x => x.props?.role === 'switch').length, 0);
     c.button('AI 教学').props.onClick(); c.render();
@@ -171,7 +171,8 @@ test('vertical navigation visits all three categories, wraps both ways and suppo
     const c = component();
     const navKey = (label, key) => { const event = { key, preventDefault() { this.prevented = true; }, stopPropagation() {} }; c.button(label).props.onKeyDown(event); return event; };
     for (const [label, key, page, next] of [
-        ['通用', 'ArrowDown', 'ai', 'AI 服务商'],
+        ['通用', 'ArrowDown', 'storage', 'Arduino 存储'],
+        ['Arduino 存储', 'ArrowDown', 'ai', 'AI 服务商'],
         ['AI 服务商', 'ArrowDown', 'teaching', 'AI 教学'],
         ['AI 教学', 'ArrowDown', 'general', '通用'],
         ['通用', 'ArrowUp', 'teaching', 'AI 教学'],
@@ -211,4 +212,20 @@ test('teaching controls use existing persisted preferences and retain their valu
     assert.deepEqual(c.calls.at(-1), ['paused', false]);
     assert.equal(c.button('代码虚影').props['aria-checked'], false);
     assert.equal(c.calls.filter(x => x[0] === 'display').length, 5, 'master toggle never overwrites display preferences');
+});
+
+test('simple mode can open just Arduino storage without mounting or fetching AI settings', () => {
+    const c = service();
+    c.value.layout.mode = 'simple'; c.value.arduino = {};
+    c.value.open('storage', c.anchor);
+    assert.deepEqual(c.calls, [['device', false]]);
+    const props = c.renders.at(-1).props;
+    assert.equal(props.page, 'storage');
+    const React = require('@theia/core/shared/react'), { renderToStaticMarkup } = require('react-dom/server');
+    const { ProfessionalSettingsDialog } = load({ '@theia/core/shared/react': React,
+        './nodu-arduino-storage': { ArduinoStoragePanel: ({ visible }) => visible ? '检查工作目录' : null } });
+    const markup = renderToStaticMarkup(React.createElement(ProfessionalSettingsDialog, props));
+    assert.match(markup, /检查工作目录/);
+    assert.doesNotMatch(markup, /AI 服务商|AI 教学|role="tablist"/);
+    c.value.close(); assert.equal(c.anchor.focused, 1);
 });
