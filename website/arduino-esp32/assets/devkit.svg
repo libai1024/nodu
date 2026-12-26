@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 740 550" role="img" aria-labelledby="title">
+  <title id="title">ESP32-S3 双 USB 开发板示意图</title>
+  <defs>
+    <linearGradient id="pcb" x1="0" y1="0" x2=".9" y2="1">
+      <stop stop-color="#304986"/><stop offset=".38" stop-color="#163373"/><stop offset="1" stop-color="#102659"/>
+    </linearGradient>
+    <linearGradient id="silver" x2=".93" y2=".36">
+      <stop stop-color="#939eb1"/><stop offset=".24" stop-color="#eef3f7"/><stop offset=".47" stop-color="#cdd4db"/><stop offset=".75" stop-color="#fafbff"/><stop offset="1" stop-color="#b9c6d2"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#8693a4"/><stop offset=".06" stop-color="#34425a"/><stop offset=".24" stop-color="#92a2b9"/><stop offset=".98" stop-color="#576379"/><stop offset="1" stop-color="#344258"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".48" y2="1">
+      <stop stop-color="#fff9ae"/><stop offset=".48" stop-color="#f9cb6a"/><stop offset="1" stop-color="#bb762a"/>
+    </linearGradient>
+    <linearGradient id="black" x2=".8" y2=".8">
+      <stop stop-color="#3a4354"/><stop offset=".7" stop-color="#1e2733"/><stop offset="1" stop-color="#121923"/>
+    </linearGradient>
+    <pattern id="brushed" width="4" height="3" patternUnits="userSpaceOnUse">
+      <path d="M0 .5H4" stroke="#475872" stroke-width=".55" opacity=".27"/>
+      <path d="M0 1.5H4" stroke="white" stroke-width=".65" opacity=".6"/>
+    </pattern>
+    <pattern id="pins" patternUnits="userSpaceOnUse" width="22" height="24">
+      <circle cx="11" cy="12" r="9.2" fill="#06162f" stroke="#6188c6" stroke-width=".7"/>
+      <circle cx="11" cy="12" r="8.3" fill="url(#gold)"/>
+      <circle cx="11" cy="12" r="5.3" fill="#493021"/>
+      <circle cx="11.3" cy="13.1" r="4.4" fill="#09142c"/>
+      <path d="M5.4 8.7a6.6 6.6 0 0 1 10.1-2" fill="none" stroke="#fff9d3" stroke-width="1.2" stroke-linecap="round"/>
+    </pattern>
+    <pattern id="pads" width="14" height="14" patternUnits="userSpaceOnUse">
+      <rect width="10" height="10" rx="2" fill="url(#gold)"/><path d="M1 4h8v5H1z" fill="url(#silver)"/>
+    </pattern>
+    <pattern id="leads" width="6" height="6" patternUnits="userSpaceOnUse">
+      <rect width="4" height="4" rx=".6" fill="#e1e6ed" stroke="#8997b1" stroke-width=".5"/>
+    </pattern>
+    <pattern id="vias" width="9" height="9" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="2.3" fill="#041b43" stroke="#94acce" stroke-width=".75"/>
+    </pattern>
+    <g id="r">
+      <rect width="19" height="8" x="-9" y="-2" rx="2" fill="#08172c"/>
+      <rect width="19" height="8" x="-9" y="-5" rx="2" fill="url(#silver)"/>
+      <path d="M-5-5H6v8H-5z" fill="#121b2d"/><path d="M-4-4H5" stroke="#546380"/>
+    </g>
+    <g id="c">
+      <use xlink:href="#r"/><rect width="11" height="8" x="-5" y="-5" rx="1" fill="#b28052"/><path d="M-5-4H5" stroke="#e8c296" stroke-width="2"/>
+    </g>
+    <g id="bank">
+      <use xlink:href="#r"/><use xlink:href="#c" y="14"/><use xlink:href="#r" y="28"/><use xlink:href="#r" y="42"/>
+    </g>
+    <g id="key">
+      <rect width="48" height="38" rx="4" fill="#0a1424" y="4"/>
+      <rect width="48" height="38" rx="4" fill="url(#edge)"/>
+      <rect width="48" height="38" rx="4" fill="url(#silver)" y="-5" stroke="white"/>
+      <g fill="#3b4659"><circle cx="5" cy="0" r="2.3"/><circle cx="43" cy="0" r="2.3"/><circle cx="5" cy="28" r="2.3"/><circle cx="43" cy="28" r="2.3"/></g>
+      <circle cx="24" cy="14" r="14.5" fill="#758194"/><circle cx="24" cy="13" r="13" fill="#050812"/>
+      <circle cx="24" cy="8" r="12" fill="url(#black)" stroke="#101622"/><path d="M14 6q3-11 15-8" fill="none" stroke="#7f8793"/>
+    </g>
+    <g id="usb">
+      <rect x="-3" width="86" height="64" rx="6" fill="#030d22" opacity=".66"/>
+      <path d="M0 0h80v53Q79 61 73 61H7Q0 60 0 53Z" fill="url(#edge)"/>
+      <rect y="-19" width="80" height="67" rx="5" fill="url(#silver)" stroke="#f3f7fc"/>
+      <path d="M3-10v47M77-10v47M0 38h80" stroke="#606f85" stroke-width="1.4" opacity=".55"/>
+      <path d="M8-2h12v5H8zM60-2h12v5H60zM8 24h12v6H8zM60 24h12v6H60z" fill="#546077"/>
+      <path d="M24-18v12h7V8h-4v10h26V8h-4V-6h7v-12" fill="none" stroke="#7c8796" stroke-width="1.5"/>
+      <path d="M25-17v10h7V7m-4 3v7h24" fill="none" stroke="white"/>
+    </g>
+    <g id="mouth">
+      <rect width="75" height="25" rx="12" fill="url(#edge)" stroke="#e6ebf0"/>
+      <rect x="4" y="4" width="67" height="17" rx="8.5" fill="#071124" stroke="#969ca8"/>
+      <rect x="10" y="11" width="54" height="4" rx="1.5" fill="#566177"/>
+      <path d="M14 11h47" stroke="#e6b55e" stroke-width="2" stroke-dasharray="2.5 1.7"/>
+    </g>
+    <g id="tracks" fill="none" stroke="#7195cb" stroke-width="1.6" opacity=".42">
+      <path d="M0 0h17l22-22h50l58 58h22M0 24h12l36-36h38l53 53v35l16 16v42M0 48h13l49-50h21l47 48v41l17 18v35M0 72h19l48-49h26l20 20v69l18 18v35M0 96h35l20-20h28l21 21v54M0 120h23l33-33h23l17 17v62M0 144h16l19-19h30l21 21v34M0 168h16l15-15h20l18 18v37M0 192h24l15 15h36l36 36h19M0 216h20l20 20h31l37 37h20M0 240h25l28 28v15"/>
+    </g>
+    <filter id="shadow" x="-40%" y="-50%" width="180%" height="225%"><feGaussianBlur stdDeviation="18"/></filter>
+    <filter id="near" x="-30%" y="-40%" width="160%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
+    <rect id="body" x="0" y="0" width="280" height="552" rx="13"/>
+  </defs>
+  <!-- The vertical offset of each layer gives the assembly its depth. -->
+  <g transform="translate(0 42)" opacity=".27" filter="url(#shadow)"><use xlink:href="#body" transform="matrix(.90 .40 -.65 .59 424 36)" fill="#102952"/></g>
+  <g transform="translate(0 21)" opacity=".25" filter="url(#near)"><use xlink:href="#body" transform="matrix(.90 .40 -.65 .59 424 36)" fill="#132e5b"/></g>
+  <g transform="matrix(.90 .40 -.65 .59 424 52)">
+    <use xlink:href="#body" fill="#08132e" stroke="#0e1425" stroke-width="1.5"/>
+    <path d="M0 538V25L280 13v526l-6 10H9Z" fill="#08132e"/>
+  </g>
+  <g transform="matrix(.90 .40 -.65 .59 424 43)">
+    <use xlink:href="#body" fill="#142347" stroke="#354875" stroke-width="2"/>
+  </g>
+  <g transform="matrix(.90 .40 -.65 .59 424 36)" font-family="monospace">
+    <use xlink:href="#body" fill="url(#pcb)" stroke="#5776a9" stroke-width="2"/>
+    <use xlink:href="#tracks" x="18" y="246"/>
+    <use xlink:href="#tracks" transform="translate(262 235) scale(-1 1)"/>
+    <use xlink:href="#tracks" x="18" y="54"/><use xlink:href="#tracks" transform="translate(262 54) scale(-1 1)"/>
+    <path d="M32 16v520M248 16v520" stroke="#a9beda" fill="none" stroke-width=".9"/>
+    <rect x="0" y="0" width="22" height="528" fill="url(#pins)" transform="translate(6 12)"/>
+    <rect x="0" y="0" width="22" height="528" fill="url(#pins)" transform="translate(252 12)"/>
+    <g fill="#e7f2ff" font-size="10" text-anchor="middle" font-weight="bold">
+      <text x="42" y="28">3V3<tspan x="42" dy="24">3V3</tspan><tspan x="42" dy="24">EN</tspan><tspan x="42" dy="24">4</tspan><tspan x="42" dy="24">5</tspan><tspan x="42" dy="24">6</tspan><tspan x="42" dy="24">7</tspan><tspan x="42" dy="24">15</tspan><tspan x="42" dy="24">16</tspan><tspan x="42" dy="24">17</tspan><tspan x="42" dy="24">18</tspan><tspan x="42" dy="24">8</tspan><tspan x="42" dy="24">3</tspan><tspan x="42" dy="24">46</tspan><tspan x="42" dy="24">9</tspan><tspan x="42" dy="24">10</tspan><tspan x="42" dy="24">11</tspan><tspan x="42" dy="24">12</tspan><tspan x="42" dy="24">13</tspan><tspan x="42" dy="24">14</tspan><tspan x="42" dy="24">5V</tspan><tspan x="42" dy="24">GND</tspan></text>
+      <text x="238" y="28">GND<tspan x="238" dy="24">TX</tspan><tspan x="238" dy="24">RX</tspan><tspan x="238" dy="24">1</tspan><tspan x="238" dy="24">2</tspan><tspan x="238" dy="24">42</tspan><tspan x="238" dy="24">41</tspan><tspan x="238" dy="24">40</tspan><tspan x="238" dy="24">39</tspan><tspan x="238" dy="24">38</tspan><tspan x="238" dy="24">37</tspan><tspan x="238" dy="24">36</tspan><tspan x="238" dy="24">35</tspan><tspan x="238" dy="24">0</tspan><tspan x="238" dy="24">45</tspan><tspan x="238" dy="24">48</tspan><tspan x="238" dy="24">47</tspan><tspan x="238" dy="24">21</tspan><tspan x="238" dy="24">20</tspan><tspan x="238" dy="24">19</tspan><tspan x="238" dy="24">GND</tspan><tspan x="238" dy="24">GND</tspan></text>
+    </g>
+    <rect x="56" y="77" width="168" height="178" fill="url(#pads)"/>
+    <rect x="65" y="-11" width="148" height="254" rx="4" fill="#101723" stroke="#070e1d" stroke-width="4"/>
+    <path d="M72 32V-3h18v24h18V-3h18v24h18V-3h18v24h18V-3h21v38h-8V16h-5" fill="none" stroke="#66715c" stroke-width="5"/>
+    <path d="M72 32V-3h18v24h18V-3h18v24h18V-3h18v24h18V-3h21v38" fill="none" stroke="#b5a368" stroke-width="1.2"/>
+    <path d="M72 45h134" stroke="#a8b5bb" stroke-width="3" stroke-dasharray="2 4"/>
+    <rect x="66" y="56" width="143" height="183" rx="9" fill="url(#edge)" stroke="#080f1e" stroke-width="3"/>
+    <rect x="57" y="42" width="143" height="183" rx="8" fill="url(#silver)" stroke="#e0e5ec" stroke-width="2"/>
+    <rect x="58" y="43" width="141" height="181" rx="8" fill="url(#brushed)"/>
+    <rect x="62" y="47" width="133" height="173" rx="6" stroke="#7b8895" stroke-width=".7" fill="none"/>
+    <g fill="#394558">
+      <path d="M75 67a14 14 0 0 1 24 0l-4 2a9 9 0 0 0-16 0Zm6 4a7 7 0 0 1 12 0l-3 2a3.5 3.5 0 0 0-6 0Z"/><circle cx="87" cy="75" r="2"/>
+      <text x="74" y="116" font-size="25" font-family="Arial,sans-serif" font-weight="bold" letter-spacing="-.8">ESP32-S3</text>
+      <text x="75" y="137" font-size="14" letter-spacing="1.4">WROOM-1</text>
+      <path d="M75 153h95" stroke="#657586"/>
+      <text x="75" y="170" font-size="9">Wi-Fi  /  BLE</text>
+      <path d="M75 185h29v16H75zM111 185h6v16h-6zM122 185h2v16h-2zM128 185h3v16h-3zM132 185h2v16h-2zM139 185h4v16h-4zM145 185h2v16h-2z" fill="url(#vias)"/>
+      <rect x="155" y="183" width="30" height="22" fill="url(#vias)"/>
+    </g>
+    <rect x="70" y="262" width="136" height="10" fill="url(#vias)"/>
+    <text x="140" y="294" fill="white" text-anchor="middle" font-size="13.7" letter-spacing="1.2">ESP32-S3 DevKit</text>
+    <use xlink:href="#bank" x="64" y="312"/><use xlink:href="#bank" x="209" y="316"/>
+    <use xlink:href="#bank" x="110" y="312"/><use xlink:href="#c" x="86" y="312"/>
+    <use xlink:href="#c" x="86" y="360"/><use xlink:href="#r" x="86" y="377"/>
+    <path d="M78 325h18v22H78z" fill="#6d747c" stroke="#dde5e4" stroke-width="2"/>
+    <rect x="80" y="327" width="14" height="18" fill="#f2f3dc"/><rect x="83" y="331" width="8" height="10" rx="2" fill="#ffbd45"/>
+    <g transform="translate(163 345) rotate(45)">
+      <rect x="-18" y="-31" width="36" height="60" fill="url(#leads)"/>
+      <rect x="-31" y="-18" width="60" height="36" fill="url(#leads)"/>
+      <rect x="-24" y="-26" width="48" height="48" rx="2" fill="#070e1a"/>
+      <rect x="-27" y="-29" width="48" height="48" rx="2" fill="url(#black)" stroke="#737d91"/>
+      <circle cx="-21" cy="-23" r="2" fill="#9299ab"/><text x="-22" y="-4" fill="#b6c0c8" font-size="9">CP2102</text>
+    </g>
+    <use xlink:href="#r" x="122" y="380"/><use xlink:href="#c" x="169" y="386"/><use xlink:href="#c" x="190" y="383"/>
+    <use xlink:href="#key" x="65" y="403"/><use xlink:href="#key" x="163" y="403"/>
+    <g font-size="11" fill="white" font-weight="bold" text-anchor="middle">
+      <text x="89" y="460">RESET</text><text x="187" y="460">BOOT</text>
+      <text x="42" y="544">USB</text><text x="238" y="544">UART</text>
+    </g>
+    <use xlink:href="#r" x="136" y="405"/><use xlink:href="#c" x="136" y="422"/>
+    <rect x="59" y="472" width="160" height="12" fill="url(#leads)"/>
+    <use xlink:href="#usb" x="48" y="503"/><use xlink:href="#usb" x="150" y="503"/>
+  </g>
+  <g transform="matrix(.90 .40 0 1 111 375)"><use xlink:href="#mouth"/><use xlink:href="#mouth" x="102"/></g>
+</svg>

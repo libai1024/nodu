@@ -1,349 +1,211 @@
 // SPDX-License-Identifier: MIT
-// Arduino for ESP32 - 离线版交互脚本（零外部依赖，原生 ES Module）
+import { FILE_HELP, LIBRARIES, LIB_CATEGORIES } from '../config/site.js?v=20261226c';
 
-import {
-  SITE_CONFIG,
-  CHIP_FAMILIES,
-  TOOLCHAIN_ITEMS,
-  PORTABLE_TREE,
-  LIBRARIES,
-  LIB_CATEGORIES,
-} from '../config/site.js?v=20261226b';
-
-function setupNavigation() {
-  const toggle = document.getElementById('ae-nav-toggle');
-  const drawer = document.getElementById('ae-nav-drawer');
-  const actionbar = document.getElementById('ae-mobile-actionbar');
-  const hero = document.querySelector('.ae-hero');
-
-  if (toggle && drawer) {
-    const close = () => {
-      toggle.setAttribute('aria-expanded', 'false');
-      drawer.hidden = true;
-    };
-    toggle.addEventListener('click', () => {
-      const open = toggle.getAttribute('aria-expanded') !== 'true';
-      toggle.setAttribute('aria-expanded', String(open));
-      drawer.hidden = !open;
-    });
-    drawer.querySelectorAll('a').forEach((a) => a.addEventListener('click', close));
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !drawer.hidden) close();
-    });
+const byId = (id) => document.getElementById(id);
+const menu = byId('menu');
+function toggleMenu(open) {
+  byId('nav').classList.toggle('open', open);
+  menu.setAttribute('aria-expanded', String(open));
+}
+menu.addEventListener('click', () => toggleMenu(menu.getAttribute('aria-expanded') !== 'true'));
+document.addEventListener('click', (event) => {
+  if (!menu.contains(event.target)) toggleMenu(false);
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+    toggleMenu(false);
+    menu.focus();
   }
+});
 
-  if (actionbar && hero && 'IntersectionObserver' in window) {
-    const io = new IntersectionObserver(
-      (entries) => {
-        const visible = entries[0]?.isIntersecting ?? true;
-        actionbar.classList.toggle('is-visible', !visible);
-        document.body.classList.toggle('has-actionbar', !visible);
-      },
-      { threshold: 0.08 }
-    );
-    io.observe(hero);
+let timer;
+async function copy(text, prompt) {
+  try {
+    await navigator.clipboard.writeText(text);
+    byId('notice').textContent = '已复制' + prompt;
+    clearTimeout(timer);
+    timer = setTimeout(() => { byId('notice').textContent = ''; }, 2100);
+  } catch {
+    window.prompt('请手动复制' + prompt, text);
   }
 }
+document.querySelectorAll('[data-copy]').forEach((button) => {
+  button.addEventListener('click', () => copy(byId(button.dataset.copy).textContent,
+    button.dataset.copy === 'digest' ? '校验值' : '校验命令'));
+});
 
-function setupPortableTree() {
-  const nav = document.getElementById('ae-tree-nav');
-  const pathEl = document.getElementById('ae-tree-path');
-  const summaryEl = document.getElementById('ae-tree-summary');
-  const bulletsEl = document.getElementById('ae-tree-bullets');
-  if (!nav || !pathEl || !summaryEl || !bulletsEl) return;
-
-  function selectNode(id) {
-    const node = PORTABLE_TREE.find((item) => item.id === id) || PORTABLE_TREE[0];
-    nav.querySelectorAll('.tree-node').forEach((btn) => {
-      btn.setAttribute('aria-selected', String(btn.dataset.nodeId === node.id));
-    });
-    pathEl.textContent = node.path;
-    summaryEl.textContent = node.summary;
-    bulletsEl.textContent = '';
-    node.bullets.forEach((line) => {
-      const li = document.createElement('li');
-      li.textContent = line;
-      bulletsEl.appendChild(li);
-    });
-  }
-
-  nav.textContent = '';
-  PORTABLE_TREE.forEach((node) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'tree-node';
-    btn.role = 'tab';
-    btn.dataset.nodeId = node.id;
-    btn.setAttribute('aria-selected', 'false');
-
-    const title = document.createElement('span');
-    title.className = 'tree-node__name';
-    title.textContent = node.label;
-
-    const tag = document.createElement('span');
-    tag.className = 'tree-node__tag';
-    tag.textContent = node.tag;
-
-    btn.append(title, tag);
-    btn.addEventListener('click', () => selectNode(node.id));
-    nav.appendChild(btn);
+const files = document.querySelectorAll('[data-file]');
+files.forEach((button) => {
+  button.addEventListener('click', () => {
+    files.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+    const [title, description] = FILE_HELP[button.dataset.file];
+    byId('file-title').textContent = title;
+    byId('file-text').textContent = description;
   });
+});
 
-  selectNode(PORTABLE_TREE[0].id);
+const normalize = (str) => str.toLowerCase().replace(/[\s_./-]+/g, '');
+const family = (mcu) => mcu ? mcu.toUpperCase().replace(/^ESP32(.+)/, 'ESP32-$1') : '通用';
+const order = ['esp32s3', 'esp32c3', 'esp32', 'esp32s2', 'esp32c6', 'esp32c5', 'esp32p4', 'esp32h2'];
+const priority = (board) => {
+  const i = order.indexOf(board.id);
+  return i >= 0 ? i : board.hidden ? 100 : 50;
+};
+function element(tag, className, text) {
+  const item = document.createElement(tag);
+  item.className = className;
+  item.textContent = text;
+  return item;
 }
 
-function setupVerifyTabs() {
-  const tabs = Array.from(document.querySelectorAll('[data-verify-tab]'));
-  const panes = {
-    summary: document.getElementById('ae-verify-summary'),
-    libs: document.getElementById('ae-verify-libs'),
-    cmd: document.getElementById('ae-verify-cmd'),
+function record(item, boards) {
+  const row = element('div', 'row', '');
+  const name = element('div', 'item-name', item.name);
+  if (item.hidden) name.append(element('small', '', '默认隐藏'));
+  row.append(name);
+  if (boards) {
+    const caption = element('div', 'caption', family(item.mcu));
+    const fqbn = 'esp32:esp32:' + item.id;
+    caption.append(element('code', '', fqbn));
+    const button = element('button', '', '复制 FQBN');
+    button.setAttribute('aria-label', '复制 ' + item.name + ' 的 FQBN');
+    button.prepend(document.querySelector('[data-copy="digest"] svg').cloneNode(true));
+    button.addEventListener('click', () => copy(fqbn, '板卡标识'));
+    row.append(caption, button);
+  } else {
+    const version = element('div', 'version', 'v' + item.version);
+    if (item.source) {
+      const link = element('a', '', '源码');
+      link.href = item.source;
+      link.setAttribute('aria-label', '下载 ' + item.name + ' 的源码');
+      version.append('  ', link);
+    }
+    row.append(element('div', 'caption', item.desc), version);
+  }
+  return row;
+}
+
+function catalog(inventory) {
+  const query = byId('query');
+  const category = byId('category');
+  const tabs = document.querySelectorAll('[data-view]');
+  const versions = new Map(inventory.libraries.map((lib) => [lib.name, lib]));
+  const data = {
+    boards: inventory.boards.slice().sort((a, b) => priority(a) - priority(b) || a.name.localeCompare(b.name)),
+    libraries: LIBRARIES.map((lib) => ({ ...lib, ...versions.get(lib.name) })),
   };
-
-  tabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      const key = tab.getAttribute('data-verify-tab') || 'summary';
-      tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)));
-      Object.entries(panes).forEach(([k, el]) => {
-        if (el) el.hidden = k !== key;
-      });
-    });
-  });
-}
-
-function renderBoardsAndToolchain() {
-  const grid = document.getElementById('ae-board-grid');
-  if (grid) {
-    grid.textContent = '';
-    const maxCount = Math.max(...CHIP_FAMILIES.map((c) => c.count));
-    CHIP_FAMILIES.forEach((fam) => {
-      const card = document.createElement('article');
-      card.className = `board-card${fam.featured ? ' board-card--featured' : ''}`;
-
-      const top = document.createElement('div');
-      top.className = 'board-card__top';
-      const name = document.createElement('h3');
-      name.className = 'board-card__name';
-      name.textContent = fam.name;
-      const count = document.createElement('span');
-      count.className = 'board-card__count tabular';
-      count.textContent = `${fam.count} 款`;
-      top.append(name, count);
-
-      const arch = document.createElement('p');
-      arch.className = 'board-card__arch';
-      arch.textContent = fam.arch;
-
-      const bar = document.createElement('div');
-      bar.className = 'board-card__bar';
-      const fill = document.createElement('span');
-      fill.style.width = `${Math.max(8, Math.round((fam.count / maxCount) * 100))}%`;
-      bar.appendChild(fill);
-
-      const exWrap = document.createElement('div');
-      exWrap.className = 'board-card__examples';
-      fam.examples.forEach((ex) => {
-        const chip = document.createElement('span');
-        chip.className = 'mini-tag';
-        chip.textContent = ex;
-        exWrap.appendChild(chip);
-      });
-
-      card.append(top, arch, bar, exWrap);
-      grid.appendChild(card);
-    });
+  const families = Array.from(new Set(data.boards.map((board) => board.mcu).filter(Boolean)));
+  const groups = {
+    boards: [{ id: 'all', label: '全部芯片' }, ...families.map((id) => ({ id, label: family(id) })),
+      { id: 'hidden', label: '默认隐藏' }],
+    libraries: LIB_CATEGORIES,
+  };
+  for (const item of data.boards) {
+    item.key = normalize([item.name, item.id, item.mcu, 'esp32:esp32:' + item.id].join(' '));
+  }
+  for (const item of data.libraries) {
+    item.key = normalize([item.name, item.version, item.desc, groups.libraries.find((c) => c.id === item.cat)?.label].join(' '));
   }
 
-  const tbody = document.getElementById('ae-toolchain-tbody');
-  if (tbody) {
-    tbody.textContent = '';
-    TOOLCHAIN_ITEMS.forEach((item) => {
-      const tr = document.createElement('tr');
-      const td1 = document.createElement('td');
-      const strong = document.createElement('strong');
-      strong.textContent = item.name;
-      td1.appendChild(strong);
-
-      const td2 = document.createElement('td');
-      const ver = document.createElement('code');
-      ver.textContent = item.version;
-      td2.appendChild(ver);
-
-      const td3 = document.createElement('td');
-      td3.textContent = item.role;
-
-      const td4 = document.createElement('td');
-      const lic = document.createElement('code');
-      lic.textContent = item.license;
-      td4.appendChild(lic);
-
-      tr.append(td1, td2, td3, td4);
-      tbody.appendChild(tr);
-    });
-  }
-}
-
-function setupLibraryExplorer() {
-  const filtersWrap = document.getElementById('ae-lib-filters');
-  const searchInput = document.getElementById('ae-lib-search');
-  const countEl = document.getElementById('ae-lib-count');
-  const grid = document.getElementById('ae-lib-grid');
-  if (!filtersWrap || !searchInput || !countEl || !grid) return;
-
-  let activeCat = 'all';
-  let query = '';
-
-  function countForCat(catId) {
-    if (catId === 'all') return LIBRARIES.length;
-    if (catId === 'verified') return LIBRARIES.filter((l) => l.verified).length;
-    return LIBRARIES.filter((l) => l.cat === catId).length;
-  }
-
-  function render() {
-    const q = query.trim().toLowerCase();
-    const filtered = LIBRARIES.filter((lib) => {
-      if (activeCat === 'verified' && !lib.verified) return false;
-      if (activeCat !== 'all' && activeCat !== 'verified' && lib.cat !== activeCat) return false;
-      if (!q) return true;
-      const hay = `${lib.name} ${lib.version} ${lib.license} ${lib.desc}`.toLowerCase();
-      return hay.includes(q);
-    });
-
-    countEl.textContent = `显示 ${filtered.length} / ${LIBRARIES.length} 个预装外部库`;
-    grid.textContent = '';
-
-    if (filtered.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'lib-empty';
-      empty.textContent = `未匹配到包含“${query}”的内置库，可尝试搜索 OLED、MQTT、WiFi、舵机、MIT 等关键词。`;
-      grid.appendChild(empty);
-      return;
+  let view = location.hash === '#libraries' ? 'libraries' : 'boards';
+  let page = 1;
+  const limit = 6;
+  function updateTabs() {
+    for (const button of tabs) {
+      button.setAttribute('aria-pressed', String(button.dataset.view === view));
     }
-
-    filtered.forEach((lib) => {
-      const card = document.createElement('article');
-      card.className = `lib-card${lib.verified ? ' lib-card--verified' : ''}`;
-
-      const head = document.createElement('div');
-      head.className = 'lib-card__head';
-      const name = document.createElement('h3');
-      name.className = 'lib-card__name';
-      name.textContent = lib.name;
-      const ver = document.createElement('span');
-      ver.className = 'lib-card__ver tabular';
-      ver.textContent = `v${lib.version}`;
-      head.append(name, ver);
-
-      const desc = document.createElement('p');
-      desc.className = 'lib-card__desc';
-      desc.textContent = lib.desc;
-
-      const foot = document.createElement('div');
-      foot.className = 'lib-card__foot';
-      const lic = document.createElement('span');
-      lic.textContent = `License: ${lib.license}`;
-      foot.appendChild(lic);
-
-      if (lib.verified) {
-        const badge = document.createElement('span');
-        badge.className = 'lib-verified-tag';
-        badge.textContent = '洗手台实测';
-        foot.appendChild(badge);
-      }
-
-      card.append(head, desc, foot);
-      grid.appendChild(card);
-    });
+    category.replaceChildren(...groups[view].map(({ id, label }) => new Option(label, id)));
   }
 
-  filtersWrap.textContent = '';
-  LIB_CATEGORIES.forEach((cat) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'lib-pill';
-    btn.setAttribute('aria-pressed', String(cat.id === activeCat));
-    btn.textContent = `${cat.label} (${countForCat(cat.id)})`;
-    btn.addEventListener('click', () => {
-      activeCat = cat.id;
-      filtersWrap.querySelectorAll('.lib-pill').forEach((b, idx) => {
-        b.setAttribute('aria-pressed', String(LIB_CATEGORIES[idx].id === activeCat));
+  function render(searchBoth = false) {
+    const term = normalize(query.value);
+    const matches = (item) => item.key.includes(term);
+    const other = view === 'boards' ? 'libraries' : 'boards';
+    if (searchBoth && category.value === 'all' && term && !data[view].some(matches) && data[other].some(matches)) {
+      view = other;
+      updateTabs();
+    }
+    const filter = category.value;
+    const isBoard = view === 'boards';
+    const found = data[view].filter((item) => matches(item) && (
+      filter === 'all' || item.cat === filter || item.mcu === filter ||
+      (filter === 'hidden' && item.hidden) || (filter === 'verified' && item.verified)
+    ));
+    const pages = Math.ceil(found.length / limit);
+    const start = (page - 1) * limit;
+    const results = byId('results');
+    results.replaceChildren(...found.slice(start, start + limit).map((item) => record(item, isBoard)));
+    if (!found.length) {
+      const empty = element('div', 'empty', '');
+      const reset = element('button', '', '清除搜索与筛选');
+      reset.addEventListener('click', () => {
+        query.value = '';
+        category.value = 'all';
+        render();
+        query.focus();
       });
-      render();
-    });
-    filtersWrap.appendChild(btn);
-  });
+      empty.append(element('p', '', '当前清单中没有匹配项。试试简短型号或切换类别。'), reset);
+      results.append(empty);
+    }
+    byId('count').textContent = '共 ' + found.length + (isBoard ? ' 条板卡定义' : ' 个预装库');
+    byId('page').textContent = pages ? page + ' / ' + pages : '0 / 0';
+    byId('prev').disabled = page <= 1;
+    byId('next').disabled = page >= pages;
+    byId('catalog-help').textContent = isBoard
+      ? '按 IDE 菜单名称或型号搜索。命令行编译可复制 FQBN。'
+      : '按库名或用途搜索，查看版本和对应源码。';
+  }
 
-  searchInput.addEventListener('input', () => {
-    query = searchInput.value;
+  function choose(next, resetQuery = false) {
+    view = next;
+    page = 1;
+    if (resetQuery) query.value = '';
+    updateTabs();
     render();
+  }
+  for (const button of tabs) {
+    button.addEventListener('click', () => choose(button.dataset.view, true));
+  }
+  window.addEventListener('hashchange', () => {
+    if (['#boards', '#libraries'].includes(location.hash)) choose(location.hash.slice(1), true);
   });
-
-  render();
-}
-
-function hydrateDownloads() {
-  const cfg = SITE_CONFIG.downloads.windows;
-  const pendingEl = document.getElementById('ae-dl-pending');
-  const actionsEl = document.getElementById('ae-dl-ready-actions');
-  const primaryEl = document.getElementById('ae-dl-primary');
-  const shaEl = document.getElementById('ae-dl-sha256');
-  const partsEl = document.getElementById('ae-dl-parts');
-
-  if (!cfg) return;
-
-  if (!cfg.ready) {
-    if (pendingEl) {
-      pendingEl.hidden = false;
-      pendingEl.textContent = cfg.pendingNote;
-    }
-    if (primaryEl) {
-      primaryEl.setAttribute('href', SITE_CONFIG.releasesUrl);
-      primaryEl.setAttribute('target', '_blank');
-      primaryEl.setAttribute('rel', 'noopener noreferrer');
-      primaryEl.textContent = '前往 GitHub Releases 查看发布进度';
-    }
-    if (shaEl) {
-      shaEl.setAttribute('href', '#compliance');
-      shaEl.textContent = '查看组件版本与协议';
-    }
-    if (partsEl) partsEl.hidden = true;
-    return;
-  }
-
-  if (pendingEl) pendingEl.hidden = true;
-  if (actionsEl) actionsEl.hidden = false;
-  if (primaryEl) {
-    primaryEl.setAttribute('href', cfg.url);
-    primaryEl.textContent = `直接下载 ${cfg.fileName}`;
-  }
-  if (shaEl) {
-    shaEl.setAttribute('href', cfg.sha256Url);
-  }
-  if (partsEl && Array.isArray(cfg.parts) && cfg.parts.length > 0) {
-    partsEl.hidden = false;
-    partsEl.textContent = '';
-    const label = document.createElement('span');
-    label.style.cssText = 'font-size: 12px; color: var(--fg-muted);';
-    label.textContent = '分卷镜像：';
-    partsEl.appendChild(label);
-    cfg.parts.forEach((p) => {
-      const a = document.createElement('a');
-      a.className = 'dl-part-chip';
-      a.href = p.url;
-      a.textContent = p.label;
-      partsEl.appendChild(a);
+  query.addEventListener('input', () => { page = 1; render(true); });
+  category.addEventListener('change', () => { page = 1; render(); });
+  for (const [id, delta] of [['prev', -1], ['next', 1]]) {
+    byId(id).addEventListener('click', () => {
+      page += delta;
+      render();
+      if (byId('catalog-ui').getBoundingClientRect().top < 0) {
+        byId('catalog-ui').scrollIntoView({ block: 'start' });
+      }
     });
   }
+  choose(view);
+  byId('catalog-status').hidden = true;
+  byId('catalog-ui').hidden = false;
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  requestAnimationFrame(() => {
-    document.documentElement.classList.add('m-entered');
+function release(inventory) {
+  const { download, unpackedBytes, verifications } = inventory;
+  if (download) {
+    const readable = (bytes) => (bytes / 2 ** 30).toFixed(2) + ' GiB';
+    document.querySelectorAll('[data-size]').forEach((el) => { el.textContent = readable(download.bytes); });
+    byId('unpacked').textContent = '，解压后约 ' + readable(unpackedBytes);
+    byId('digest').textContent = download.sha256;
+    byId('digest').parentElement.hidden = false;
+  }
+  document.querySelectorAll('[data-test]').forEach((element) => {
+    const result = verifications.find(({ id }) => id === element.dataset.test);
+    if (result?.status === 'passed') element.textContent = '通过 · ' + result.durationSeconds + ' 秒';
   });
-  setupNavigation();
-  setupPortableTree();
-  setupVerifyTabs();
-  renderBoardsAndToolchain();
-  setupLibraryExplorer();
-  hydrateDownloads();
+}
+fetch('./config/inventory.json?v=20261226c').then((response) => {
+  if (!response.ok) throw new Error('Inventory unavailable');
+  return response.json();
+}).then((inventory) => {
+  release(inventory);
+  catalog(inventory);
+}).catch(() => {
+  byId('query').disabled = true;
+  byId('query').placeholder = '未能加载清单，请刷新重试';
 });

@@ -1,0 +1,196 @@
+/* SPDX-License-Identifier: MIT */
+/* Nodu landing page and interactive editor. */
+:root { --nav-h: 74px; --wrap-max: 1184px; --section-py: clamp(66px, 6.2vw, 96px) }
+#download, .site-footer {
+  color-scheme: light;
+  --fg-primary: #141b2b;
+  --fg-secondary: #47566e;
+  --fg-muted: #57647a;
+  --bg-canvas: white;
+  --bg-band: #f5f8fc;
+  --bg-card: white;
+  --bg-elevated: #f2f6fd;
+  --border-subtle: #dbe1ea;
+  --border-default: #ccd5e4;
+  --border-strong: #8da2c6;
+  --nd-accent: var(--nd-blue-active);
+  color: var(--fg-primary);
+}
+#bento { background: #0b0d11; border: 0; padding-top: clamp(66px, 7vw, 105px) }
+.sec-header { max-width: 775px; margin-bottom: 36px; gap: 16px }
+.sec-header--split { max-width: none }
+.sec-header h2 { text-wrap: balance; font-size: clamp(28px,3vw,42px); letter-spacing: -.035em }
+.bento-card, .pro-panel { border-radius: 10px; box-shadow: none; background: #1b2029 }
+.bento-card h3, .pro-panel h3, .dl-box h3 { font-size: 20px }
+.chip-tile { border-radius: 8px }
+#download h2, .site-footer h2 { color: var(--fg-primary) }
+#download .inline-link:hover,.footer-col a:hover { color: var(--nd-blue-active) }
+.dl-box { border-radius: 10px; border: 1px solid var(--border-default); background: white; box-shadow: none }
+.dl-box.is-recommended { border-color: #adbee6; box-shadow: none }
+.dl-part-chip:hover { color: var(--nd-blue-active) }
+.portable-banner { position: relative; display: flex; align-items: center; gap: 32px; padding: 30px 32px 30px 222px; margin-top: 22px; min-height: 161px; background: #e8effd; border-radius: 10px; overflow: hidden }
+.portable-banner img { position: absolute; width: 210px; height: auto; left: 0; top: 50%; transform: translateY(-48%) }
+.portable-banner div { margin-right: auto }
+.portable-banner h3 { font-size: 22px }
+.portable-banner p { max-width: 520px; margin-top: 6px; color: var(--fg-secondary); font-size: 15px }
+.toolkit-bar { gap: 8px 16px; margin-top: 30px }
+.toolkit-chip { padding: 0; background: none; border: none }
+.site-footer { padding-block: 52px 34px }
+.footer-brand img { width: 108px }
+.footer-cta, .footer-legal { gap: 20px }
+@media (max-width: 1100px) {
+  .portable-banner { padding-left: 184px }
+  .portable-banner img { width: 174px }
+}
+@media (max-width: 900px) {
+  .portable-banner { padding: 24px 24px 24px 156px; gap: 18px }
+  .portable-banner img { width: 148px }
+}
+@media (max-width: 700px) {
+  :root { --nav-h: 64px }
+  .portable-banner { display: grid; padding: 22px; gap: 20px }
+  .portable-banner h3 { min-height: 54px; padding-right: 62px; font-size: 20px }
+  .portable-banner img { width: 102px; left: auto; right: 0; top: 14px; transform: none }
+  .dl-box__top { align-items: flex-start; flex-direction: column }
+  .dl-box__actions { flex-wrap: wrap }
+  .dl-box .btn { width: 100%; font-size: 14px; padding-inline: 10px }
+}
+
+#arch-toggle {
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-sm);
+  background: var(--bg-card);
+  color: var(--fg-secondary);
+  cursor: pointer;
+}
+#arch-toggle:hover { border-color: var(--border-strong); color: var(--nd-paper) }
+
+/* Keep text on whole pixels. Only the editor content and the pin indicator animate. */
+.nav { background: #0b0d11ed; border: none; backdrop-filter: blur(20px) }
+.nav__inner { max-width: 1320px; width: min(92%,1320px) }
+.nav__brand img { width: 108px; height: auto }
+.nav__ver { background: none; font: 14px var(--font-sans); color: #adb3c0; border: 0; border-radius: 0; border-left: 1px solid #353943; margin-left: 7px; padding: 0 0 0 17px }
+.nav__links { margin-left: auto; gap: clamp(20px,2.5vw,44px) }
+.nav__link,.nav__gh { color: #d4d7dc }
+.nav__actions { gap: 24px }
+.nav__actions .btn { min-height: 40px; padding-inline: 18px; box-shadow: none }
+.nav__gh { background: none; border: 0; border-left: 1px solid #353943; min-height: auto; border-radius: 0; padding: 0 0 0 24px }
+.hero { background: #0b0d11; isolation: isolate }
+.studio {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  place-items: center;
+  min-height: min(100svh,1020px);
+  padding: calc(var(--nav-h) + 32px) 4vw 46px;
+  background: radial-gradient(ellipse 70% 52% at 50% 40%,#202634,transparent 94%);
+}
+.stage-shell { width: min(100%,1320px); position: relative; min-width: 0; border-radius: 13px }
+.studio .stage-shell { box-shadow: 0 34px 80px #0009, 0 12px 32px #0003 }
+.studio .stage-shell::after { content: ""; position: absolute; z-index: -1; left: 9%; bottom: -44px; width: 55%; height: 90px; background: radial-gradient(ellipse closest-side,#ffc23d17,transparent); opacity: 0; pointer-events: none }
+.studio .stage-shell:has(.led-state.active)::after { opacity: .68 }
+#workbench [hidden] { display: none !important }
+#workbench .nodu-app { overflow: hidden; border-radius: 13px; border-color: color-mix(in srgb, var(--ide-fg) 15%, var(--ide-editor)); border-top-color: color-mix(in srgb, var(--ide-accent) 32%, var(--ide-editor)) }
+#workbench .nm-shell { height: clamp(535px,calc(78svh - 44px),800px); min-height: 0 }
+.nm-titlebar { height: 44px }
+.nm-titlebar .nm-search { height: 29px; font-size: 13px }
+#focus-toggle { right: 42px }
+#focus-toggle[aria-pressed="true"] svg { transform: scale(.78) }
+#workbench .nm-rail { width: 58px; min-width: 58px; padding-top: 16px }
+#workbench .nm-explorer { min-width: 224px; width: 224px; padding-top: 18px; font-size: 13px }
+#workbench .nm-explorer__head { font-size: 12px; margin-bottom: 5px }
+#workbench .nm-file { min-height: 30px }
+#workbench .nm-tabbar { height: 39px; flex-shrink: 0 }
+#workbench .nm-tab { font-size: 13px }
+#workbench .nm-code { padding: 25px 26px; font-size: 15px; line-height: 1.73; min-height: 0; overscroll-behavior-x: contain }
+#workbench .nm-line { gap: 24px }
+#workbench .nm-line.is-active { margin: 0 -26px; padding-inline: 26px }
+#workbench .nm-status { height: 28px; flex-shrink: 0 }
+#workbench .nm-clangd { margin-left: 84px; width: min(495px,100% - 90px); font-size: 13px }
+#workbench .nm-clangd__item { min-height: 35px; font-size: inherit }
+#workbench .nm-popover { top: 46px }
+#workbench .nm-popover--device { top: 120px; max-width: calc(100% - 68px) }
+#workbench .no-file { padding: 8px }
+#workbench .nm-bottom__pane { min-height: 0; height: 135px; white-space: pre-wrap }
+#close-console { font-size: 19px; padding: 0 6px; border: 0; color: var(--ide-muted); cursor: pointer; background: none }
+#close-console:hover { color: var(--ide-fg) }
+#retry-code { margin-left: 10px; font: 15px/1 var(--font-mono); opacity: .55; padding: 2px 5px }
+#retry-code:hover, #retry-code:focus-visible { opacity: 1 }
+.led-state svg { color: var(--ide-muted); opacity: .55; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round }
+.led-state.active svg { opacity: 1; color: var(--nd-signal) }
+.led-state.steady svg { display: none }
+[data-ide-theme="light"] .led-state.active svg { color: #8b5500 }
+.led-state { display: inline-flex; align-items: center; gap: 6px }
+.led-state i { width: 8px; height: 8px; border-radius: 2px; background: var(--ide-hover); border: 1px solid var(--ide-muted) }
+.led-state.active i { background: var(--nd-signal); border-color: #ffedb9; box-shadow: 0 0 8px #ffc23dac }
+.cursor { border-left: 2px solid var(--ide-accent); margin-left: 1px }
+body.focused { overflow: hidden }
+#focus-window { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: none; background: var(--nd-ink) }
+#focus-window::backdrop { background: #0a0f1a }
+#focus-window #workbench { width: 100%; height: 100%; max-width: none }
+#focus-window .nodu-app { height: 100%; border: 0; border-radius: 0 }
+#focus-window .nm-shell { height: calc(100% - 44px) }
+@media (prefers-reduced-motion: no-preference) {
+  .studio { animation: studio-entrance .52s cubic-bezier(.16,1,.3,1) both }
+  .preview-pulse { animation: run-cue 1s ease-out }
+  .led-state.active path { stroke-dasharray: 1; animation: signal 2s linear }
+  .studio .stage-shell:has(.led-state.active:not(.steady))::after { animation: reflection 1s ease-in-out 4 }
+  .cursor { animation: caret 1.12s step-end 4 }
+  .led-state.active:not(.steady) i { animation: led-blink 1s step-end 4 }
+  .nm-popover, .nm-clangd, .nm-bottom:not([hidden]), .nm-fan-circle, #out-build > div { animation: slide-in 180ms ease-out }
+  #focus-window[open] { animation: zoom-in .34s cubic-bezier(.2,.85,.25,1) }
+  #workbench .nm-code:not([hidden]) { animation: file-in .26s ease-out }
+  #workbench .nm-titlebar, #workbench .nm-center, #workbench .nm-explorer, #workbench .nm-rail { transition: background .22s ease, color .22s ease }
+}
+@keyframes studio-entrance { from { opacity: .24; translate: 0 14px } to { opacity: 1; translate: none } }
+@keyframes signal { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
+@keyframes reflection { 0%,100% { opacity: .8 } 50% { opacity: 0 } }
+@keyframes run-cue { 0% { box-shadow: 0 0 0 0 #6ccfa062 } 80%,100% { box-shadow: 0 0 0 10px #6ccfa000 } }
+@keyframes caret { 50% { border-color: transparent } }
+@keyframes led-blink { 50% { background: var(--ide-hover); border-color: var(--ide-border); box-shadow: none } }
+@keyframes slide-in { from { opacity: 0; translate: 0 5px } }
+@keyframes file-in { from { opacity: .25; translate: 5px 0 } }
+@keyframes zoom-in { from { scale: .91; opacity: .6 } }
+@media (max-width: 1040px) {
+  #workbench .nm-explorer { min-width: 175px; width: 175px }
+  #workbench .nm-code { padding-inline: 18px; font-size: 14px }
+  #workbench .nm-line.is-active { margin: 0 -18px; padding-inline: 18px }
+  #workbench .nm-line { gap: 14px }
+  #workbench .nm-clangd { margin-left: 56px; width: min(435px,100% - 56px); font-size: 12px }
+  #workbench .nm-clangd__sig { display: none }
+}
+@media (max-width: 850px) {
+  #workbench .nm-status__grp:last-child { display: none }
+}
+@media (max-width: 700px) {
+  .nav__actions { gap: 12px }
+  .nav__ver { display: none }
+  .nav__actions .btn { display: inline-flex; min-height: 38px }
+  .nav__toggle { border: none; background: none; width: 32px }
+  .studio { min-height: 0; padding: calc(var(--nav-h) + 22px) 12px 20px }
+  .led-state svg { display: none }
+  #bento { padding-top: 36px }
+  #workbench .nm-rail { width: 42px; min-width: 42px }
+  #workbench .nm-action { width: 35px; height: 35px }
+  #workbench .nm-titlebar .win-dots { left: 10px; gap: 4px }
+  #workbench .win-dots span { width: 8px; height: 8px }
+  #workbench .nm-search { width: 47%; padding-inline: 6px; gap: 4px; font-size: 11px; margin-right: 17px }
+  #workbench .nm-search svg { margin: 0 }
+  #workbench .nm-tab { font-size: 11px; padding-inline: 9px }
+  #workbench .nm-explorer { position: absolute; z-index: 5; left: 42px; top: 44px; bottom: 0; box-shadow: 8px 0 25px var(--ide-shadow); overflow-y: auto }
+  #workbench .nm-code { padding: 16px 10px; font-size: 13px; line-height: 1.68 }
+  #workbench .nm-line { grid-template-columns: 17px minmax(0,1fr); gap: 10px }
+  #workbench .nm-line.is-active { margin: 0 -10px; padding-inline: 10px }
+  #workbench .nm-line { width: max-content; min-width: 100% }
+  #workbench .nm-line.is-active { width: max-content; min-width: calc(100% + 20px) }
+  #workbench .nm-clangd { margin-left: 20px; width: calc(100% - 20px); font-size: 11px }
+  #workbench .nm-clangd__item { padding: 8px; white-space: normal; word-break: break-word }
+  #workbench .nm-status__grp { gap: 7px }
+  #workbench .nm-status { font-size: 10px; padding-inline: 8px }
+  #workbench .nm-popover--device { left: 45px; max-width: calc(100% - 51px) }
+  .studio #workbench .nm-shell { height: clamp(402px,58svh,464px) }
+}
+@media (max-width: 375px) {
+  .nav__brand img { width: 90px }
+  .led-state { display: none }
+  #workbench .nm-popover--device { left: 4px; max-width: calc(100% - 8px) }
+}

@@ -1,0 +1,2752 @@
+{
+  "generatedAt": "2026-12-26T00:39:09Z",
+  "ideVersion": "1.8.19",
+  "esp32CoreVersion": "3.3.12",
+  "esp32BoardsCount": 409,
+  "esp32McuCounts": {
+    "esp32c5": 10,
+    "esp32": 148,
+    "esp32s3": 161,
+    "esp32c2": 1,
+    "esp32p4": 7,
+    "esp32c3": 30,
+    "esp32c61": 1,
+    "esp32h2": 3,
+    "esp32s2": 26,
+    "esp32c6": 21,
+    "unknown": 1
+  },
+  "boards": [
+    {
+      "id": "adafruit_camera_esp32s3",
+      "name": "Adafruit pyCamera S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_feather_esp32_v2",
+      "name": "Adafruit Feather ESP32 V2",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_feather_esp32c6",
+      "name": "Adafruit Feather ESP32-C6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_feather_esp32s2",
+      "name": "Adafruit Feather ESP32-S2",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_feather_esp32s2_reversetft",
+      "name": "Adafruit Feather ESP32-S2 Reverse TFT",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_feather_esp32s2_tft",
+      "name": "Adafruit Feather ESP32-S2 TFT",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_feather_esp32s3",
+      "name": "Adafruit Feather ESP32-S3 2MB PSRAM",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_feather_esp32s3_nopsram",
+      "name": "Adafruit Feather ESP32-S3 No PSRAM",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_feather_esp32s3_reversetft",
+      "name": "Adafruit Feather ESP32-S3 Reverse TFT",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_feather_esp32s3_tft",
+      "name": "Adafruit Feather ESP32-S3 TFT",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_funhouse_esp32s2",
+      "name": "Adafruit FunHouse",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_itsybitsy_esp32",
+      "name": "Adafruit ItsyBitsy ESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_magtag29_esp32s2",
+      "name": "Adafruit MagTag 2.9\"",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_matrixportal_esp32s3",
+      "name": "Adafruit MatrixPortal ESP32-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_metro_esp32s2",
+      "name": "Adafruit Metro ESP32-S2",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_metro_esp32s3",
+      "name": "Adafruit Metro ESP32-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_qtpy_esp32_pico",
+      "name": "Adafruit QT Py ESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_qtpy_esp32c3",
+      "name": "Adafruit QT Py ESP32-C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_qtpy_esp32s2",
+      "name": "Adafruit QT Py ESP32-S2",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_qtpy_esp32s3_n4r2",
+      "name": "Adafruit QT Py ESP32-S3 (4M Flash 2M PSRAM)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_qtpy_esp32s3_nopsram",
+      "name": "Adafruit QT Py ESP32-S3 No PSRAM",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "adafruit_qualia_s3_rgb666",
+      "name": "Adafruit Qualia ESP32-S3 RGB666",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "AirM2M_CORE_ESP32C3",
+      "name": "AirM2M_CORE_ESP32C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "alfredo-nou3",
+      "name": "Alfredo NoU3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "alksesp32",
+      "name": "ALKS ESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "amyboard",
+      "name": "AMYboard",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "arduino_nesso_n1",
+      "name": "Arduino Nesso N1",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "aslcanx2",
+      "name": "AutosportLabs ESP-CAN-X2",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "atd147_s3",
+      "name": "ATD1.47-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "atd35s3",
+      "name": "ATD3.5-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "atmegazero_esp32s2",
+      "name": "ATMegaZero ESP32-S2",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "aventen_s3_sync",
+      "name": "Aventen S3 Sync",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "aw2eth",
+      "name": "CNRS AW2ETH",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "axiometa_genesis_mini",
+      "name": "Axiometa Genesis Mini",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "axiometa_genesis_one",
+      "name": "Axiometa Genesis One",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "axiometa_pixie_m1",
+      "name": "Axiometa PIXIE M1",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "Bee_Data_Logger",
+      "name": "Bee Data Logger",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "Bee_Motion",
+      "name": "Bee Motion",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "Bee_Motion_Mini",
+      "name": "Bee Motion Mini",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "Bee_Motion_S3",
+      "name": "Bee Motion S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "Bee_S3",
+      "name": "Bee S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "BharatPi-A7672S-4G",
+      "name": "BharatPi A7672S 4G Module",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "BharatPi-LoRa",
+      "name": "BharatPi LoRa Module",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "BharatPi-Node-Wifi",
+      "name": "BharatPi Node Wifi Module",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "bpi_leaf_s3",
+      "name": "BPI-Leaf-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "bpi-bit",
+      "name": "BPI-BIT",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "canipulator_v1",
+      "name": "CANipulator V1 (ESP32-C6)",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "canipulator_v2",
+      "name": "CANipulator V2 (ESP32-C5)",
+      "mcu": "esp32c5",
+      "hidden": false
+    },
+    {
+      "id": "cezerio_dev_esp32c6",
+      "name": "cezerio dev ESP32C6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "cezerio_mini_dev_esp32c6",
+      "name": "cezerio mini dev ESP32C6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "ch_denky",
+      "name": "Denky",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "circuitart_zero_s3",
+      "name": "CircuitART Zero S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "codecell",
+      "name": "CodeCell C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "connaxio_espoir",
+      "name": "Connaxio's Espoir",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "CoreESP32",
+      "name": "Microduino-CoreESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "crabik_slot_esp32_s3",
+      "name": "Crabik Slot ESP32-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "cw02",
+      "name": "XinaBox CW02",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "cyobot_v2_esp32s3",
+      "name": "CYOBOT V2 ESP32S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "cytron_maker_esp32",
+      "name": "Cytron Maker ESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "cytron_maker_feather_aiot_s3",
+      "name": "Cytron Maker Feather AIoT S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "d-duino-32",
+      "name": "D-duino-32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "d1_mini32",
+      "name": "WEMOS D1 MINI ESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "d1_uno32",
+      "name": "WEMOS D1 R32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "d32",
+      "name": "LOLIN D32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "d32_pro",
+      "name": "LOLIN D32 PRO",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "deneyapkart",
+      "name": "Deneyap Kart",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "deneyapkart1A",
+      "name": "Deneyap Kart 1A",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "deneyapkart1Av2",
+      "name": "Deneyap Kart 1A v2",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "deneyapkartg",
+      "name": "Deneyap Kart G",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "deneyapkartv2",
+      "name": "Deneyap Kart v2",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "deneyapmini",
+      "name": "Deneyap Mini",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "deneyapminiv2",
+      "name": "Deneyap Mini v2",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "department_of_alchemy_minimain_esp32s2",
+      "name": "Department of Alchemy MiniMain ESP32-S2",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "dfrobot_beetle_esp32c3",
+      "name": "DFRobot Beetle ESP32-C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "dfrobot_beetle_esp32c6",
+      "name": "DFRobot Beetle ESP32-C6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "dfrobot_edge101",
+      "name": "DFRobot Edge101 IOT Controller",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "dfrobot_firebeetle2_esp32c5",
+      "name": "DFRobot Firebeetle 2 ESP32-C5",
+      "mcu": "esp32c5",
+      "hidden": false
+    },
+    {
+      "id": "dfrobot_firebeetle2_esp32c6",
+      "name": "DFRobot FireBeetle 2 ESP32-C6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "dfrobot_firebeetle2_esp32e",
+      "name": "FireBeetle 2 ESP32-E",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "dfrobot_firebeetle2_esp32p4",
+      "name": "DFRobot FireBeetle 2 ESP32-P4",
+      "mcu": "esp32p4",
+      "hidden": false
+    },
+    {
+      "id": "dfrobot_firebeetle2_esp32s3",
+      "name": "DFRobot Firebeetle 2 ESP32-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "dfrobot_lorawan_esp32s3",
+      "name": "DFRobot LoRaWAN ESP32-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "dfrobot_romeo_esp32s3",
+      "name": "DFRobot Romeo ESP32-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "dpu_esp32",
+      "name": "DPU ESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "edge_dalton",
+      "name": "Edge Dalton (ESP32C3)",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "Edgebox-ESP-100",
+      "name": "Edgebox-ESP-100",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "elecrow_crowpanel_7",
+      "name": "Elecrow CrowPanel 7.0P",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "epulse_feather",
+      "name": "ThingPulse ePulse Feather",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "epulse_feather_c6",
+      "name": "ThingPulse ePulse Feather C6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "es32lab",
+      "name": "ES Developer ES32Lab",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32",
+      "name": "ESP32 Dev Module",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32_family",
+      "name": "ESP32 Family Device",
+      "mcu": null,
+      "hidden": true
+    },
+    {
+      "id": "esp32-devkitlipo",
+      "name": "OLIMEX ESP32-DevKit-LiPo",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32-evb",
+      "name": "OLIMEX ESP32-EVB",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32-gateway",
+      "name": "OLIMEX ESP32-GATEWAY",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32-poe",
+      "name": "OLIMEX ESP32-POE",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32-poe-iso",
+      "name": "OLIMEX ESP32-POE-ISO",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32-sbc-fabgl",
+      "name": "OLIMEX ESP32-SBC-FABGL",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32-trueverit-iot-driver",
+      "name": "Trueverit ESP32 Universal IoT Driver",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32-trueverit-iot-driver-mkii",
+      "name": "Trueverit ESP32 Universal IoT Driver MK II",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp320",
+      "name": "Electronic SweetPeas - ESP320",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32c2",
+      "name": "ESP32C2 Dev Module",
+      "mcu": "esp32c2",
+      "hidden": true
+    },
+    {
+      "id": "esp32c3",
+      "name": "ESP32C3 Dev Module",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "esp32c3-devkitlipo",
+      "name": "OLIMEX ESP32-C3-DevKit-Lipo",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "esp32c3m1IKit",
+      "name": "ESP-C3-M1-I-Kit",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "esp32c5",
+      "name": "ESP32C5 Dev Module",
+      "mcu": "esp32c5",
+      "hidden": false
+    },
+    {
+      "id": "esp32c6",
+      "name": "ESP32C6 Dev Module",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "esp32c6-evb",
+      "name": "OLIMEX ESP32-C6-EVB",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "esp32c61",
+      "name": "ESP32C61 Dev Module",
+      "mcu": "esp32c61",
+      "hidden": true
+    },
+    {
+      "id": "esp32cam",
+      "name": "AI Thinker ESP32-CAM",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32da",
+      "name": "ESP32-WROOM-DA Module",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32doit-devkit-v1",
+      "name": "DOIT ESP32 DEVKIT V1",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32doit-espduino",
+      "name": "DOIT ESPduino32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32h2",
+      "name": "ESP32H2 Dev Module",
+      "mcu": "esp32h2",
+      "hidden": false
+    },
+    {
+      "id": "esp32h2-devkitlipo",
+      "name": "OLIMEX ESP32-H2-DevKit-LiPo",
+      "mcu": "esp32h2",
+      "hidden": false
+    },
+    {
+      "id": "esp32micromod",
+      "name": "SparkFun ESP32 MicroMod",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32p4",
+      "name": "ESP32P4 Dev Module",
+      "mcu": "esp32p4",
+      "hidden": false
+    },
+    {
+      "id": "esp32p4_4ds_mipi",
+      "name": "4D Systems ESP32-P4 MIPI Displays",
+      "mcu": "esp32p4",
+      "hidden": false
+    },
+    {
+      "id": "esp32p4_4ds_mipi_round",
+      "name": "4D Systems ESP32-P4 Round MIPI Displays",
+      "mcu": "esp32p4",
+      "hidden": false
+    },
+    {
+      "id": "esp32p4_core_board",
+      "name": "ESP32P4 Core Board",
+      "mcu": "esp32p4",
+      "hidden": false
+    },
+    {
+      "id": "esp32s2",
+      "name": "ESP32S2 Dev Module",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "esp32s2-devkitlipo",
+      "name": "OLIMEX ESP32-S2-DevKit-Lipo",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "esp32s2-devkitlipo-usb",
+      "name": "OLIMEX ESP32-S2-DevKit-Lipo-USB",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "esp32s2usb",
+      "name": "ESP32S2 Native USB",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "esp32s3",
+      "name": "ESP32S3 Dev Module",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "esp32s3_powerfeather",
+      "name": "ESP32-S3 PowerFeather",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "esp32s3-devkitlipo",
+      "name": "OLIMEX ESP32-S3-DevKit-Lipo",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "esp32s3-octal",
+      "name": "ESP32S3 Dev Module Octal (WROOM2)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "esp32s3box",
+      "name": "ESP32-S3-Box",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "esp32s3camlcd",
+      "name": "ESP32S3 CAM LCD",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "esp32s3usbotg",
+      "name": "ESP32-S3-USB-OTG",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "esp32thing",
+      "name": "SparkFun ESP32 Thing",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32thing_plus",
+      "name": "SparkFun ESP32 Thing Plus",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32thing_plus_c",
+      "name": "SparkFun ESP32 Thing Plus C",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32vn-iot-uno",
+      "name": "ESP32vn IoT Uno",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32wrover",
+      "name": "ESP32 Wrover Module",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "esp32wroverkit",
+      "name": "ESP32 Wrover Kit (all versions)",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "espea32",
+      "name": "ESPea32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "espectro32",
+      "name": "ESPectro32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "espino32",
+      "name": "ThaiEasyElec's ESPino32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "ET-Board",
+      "name": "ET-Board",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "featheresp32",
+      "name": "Adafruit ESP32 Feather",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "fed4",
+      "name": "FED4",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "firebeetle32",
+      "name": "FireBeetle-ESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "fm-devkit",
+      "name": "ESP32 FM DevKit",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "fobe_quill_esp32s3_mesh",
+      "name": "FoBE Quill ESP32S3 Mesh",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "franzininho_wifi_esp32s2",
+      "name": "Franzininho WiFi",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "franzininho_wifi_msc_esp32s2",
+      "name": "Franzininho WiFi MSC",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "fri3d_2024_esp32s3",
+      "name": "Fri3d Badge 2024 (ESP32-S3-WROOM-1)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "frogboard",
+      "name": "Frog Board ESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "ftSwarmControlUSBC",
+      "name": "ftSwarmControlUSBC",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "ftSwarmControlUSBMicro",
+      "name": "ftSwarmControlUSBMicro",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "ftSwarmDuino",
+      "name": "ftSwarmDuino",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "ftSwarmJST",
+      "name": "ftSwarmJST",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "ftSwarmPwrDrive",
+      "name": "ftSwarmPwrDrive",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "ftSwarmRC",
+      "name": "ftSwarmRC",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "ftSwarmRS",
+      "name": "ftSwarmRS",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "ftSwarmXL",
+      "name": "ftSwarmXL",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "Geekble_ESP32C3",
+      "name": "Geekble Mini ESP32-C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "Geekble_Nano_ESP32S3",
+      "name": "Geekble nano ESP32-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "gen4-ESP32-S3R8n16",
+      "name": "4D Systems gen4-ESP32 Modules (ESP32-S3)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "gpy",
+      "name": "Pycom GPy",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "healthypi4",
+      "name": "ProtoCentral HealthyPi 4",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "heltec_capsule_sensor_V3",
+      "name": "Heltec Capsule Sensor (V3)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_ht_de01",
+      "name": "Heltec E-Ink Driver",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_vision_master_e_213",
+      "name": "Heltec Vision Master E213",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_vision_master_e290",
+      "name": "Heltec Vision Master E290",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_vision_master_t190",
+      "name": "Heltec Vision Master T190",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wifi_kit_32",
+      "name": "Heltec WiFi Kit 32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wifi_kit_32_V3",
+      "name": "Heltec WiFi Kit 32(V3)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wifi_lora_32",
+      "name": "Heltec WiFi LoRa 32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wifi_lora_32_V2",
+      "name": "Heltec WiFi LoRa 32(V2)",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wifi_lora_32_V3",
+      "name": "Heltec WiFi LoRa 32(V3)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wifi_lora_32_V4",
+      "name": "Heltec WiFi LoRa 32(V4)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wireless_bridge",
+      "name": "Heltec Wireless Bridge",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wireless_mini_shell",
+      "name": "Heltec Wireless Mini Shell",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wireless_paper",
+      "name": "Heltec Wireless Paper",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wireless_shell_V3",
+      "name": "Heltec Wireless Shell (V3)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wireless_stick",
+      "name": "Heltec Wireless Stick",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wireless_stick_lite",
+      "name": "Heltec Wireless Stick Lite / Wireless Shell",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wireless_stick_lite_V3",
+      "name": "Heltec Wireless Stick Lite(V3)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wireless_stick_V3",
+      "name": "Heltec Wireless Stick(V3)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wireless_tracker",
+      "name": "Heltec Wireless Tracker",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "heltec_wireless_tracker_v2",
+      "name": "Heltec Wireless Tracker(V2)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "honeylemon",
+      "name": "HONEYLemon",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "hornbill32dev",
+      "name": "Hornbill ESP32 Dev",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "hornbill32minima",
+      "name": "Hornbill ESP32 Minima",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "huidu_hd_wf2",
+      "name": "Huidu HD-WF2",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "huidu_hd_wf4",
+      "name": "Huidu HD-WF4",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "imbrios-logsens-v1p1",
+      "name": "IMBRIOS LOGSENS_V1P1",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "intorobot-fig",
+      "name": "IntoRobot Fig",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "ioxesp32",
+      "name": "IOXESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "ioxesp32c6",
+      "name": "IOXESP32-C6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "ioxesp32ps",
+      "name": "IOXESP32PS",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "jczn_2432s028r",
+      "name": "ESP32-2432S028R CYD",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "kb32",
+      "name": "KB32-FT",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "kits-edu",
+      "name": "KITS ESP32 EDU",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "kodedot",
+      "name": "kode dot",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "lilygo_t_display",
+      "name": "LilyGo T-Display",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "lilygo_t_display_s3",
+      "name": "LilyGo T-Display-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "lilygo_t_eth_lite",
+      "name": "LilyGo T-ETH-Lite",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "lilygo_t3s3",
+      "name": "LilyGo T3-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "lionbit",
+      "name": "Lion:Bit Dev Board",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "lionbits3",
+      "name": "Lion:Bit S3 STEM Dev Board",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "lolin_c3_mini",
+      "name": "LOLIN C3 Mini",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "lolin_c3_pico",
+      "name": "LOLIN C3 Pico",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "lolin_s2_mini",
+      "name": "LOLIN S2 Mini",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "lolin_s2_pico",
+      "name": "LOLIN S2 PICO",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "lolin_s3",
+      "name": "LOLIN S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "lolin_s3_mini",
+      "name": "LOLIN S3 Mini",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "lolin_s3_mini_pro",
+      "name": "LOLIN S3 Mini Pro",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "lolin_s3_pro",
+      "name": "LOLIN S3 Pro",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "lolin32",
+      "name": "WEMOS LOLIN32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "lolin32-lite",
+      "name": "WEMOS LOLIN32 Lite",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "lopy",
+      "name": "LoPy",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "lopy4",
+      "name": "LoPy4",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_atom",
+      "name": "M5Atom",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_atoms3",
+      "name": "M5AtomS3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_capsule",
+      "name": "M5Capsule",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_cardputer",
+      "name": "M5Cardputer",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_core",
+      "name": "M5Core",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_core2",
+      "name": "M5Core2",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_coreink",
+      "name": "M5CoreInk",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_cores3",
+      "name": "M5CoreS3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_dial",
+      "name": "M5Dial",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_dinmeter",
+      "name": "M5DinMeter",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_fire",
+      "name": "M5Fire",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_nanoc6",
+      "name": "M5NanoC6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_paper",
+      "name": "M5Paper",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_poe_cam",
+      "name": "M5PoECAM",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_stamp_c3",
+      "name": "M5StampC3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_stamp_pico",
+      "name": "M5StampPico",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_stamp_s3",
+      "name": "M5StampS3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_station",
+      "name": "M5Station",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_stickc",
+      "name": "M5StickC",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_stickc_plus",
+      "name": "M5StickCPlus",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_stickc_plus2",
+      "name": "M5StickCPlus2",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_tab5",
+      "name": "M5Tab5",
+      "mcu": "esp32p4",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_timer_cam",
+      "name": "M5TimerCAM",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_tough",
+      "name": "M5Tough",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_unit_cam",
+      "name": "M5UnitCAM",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "m5stack_unit_cams3",
+      "name": "M5UnitCAMS3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "magicbit",
+      "name": "MagicBit",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "makergo_c3_supermini",
+      "name": "MakerGO ESP32 C3 SuperMini",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "makergo_c6_supermini",
+      "name": "MakerGO ESP32 C6 SuperMini",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "mant1s",
+      "name": "Silicognition ManT1S",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "metro_esp-32",
+      "name": "Metro ESP-32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "mgbot-iotik32a",
+      "name": "MGBOT IOTIK 32A",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "mgbot-iotik32b",
+      "name": "MGBOT IOTIK 32B",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "mhetesp32devkit",
+      "name": "MH ET LIVE ESP32DevKIT",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "mhetesp32minikit",
+      "name": "MH ET LIVE ESP32MiniKit",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "micros2",
+      "name": "microS2",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "mPython",
+      "name": "Labplus mPython",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "namino_arancio",
+      "name": "Namino Arancio",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "namino_bianco",
+      "name": "Namino Bianco",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "namino_rosso",
+      "name": "Namino Rosso",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "nano_nora",
+      "name": "Arduino Nano ESP32",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "nano32",
+      "name": "Nano32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "nebulas3",
+      "name": "Nebula S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "nina_w10",
+      "name": "u-blox NINA-W10 series (ESP32)",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "node32s",
+      "name": "Node32s",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "nodemcu-32s",
+      "name": "NodeMCU-32S",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "nologo_esp32c3_super_mini",
+      "name": "Nologo ESP32C3 Super Mini",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "nologo_esp32s3_pico",
+      "name": "Nologo ESP32S3 Pico",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "nora_w10",
+      "name": "u-blox NORA-W10 series (ESP32-S3)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "odroid_esp32",
+      "name": "ODROID ESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "onehorse32dev",
+      "name": "Onehorse ESP32 Dev Module",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "OpenKB",
+      "name": "INEX OpenKB",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "oroca_edubot",
+      "name": "OROCA EduBot",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "ozobot_drvkit",
+      "name": "Ozobot DRVKit",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "pandabyte_x32",
+      "name": "PandaByte x32 - ESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "pandabyte_xc3m",
+      "name": "Pandabyte xC3m - ESP32C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "pandabyte_xc5",
+      "name": "Pandabyte xC5 - ESP32C5",
+      "mcu": "esp32c5",
+      "hidden": false
+    },
+    {
+      "id": "pandabyte_xc6",
+      "name": "PandaByte xC6 - ESP32C6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "pandabyte_xs3",
+      "name": "PandaByte xS3 - ESP32S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "pcbcupid_cypher",
+      "name": "Pcbcupid Cypher",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "Pcbcupid_GLYPH_C3",
+      "name": "Pcbcupid GLYPH C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "pcbcupid_glyph_c5",
+      "name": "Pcbcupid GLYPH C5",
+      "mcu": "esp32c5",
+      "hidden": false
+    },
+    {
+      "id": "Pcbcupid_GLYPH_C6",
+      "name": "Pcbcupid GLYPH C6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "Pcbcupid_GLYPH_H2",
+      "name": "Pcbcupid GLYPH H2",
+      "mcu": "esp32h2",
+      "hidden": false
+    },
+    {
+      "id": "Pcbcupid_GLYPH_S3",
+      "name": "Pcbcupid GLYPH S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "Pcbcupid_GLYPH_S3_PSRAM",
+      "name": "Pcbcupid GLYPH S3 PSRAM",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "pico32",
+      "name": "ESP32 PICO-D4",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "piranha_esp-32",
+      "name": "Piranha ESP-32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "pocket_32",
+      "name": "Dongsen Tech Pocket 32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "quantum",
+      "name": "Noduino Quantum",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "raiden_s01",
+      "name": "Raiden S0-1",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "rakwireless_rak3112",
+      "name": "RAKwireless RAK3112",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "redpill_esp32s3",
+      "name": "RedPill(+) ESP32-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "roboheart_hercules",
+      "name": "RoboHeart Hercules",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "rootmaker",
+      "name": "Root Maker",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "S_ODI_Ultra",
+      "name": "S.ODI Ultra v1",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "sensebox_eye",
+      "name": "senseBox MCU Eye",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "sensebox_mcu_esp32s2",
+      "name": "senseBox MCU-S2 ESP32-S2",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "sensesiot_weizen",
+      "name": "Senses's WEIZEN",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "soldered_nula_deepsleep_esp32s3",
+      "name": "Soldered NULA DeepSleep ESP32S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "soldered_nula_dual_esp32c5",
+      "name": "Soldered NULA Dual ESP32C5",
+      "mcu": "esp32c5",
+      "hidden": false
+    },
+    {
+      "id": "soldered_nula_mini_esp32c6",
+      "name": "Soldered NULA Mini ESP32C6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "sonoff_dualr3",
+      "name": "Sonoff DUALR3",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "sparkfun_esp32_iot_redboard",
+      "name": "SparkFun ESP32 IoT RedBoard",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "sparkfun_esp32c5_thing_plus",
+      "name": "SparkFun ESP32-C5 Thing Plus",
+      "mcu": "esp32c5",
+      "hidden": false
+    },
+    {
+      "id": "sparkfun_esp32c6_qwiic_pocket",
+      "name": "SparkFun ESP32-C6 Qwiic Pocket",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "sparkfun_esp32c6_thing_plus",
+      "name": "SparkFun ESP32-C6 Thing Plus",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "sparkfun_esp32s2_thing_plus",
+      "name": "SparkFun ESP32-S2 Thing Plus",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "sparkfun_esp32s3_thing_plus",
+      "name": "SparkFun ESP32-S3 Thing Plus",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "sparkfun_lora_gateway_1-channel",
+      "name": "SparkFun LoRa Gateway 1-Channel",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "sparkfun_pro_micro_esp32c3",
+      "name": "SparkFun Pro Micro - ESP32C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "sparklemotion",
+      "name": "Adafruit Sparkle Motion (ESP32)",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "sparklemotionmini",
+      "name": "Adafruit Sparkle Motion Mini (ESP32)",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "sparklemotionstick",
+      "name": "Adafruit Sparkle Motion Stick (ESP32)",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "t-beam",
+      "name": "T-Beam",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "tamc_termod_s3",
+      "name": "TAMC Termod S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "tlora_pager",
+      "name": "LilyGo-T-LoRa-Pager",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "ttgo-lora32",
+      "name": "TTGO LoRa32-OLED",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "ttgo-t-oi-plus",
+      "name": "TTGO T-OI PLUS RISC-V ESP32-C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "ttgo-t1",
+      "name": "TTGO T1",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "ttgo-t7-v13-mini32",
+      "name": "TTGO T7 V1.3 Mini32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "ttgo-t7-v14-mini32",
+      "name": "TTGO T7 V1.4 Mini32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "turta_iot_node",
+      "name": "Turta IoT Node",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "twatch",
+      "name": "TTGO T-Watch",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "twatch_ultra",
+      "name": "LilyGo T-Watch-Ultra",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "twatchs3",
+      "name": "LilyGo T-Watch-S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "twinaiot",
+      "name": "Twin AIoT Module",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "um_bling",
+      "name": "UM BLING",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "um_edges3_d",
+      "name": "UM EdgeS3[D]",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "um_feathers2",
+      "name": "UM FeatherS2",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "um_feathers2neo",
+      "name": "UM FeatherS2 Neo",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "um_feathers3",
+      "name": "UM FeatherS3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "um_feathers3neo",
+      "name": "UM FeatherS3 Neo",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "um_nanos3",
+      "name": "UM NanoS3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "um_omgs3",
+      "name": "UM OMGS3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "um_pros3",
+      "name": "UM PROS3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "um_squixl",
+      "name": "UM SQUIXL",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "um_tinyc6",
+      "name": "UM TinyC6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "um_tinypico",
+      "name": "UM TinyPICO",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "um_tinys2",
+      "name": "UM TinyS2",
+      "mcu": "esp32s2",
+      "hidden": false
+    },
+    {
+      "id": "um_tinys3",
+      "name": "UM TinyS3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "unphone7",
+      "name": "unPhone 7",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "unphone8",
+      "name": "unPhone 8",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "unphone9",
+      "name": "unPhone 9",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "uPesy_edu_esp32",
+      "name": "uPesy EDU ESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "upesy_esp32c3_basic",
+      "name": "uPesy ESP32C3 Basic",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "upesy_esp32c3_mini",
+      "name": "uPesy ESP32C3 Mini",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "upesy_esp32s3_basic",
+      "name": "uPesy ESP32S3 Basic",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "uPesy_wroom",
+      "name": "uPesy ESP32 Wroom DevKit",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "uPesy_wrover",
+      "name": "uPesy ESP32 Wrover DevKit",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "VALTRACK_V4_MFW_ESP32_C3",
+      "name": "VALTRACK_V4_MFW_ESP32_C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "VALTRACK_V4_VTS_ESP32_C3",
+      "name": "VALTRACK_V4_VTS_ESP32_C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "vintlabs-devkit-v1",
+      "name": "VintLabs ESP32 Devkit",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "viralink32g01",
+      "name": "ViraLink Gate32-0.1",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "viralink32g11",
+      "name": "ViraLink Gate32-1.1",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "walter",
+      "name": "DPTechnics Walter",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "watchy",
+      "name": "Watchy",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_c3_zero",
+      "name": "Waveshare ESP32-C3-Zero",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_c5_lcd_1_47",
+      "name": "Waveshare ESP32-C5-LCD-1.47",
+      "mcu": "esp32c5",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_c5_zero",
+      "name": "Waveshare ESP32-C5-Zero",
+      "mcu": "esp32c5",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_c6_zero",
+      "name": "Waveshare ESP32-C6-Zero",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_lcd_146",
+      "name": "Waveshare ESP32-S3-LCD-1.46",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_lcd_147",
+      "name": "Waveshare ESP32-S3-LCD-1.47",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_lcd_169",
+      "name": "Waveshare ESP32-S3-LCD-1.69",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_lcd_185",
+      "name": "Waveshare ESP32-S3-LCD-1.85",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_relay_6ch",
+      "name": "Waveshare ESP32-S3-Relay-6CH",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_rgb_matrix",
+      "name": "Waveshare ESP32-S3-RGB-Matrix",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_amoled_143",
+      "name": "Waveshare ESP32-S3-Touch-AMOLED-1.43",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_amoled_164",
+      "name": "Waveshare ESP32-S3-Touch-AMOLED-1.64",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_amoled_18",
+      "name": "Waveshare ESP32-S3-Touch-AMOLED-1.8",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_amoled_191",
+      "name": "Waveshare ESP32-S3-Touch-AMOLED-1.91",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_amoled_206",
+      "name": "Waveshare ESP32-S3-Touch-AMOLED-2.06",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_amoled_241",
+      "name": "Waveshare ESP32-S3-Touch-AMOLED-2.41",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_146",
+      "name": "Waveshare ESP32-S3-Touch-LCD-1.46",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_169",
+      "name": "Waveshare ESP32-S3-Touch-LCD-1.69",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_185",
+      "name": "Waveshare ESP32-S3-Touch-LCD-1.85",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_185_box",
+      "name": "Waveshare ESP32-S3-Touch-LCD-1.85-BOX",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_21",
+      "name": "Waveshare ESP32-S3-Touch-LCD-2.1",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_28",
+      "name": "Waveshare ESP32-S3-Touch-LCD-2.8",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_4",
+      "name": "Waveshare ESP32-S3-Touch-LCD-4",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_43",
+      "name": "Waveshare ESP32-S3-Touch-LCD-4.3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_43B",
+      "name": "Waveshare ESP32-S3-Touch-LCD-4.3B",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_43C",
+      "name": "Waveshare ESP32-S3-Touch-LCD-4.3C",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_5",
+      "name": "Waveshare ESP32-S3-Touch-LCD-5",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_5B",
+      "name": "Waveshare ESP32-S3-Touch-LCD-5B",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_7",
+      "name": "Waveshare ESP32-S3-Touch-LCD-7",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_touch_lcd_7c",
+      "name": "Waveshare ESP32-S3-Touch-LCD-7C-BOX",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32_s3_zero",
+      "name": "Waveshare ESP32-S3-Zero",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_esp32s3_touch_lcd_128",
+      "name": "Waveshare ESP32S3 Touch LCD 128",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "waveshare_p4_poe_eth",
+      "name": "Waveshare ESP32-P4-POE-ETH",
+      "mcu": "esp32p4",
+      "hidden": false
+    },
+    {
+      "id": "weact_studio_esp32c3",
+      "name": "WeAct Studio ESP32C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "WeMosBat",
+      "name": "WeMos WiFi&Bluetooth Battery",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "wesp32",
+      "name": "Silicognition wESP32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "widora-air",
+      "name": "Widora AIR",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "wifiduino32",
+      "name": "WiFiduino32",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "wifiduino32c3",
+      "name": "WiFiduinoV2",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "wifiduino32s3",
+      "name": "WiFiduino32S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "wipy3",
+      "name": "WiPy 3.0",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "ws_esp32_s3_matrix",
+      "name": "Waveshare ESP32-S3-Matrix",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "wt32-eth01",
+      "name": "WT32-ETH01 Ethernet Module",
+      "mcu": "esp32",
+      "hidden": false
+    },
+    {
+      "id": "wt32-sc01-plus",
+      "name": "WT32-SC01 PLUS",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "XIAO_ESP32C3",
+      "name": "XIAO_ESP32C3",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "XIAO_ESP32C5",
+      "name": "XIAO_ESP32C5",
+      "mcu": "esp32c5",
+      "hidden": false
+    },
+    {
+      "id": "XIAO_ESP32C6",
+      "name": "XIAO_ESP32C6",
+      "mcu": "esp32c6",
+      "hidden": false
+    },
+    {
+      "id": "XIAO_ESP32S3",
+      "name": "XIAO_ESP32S3",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "XIAO_ESP32S3_Plus",
+      "name": "XIAO_ESP32S3_PLUS",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "xteink_x4",
+      "name": "Xteink X4 eReader",
+      "mcu": "esp32c3",
+      "hidden": false
+    },
+    {
+      "id": "yb_esp32s3_amp",
+      "name": "YelloByte YB-ESP32-S3-AMP",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "yb_esp32s3_amp_v2",
+      "name": "YelloByte YB-ESP32-S3-AMP (Rev.2)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "yb_esp32s3_amp_v3",
+      "name": "YelloByte YB-ESP32-S3-AMP (Rev.3)",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "yb_esp32s3_dac",
+      "name": "YelloByte YB-ESP32-S3-DAC",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "yb_esp32s3_drv",
+      "name": "YelloByte YB-ESP32-S3-DRV",
+      "mcu": "esp32s3",
+      "hidden": false
+    },
+    {
+      "id": "yb_esp32s3_eth",
+      "name": "YelloByte YB-ESP32-S3-ETH",
+      "mcu": "esp32s3",
+      "hidden": false
+    }
+  ],
+  "librariesCount": 40,
+  "libraries": [
+    {
+      "folder": "AccelStepper",
+      "name": "AccelStepper",
+      "version": "1.64",
+      "source": "https://downloads.arduino.cc/libraries/github.com/waspinator/AccelStepper-1.64.0.zip"
+    },
+    {
+      "folder": "Adafruit_AHTX0",
+      "name": "Adafruit AHTX0",
+      "version": "2.0.6",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_AHTX0-2.0.6.zip"
+    },
+    {
+      "folder": "Adafruit_BME280_Library",
+      "name": "Adafruit BME280 Library",
+      "version": "2.3.0",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_BME280_Library-2.3.0.zip"
+    },
+    {
+      "folder": "Adafruit_BMP280_Library",
+      "name": "Adafruit BMP280 Library",
+      "version": "3.0.0",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_BMP280_Library-3.0.0.zip"
+    },
+    {
+      "folder": "Adafruit_BusIO",
+      "name": "Adafruit BusIO",
+      "version": "1.17.4",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_BusIO-1.17.4.zip"
+    },
+    {
+      "folder": "Adafruit_GFX_Library",
+      "name": "Adafruit GFX Library",
+      "version": "2.0.1",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_GFX_Library-2.0.1.zip"
+    },
+    {
+      "folder": "Adafruit_INA219",
+      "name": "Adafruit INA219",
+      "version": "1.2.3",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_INA219-1.2.3.zip"
+    },
+    {
+      "folder": "Adafruit_MPU6050",
+      "name": "Adafruit MPU6050",
+      "version": "2.2.9",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_MPU6050-2.2.9.zip"
+    },
+    {
+      "folder": "Adafruit_NeoPixel",
+      "name": "Adafruit NeoPixel",
+      "version": "1.16.0",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_NeoPixel-1.16.0.zip"
+    },
+    {
+      "folder": "Adafruit_SH110X",
+      "name": "Adafruit SH110X",
+      "version": "2.1.15",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_SH110X-2.1.15.zip"
+    },
+    {
+      "folder": "Adafruit_SHT31_Library",
+      "name": "Adafruit SHT31 Library",
+      "version": "2.2.2",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_SHT31_Library-2.2.2.zip"
+    },
+    {
+      "folder": "Adafruit_SSD1306",
+      "name": "Adafruit SSD1306",
+      "version": "2.5.18",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_SSD1306-2.5.18.zip"
+    },
+    {
+      "folder": "Adafruit_Unified_Sensor",
+      "name": "Adafruit Unified Sensor",
+      "version": "1.2.0",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_Unified_Sensor-1.2.0.zip"
+    },
+    {
+      "folder": "Adafruit_VL53L0X",
+      "name": "Adafruit_VL53L0X",
+      "version": "1.2.5",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/Adafruit_VL53L0X-1.2.5.zip"
+    },
+    {
+      "folder": "ArduinoJson",
+      "name": "ArduinoJson",
+      "version": "7.4.3",
+      "source": "https://downloads.arduino.cc/libraries/github.com/bblanchon/ArduinoJson-7.4.3.zip"
+    },
+    {
+      "folder": "ArduinoMqttClient",
+      "name": "ArduinoMqttClient",
+      "version": "0.1.8",
+      "source": "https://downloads.arduino.cc/libraries/github.com/arduino-libraries/ArduinoMqttClient-0.1.8.zip"
+    },
+    {
+      "folder": "BH1750",
+      "name": "BH1750",
+      "version": "1.3.0",
+      "source": "https://downloads.arduino.cc/libraries/github.com/claws/BH1750-1.3.0.zip"
+    },
+    {
+      "folder": "DallasTemperature",
+      "name": "DallasTemperature",
+      "version": "4.0.6",
+      "source": "https://downloads.arduino.cc/libraries/github.com/milesburton/DallasTemperature-4.0.6.zip"
+    },
+    {
+      "folder": "DHT_sensor_library",
+      "name": "DHT sensor library",
+      "version": "1.4.7",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/DHT_sensor_library-1.4.7.zip"
+    },
+    {
+      "folder": "ESP32Encoder",
+      "name": "ESP32Encoder",
+      "version": "6.0.0",
+      "source": "https://downloads.arduino.cc/libraries/github.com/madhephaestus/ESP32Encoder-6.0.0.zip"
+    },
+    {
+      "folder": "ESP32Servo",
+      "name": "ESP32Servo",
+      "version": "3.2.1",
+      "source": "https://downloads.arduino.cc/libraries/github.com/madhephaestus/ESP32Servo-3.2.1.zip"
+    },
+    {
+      "folder": "FastLED",
+      "name": "FastLED",
+      "version": "3.10.10",
+      "source": "https://downloads.arduino.cc/libraries/github.com/FastLED/FastLED-3.10.10.zip"
+    },
+    {
+      "folder": "HX711_Arduino_Library",
+      "name": "HX711 Arduino Library",
+      "version": "0.7.5",
+      "source": "https://downloads.arduino.cc/libraries/github.com/bogde/HX711_Arduino_Library-0.7.5.zip"
+    },
+    {
+      "folder": "IRremote",
+      "name": "IRremote",
+      "version": "4.7.1",
+      "source": "https://downloads.arduino.cc/libraries/github.com/z3t0/IRremote-4.7.1.zip"
+    },
+    {
+      "folder": "LiquidCrystal_I2C",
+      "name": "LiquidCrystal I2C",
+      "version": "1.1.2",
+      "source": "https://downloads.arduino.cc/libraries/github.com/johnrickman/LiquidCrystal_I2C-1.1.2.zip"
+    },
+    {
+      "folder": "MFRC522",
+      "name": "MFRC522",
+      "version": "1.4.12",
+      "source": "https://downloads.arduino.cc/libraries/github.com/miguelbalboa/MFRC522-1.4.12.zip"
+    },
+    {
+      "folder": "NewPing",
+      "name": "NewPing",
+      "version": "1.9.7",
+      "source": "https://downloads.arduino.cc/libraries/bitbucket.org/teckel12/NewPing-1.9.7.zip"
+    },
+    {
+      "folder": "NTPClient",
+      "name": "NTPClient",
+      "version": "3.2.1",
+      "source": "https://downloads.arduino.cc/libraries/github.com/arduino-libraries/NTPClient-3.2.1.zip"
+    },
+    {
+      "folder": "OneButton",
+      "name": "OneButton",
+      "version": "2.6.2",
+      "source": "https://downloads.arduino.cc/libraries/github.com/mathertel/OneButton-2.6.2.zip"
+    },
+    {
+      "folder": "OneWire",
+      "name": "OneWire",
+      "version": "2.3.8",
+      "source": "https://downloads.arduino.cc/libraries/github.com/PaulStoffregen/OneWire-2.3.8.zip"
+    },
+    {
+      "folder": "PubSubClient",
+      "name": "PubSubClient",
+      "version": "2.8",
+      "source": "https://downloads.arduino.cc/libraries/github.com/knolleary/PubSubClient-2.8.0.zip"
+    },
+    {
+      "folder": "RTClib",
+      "name": "RTClib",
+      "version": "2.1.4",
+      "source": "https://downloads.arduino.cc/libraries/github.com/adafruit/RTClib-2.1.4.zip"
+    },
+    {
+      "folder": "SparkFun_MAX3010x_Pulse_and_Proximity_Sensor_Library",
+      "name": "SparkFun MAX3010x Pulse and Proximity Sensor Library",
+      "version": "1.1.2",
+      "source": "https://downloads.arduino.cc/libraries/github.com/sparkfun/SparkFun_MAX3010x_Pulse_and_Proximity_Sensor_Library-1.1.2.zip"
+    },
+    {
+      "folder": "TFT_eSPI",
+      "name": "TFT_eSPI",
+      "version": "2.5.43",
+      "source": "https://downloads.arduino.cc/libraries/github.com/Bodmer/TFT_eSPI-2.5.43.zip"
+    },
+    {
+      "folder": "TinyGPSPlus",
+      "name": "TinyGPSPlus",
+      "version": "1.0.3",
+      "source": "https://downloads.arduino.cc/libraries/github.com/mikalhart/TinyGPSPlus-1.0.3.zip"
+    },
+    {
+      "folder": "TM1637",
+      "name": "TM1637",
+      "version": "1.2.0",
+      "source": "https://downloads.arduino.cc/libraries/github.com/avishorp/TM1637-1.2.0.zip"
+    },
+    {
+      "folder": "U8g2",
+      "name": "U8g2",
+      "version": "2.36.19",
+      "source": "https://downloads.arduino.cc/libraries/github.com/olikraus/U8g2-2.36.19.zip"
+    },
+    {
+      "folder": "VL53L0X",
+      "name": "VL53L0X",
+      "version": "1.3.1",
+      "source": "https://downloads.arduino.cc/libraries/github.com/pololu/VL53L0X-1.3.1.zip"
+    },
+    {
+      "folder": "WebSockets",
+      "name": "WebSockets",
+      "version": "2.7.2",
+      "source": "https://downloads.arduino.cc/libraries/github.com/Links2004/WebSockets-2.7.2.zip"
+    },
+    {
+      "folder": "WiFiManager",
+      "name": "WiFiManager",
+      "version": "2.0.17",
+      "source": "https://downloads.arduino.cc/libraries/github.com/tzapu/WiFiManager-2.0.17.zip"
+    }
+  ],
+  "unpackedBytes": 7643559937,
+  "unpackedGB": 7.12,
+  "verifications": [
+    {
+      "id": "esp32s3_washbasin_parity",
+      "fqbn": "esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,UploadMode=default",
+      "durationSeconds": 145.9,
+      "binBytes": 920688,
+      "mergedBinBytes": 4194304,
+      "status": "passed"
+    },
+    {
+      "id": "esp32c3_common_libs",
+      "fqbn": "esp32:esp32:esp32c3:CDCOnBoot=cdc",
+      "durationSeconds": 139.4,
+      "binBytes": 446080,
+      "mergedBinBytes": 4194304,
+      "status": "passed"
+    }
+  ],
+  "artifacts": [
+    {
+      "fileName": "Arduino-1.8.19-ESP32-3.3.12-Portable-win64.7z",
+      "bytes": 1035602988,
+      "sizeMB": 987.6,
+      "sha256": "f4cb68d6236b790de01e316afd321a3131d4bbeef6caadfb778f549e65b23a3b"
+    }
+  ],
+  "download": {
+    "fileName": "Arduino-1.8.19-ESP32-3.3.12-Portable-win64.7z",
+    "bytes": 1035602988,
+    "sha256": "f4cb68d6236b790de01e316afd321a3131d4bbeef6caadfb778f549e65b23a3b"
+  },
+  "buildId": "51869347306"
+}

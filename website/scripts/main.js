@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Nodu · 见微 2.0 旗舰 IDE 官网交互脚本（零外部依赖，原生 ES Module）
 
-import { SITE_CONFIG } from '../config/site.js?v=20261226a';
+import { SITE_CONFIG } from '../config/site.js?v=20261226e';
 
 const ACTION_ICONS = {
   build: `
@@ -34,8 +34,6 @@ const SANDBOX_COPY = {
   },
 };
 
-const prefersReducedMotion = () =>
-  window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ==================== 1. 站点配置注入与访客系统自动识别 ==================== */
 function hydrateSiteConfig() {
@@ -98,11 +96,11 @@ function hydrateSiteConfig() {
 
   // 按访客操作系统智能高亮推荐下载项（同时完整保留双平台入口）
   const ua = (navigator.userAgent || '').toLowerCase();
-  const isWindows = ua.includes('win');
+  const isWindows = /windows nt|win64|wow64/.test(ua);
+  const isMac = ua.includes('macintosh') && navigator.maxTouchPoints < 2;
   const macCard = document.getElementById('dl-card-macos');
   const winCard = document.getElementById('dl-card-windows');
   const winBtn = document.getElementById('dl-btn-windows');
-  const heroDlText = document.getElementById('hero-os-dl-text');
 
   if (isWindows) {
     winCard?.classList.add('is-recommended');
@@ -110,14 +108,8 @@ function hydrateSiteConfig() {
       winBtn.classList.remove('btn--ghost');
       winBtn.classList.add('btn--primary');
     }
-    if (heroDlText) {
-      heroDlText.textContent = '下载 Windows 离线完整包 (x64)';
-    }
-  } else {
+  } else if (isMac) {
     macCard?.classList.add('is-recommended');
-    if (heroDlText) {
-      heroDlText.textContent = '下载 macOS 离线完整包 (Apple Silicon)';
-    }
   }
 
   // 页脚备案号与联系邮箱：仅在配置非空时渲染，杜绝占位符泄漏
@@ -184,615 +176,299 @@ function setupNavigation() {
   }
 }
 
-/* ==================== 3. 1240px 1:1 真实 IDE 主舞台（三步全流程 + 自动演示 + 双主题） ==================== */
-function setupMonumentalStage() {
-  const ideWindows = Array.from(document.querySelectorAll('[data-ide-window]'));
-  const themeButtons = Array.from(document.querySelectorAll('[data-stage-theme]'));
-  const toggleThemeBtns = Array.from(document.querySelectorAll('[data-toggle-ide-theme]'));
-  const stepTabs = Array.from(document.querySelectorAll('.stage-step[data-step]'));
-  const panes = {
-    1: document.getElementById('st-pane-1'),
-    2: document.getElementById('st-pane-2'),
-    3: document.getElementById('st-pane-3'),
-  };
+/* One interactive editor. The introduction yields to the first user gesture. */
+function setupStudio() {
+  const studio = document.querySelector('.studio');
+  const workbench = document.getElementById('workbench');
+  const app = workbench.querySelector('.nodu-app');
+  const focus = document.getElementById('focus-toggle');
+  const dialog = document.getElementById('focus-window');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const compact = matchMedia('(max-width: 700px)');
+  const rail = document.getElementById('nm2-explorer');
+  const files = document.getElementById('nm2-files-btn');
+  const quick = document.getElementById('nm2-quick-pop');
+  const filter = quick.querySelector('input');
+  const settings = document.getElementById('nm2-prefs-pop');
+  const device = document.getElementById('nm2-dev-pop');
+  const search = document.getElementById('nm2-search-btn');
+  const fan = document.getElementById('nm2-fan');
+  const action = document.getElementById('nm2-action-btn');
+  const icon = document.getElementById('nm2-action-svg');
+  const output = document.getElementById('console');
+  const terminal = document.getElementById('nm2-out-btn');
+  const completion = document.getElementById('nm2-clangd');
+  const code = document.getElementById('nm2-active-code');
+  const led = app.querySelector('.led-state');
+  let typing;
+  let busy;
+  let panelTrigger;
+  let probe = 'ST-LINK V2';
 
-  let currentTheme = 'dark';
-  let currentStep = 1;
-  let autoplayTimers = [];
-  let flashTimers = [];
-  let isAutoplaying = false;
-  let customNameEdited = false;
-
-  // ---------- 3.1 芯片墨 / 丝印白实时主题切换 ----------
-  function setIdeTheme(nextTheme) {
-    currentTheme = nextTheme === 'light' ? 'light' : 'dark';
-    ideWindows.forEach((win) => {
-      win.setAttribute('data-ide-theme', currentTheme);
-    });
-    themeButtons.forEach((btn) => {
-      btn.setAttribute('aria-pressed', String(btn.dataset.stageTheme === currentTheme));
-    });
+  function resizeEditor() {
+    rail.hidden = compact.matches;
+    files.setAttribute('aria-pressed', String(!rail.hidden));
+    document.getElementById('editor-size').textContent = String(parseFloat(getComputedStyle(code.parentNode).fontSize));
   }
+  resizeEditor();
+  compact.addEventListener('change', resizeEditor);
 
-  themeButtons.forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setIdeTheme(btn.dataset.stageTheme);
-    });
-  });
-
-  toggleThemeBtns.forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setIdeTheme(currentTheme === 'dark' ? 'light' : 'dark');
-    });
-  });
-
-  // ---------- 3.2 关闭步骤 02 所有浮层与三圆弧 ----------
-  const quickPop = document.getElementById('nm2-quick-pop');
-  const prefsPop = document.getElementById('nm2-prefs-pop');
-  const devPop = document.getElementById('nm2-dev-pop');
-  const fanMenu = document.getElementById('nm2-fan');
-  const nm2ActionBtn = document.getElementById('nm2-action-btn');
-  const nm2SearchBtn = document.getElementById('nm2-search-btn');
-  const nm2GearBtn = document.getElementById('nm2-gear-btn');
-  const nm2DevBtn = document.getElementById('nm2-dev-btn');
-  const nm2FindBtn = document.getElementById('nm2-find-btn');
-
-  function closeAllStagePopovers() {
-    if (quickPop) quickPop.hidden = true;
-    if (prefsPop) prefsPop.hidden = true;
-    if (devPop) devPop.hidden = true;
-    if (fanMenu) fanMenu.hidden = true;
-    nm2ActionBtn?.classList.remove('is-open');
-    nm2SearchBtn?.setAttribute('aria-expanded', 'false');
-    nm2GearBtn?.setAttribute('aria-expanded', 'false');
-    nm2DevBtn?.setAttribute('aria-pressed', 'false');
-    nm2FindBtn?.setAttribute('aria-pressed', 'false');
-  }
-
-  document.addEventListener('click', () => {
-    closeAllStagePopovers();
-  });
-
-  [quickPop, prefsPop, devPop, fanMenu].forEach((pop) => {
-    pop?.addEventListener('click', (e) => {
-      e.stopPropagation();
-    });
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      closeAllStagePopovers();
-    }
-  });
-
-  // ---------- 3.3 步骤 03 流式编译烧录与目标板 PC13 点亮动画 ----------
-  const nm3ActionBtn = document.getElementById('nm3-action-btn');
-  const nm3ActionSvg = document.getElementById('nm3-action-svg');
-  const nm3PhasePill = document.getElementById('nm3-phase-pill');
-  const nm3LogLines = document.getElementById('nm3-log-lines');
-  const nm3StatusDot = document.getElementById('nm3-status-dot');
-  const nm3StatusText = document.getElementById('nm3-status-text');
-  const pcbBox = document.getElementById('hw-pcb-box');
-  const pc13State = document.getElementById('hw-pc13-state');
-
-  function clearFlashTimers() {
-    flashTimers.forEach((id) => window.clearTimeout(id));
-    flashTimers = [];
-  }
-
-  function renderCompletedFlashState() {
-    nm3ActionBtn?.classList.remove('is-busy');
-    if (nm3ActionSvg) nm3ActionSvg.innerHTML = ACTION_ICONS.run;
-    if (nm3PhasePill) {
-      nm3PhasePill.style.color = 'var(--ide-ok)';
-      nm3PhasePill.textContent = '✓ 编译与烧录完成 (1.42 s)';
-    }
-    if (nm3LogLines) {
-      nm3LogLines.innerHTML = `
-        <div>[1/3] Ninja + arm-none-eabi-gcc 14.2.1 (-Os -g3) → build/size-debug/firmware.elf</div>
-        <div>[2/3] 校验保留区契约：避开尾部 4 KB (0x0800F000–0x0800FFFF)，已同步生成 Keil .uvprojx</div>
-        <div>[3/3] OpenOCD 0.12 · ST-LINK SWD 4000 kHz → 擦除扇区 0..6、写入 6,548 B、CRC 校验一致</div>
-        <div class="nm-log-ok">✓ 硬件复位已启动：目标板 PC13 正以 500 ms 周期翻转点亮</div>
-      `;
-    }
-    nm3StatusDot?.classList.remove('is-busy');
-    if (nm3StatusText) nm3StatusText.textContent = '目标板运行中 · SWD 4.0 MHz';
-    pcbBox?.classList.add('is-blinking');
-    if (pc13State) {
-      pc13State.style.color = 'var(--nd-signal)';
-      pc13State.textContent = '500 ms 周期闪烁';
-    }
-  }
-
-  function runStep3FlashSequence() {
-    clearFlashTimers();
-
-    // 切回「构建与下载」标签以便完整观察烧录流
-    activateBottomTab('build');
-
-    if (prefersReducedMotion()) {
-      renderCompletedFlashState();
-      return;
-    }
-
-    nm3ActionBtn?.classList.add('is-busy');
-    if (nm3ActionSvg) nm3ActionSvg.innerHTML = ACTION_ICONS.busy;
-    if (nm3PhasePill) {
-      nm3PhasePill.style.color = 'var(--ide-accent)';
-      nm3PhasePill.textContent = '正在增量编译与擦写芯片…';
-    }
-    nm3StatusDot?.classList.add('is-busy');
-    if (nm3StatusText) nm3StatusText.textContent = 'nodu-probe 独占烧录中…';
-    pcbBox?.classList.remove('is-blinking');
-    if (pc13State) {
-      pc13State.style.color = 'var(--ide-muted)';
-      pc13State.textContent = 'SWD 复位擦写中…';
-    }
-
-    if (nm3LogLines) {
-      nm3LogLines.innerHTML =
-        '<div>[1/3] Ninja + arm-none-eabi-gcc 14.2.1 (-Os -g3) → 正在编译 Core/Src/main.c…</div>';
-    }
-
-    flashTimers.push(
-      window.setTimeout(() => {
-        if (!nm3LogLines) return;
-        nm3LogLines.innerHTML = `
-          <div>[1/3] Ninja + arm-none-eabi-gcc 14.2.1 (-Os -g3) → build/size-debug/firmware.elf</div>
-          <div>[2/3] 校验保留区契约：避开尾部 4 KB (0x0800F000–0x0800FFFF)，已同步生成 Keil .uvprojx</div>
-        `;
-      }, 280)
-    );
-
-    flashTimers.push(
-      window.setTimeout(() => {
-        if (!nm3LogLines) return;
-        nm3LogLines.innerHTML = `
-          <div>[1/3] Ninja + arm-none-eabi-gcc 14.2.1 (-Os -g3) → build/size-debug/firmware.elf</div>
-          <div>[2/3] 校验保留区契约：避开尾部 4 KB (0x0800F000–0x0800FFFF)，已同步生成 Keil .uvprojx</div>
-          <div>[3/3] OpenOCD 0.12 · ST-LINK SWD 4000 kHz → 擦除扇区 0..6、写入 6,548 B、CRC 校验一致</div>
-        `;
-      }, 580)
-    );
-
-    flashTimers.push(
-      window.setTimeout(() => {
-        renderCompletedFlashState();
-      }, 920)
-    );
-  }
-
-  // ---------- 3.4 三步舞台切换与自动演示控制 ----------
-  const autoplayBtn = document.getElementById('stage-autoplay-btn');
-  const autoplayIcon = document.getElementById('stage-autoplay-icon');
-  const autoplayLabel = document.getElementById('stage-autoplay-label');
-  const heroAutoplayCta = document.getElementById('hero-autoplay-cta');
-
-  function stopAutoplay() {
-    autoplayTimers.forEach((id) => window.clearTimeout(id));
-    autoplayTimers = [];
-    isAutoplaying = false;
-    if (autoplayBtn) {
-      autoplayBtn.classList.remove('is-playing');
-      autoplayBtn.setAttribute('aria-pressed', 'false');
-    }
-    if (autoplayIcon) autoplayIcon.textContent = '▶';
-    if (autoplayLabel) autoplayLabel.textContent = '自动演示';
-  }
-
-  function activateStageStep(stepNum, { fromAutoplay = false, animateFlash = true } = {}) {
-    if (!fromAutoplay && isAutoplaying) {
-      stopAutoplay();
-    }
-    currentStep = Number(stepNum);
-    closeAllStagePopovers();
-
-    stepTabs.forEach((tab) => {
-      const matched = Number(tab.dataset.step) === currentStep;
-      tab.setAttribute('aria-selected', String(matched));
-    });
-
-    Object.entries(panes).forEach(([num, pane]) => {
-      if (!pane) return;
-      pane.hidden = Number(num) !== currentStep;
-    });
-
-    if (currentStep === 3) {
-      if (animateFlash) {
-        runStep3FlashSequence();
-      } else {
-        renderCompletedFlashState();
-      }
+  function expand(open) {
+    closePopovers();
+    if (open) {
+      dialog.append(workbench);
+      dialog.showModal();
     } else {
-      clearFlashTimers();
+      studio.append(workbench);
+    }
+    const label = open ? '退出全屏' : '放大工作台';
+    focus.title = label;
+    focus.setAttribute('aria-label', label);
+    focus.setAttribute('aria-pressed', String(open));
+    document.body.classList.toggle('focused', open);
+    focus.focus({ preventScroll: true });
+  }
+  focus.addEventListener('click', () => dialog.open ? dialog.close() : expand(true));
+  dialog.addEventListener('close', () => expand(false));
+
+  const panels = [quick, settings, device, fan];
+  function closePopovers() {
+    panels.forEach((panel) => { panel.hidden = true; });
+    if (panelTrigger) {
+      panelTrigger.setAttribute(panelTrigger.hasAttribute('aria-expanded') ? 'aria-expanded' : 'aria-pressed', 'false');
+      panelTrigger = null;
+    }
+    action.classList.remove('is-open');
+    action.setAttribute('aria-expanded', 'false');
+  }
+  const quickFiles = [...quick.querySelectorAll('[data-quick-open]')];
+  function filterFiles() {
+    const term = filter.value.toLowerCase().trim();
+    quickFiles.forEach((item) => { item.hidden = !item.textContent.toLowerCase().includes(term); });
+    quick.querySelector('.no-file').hidden = quickFiles.some((item) => !item.hidden);
+  }
+  filter.addEventListener('input', filterFiles);
+  filter.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') quickFiles.find((item) => !item.hidden)?.click();
+  });
+  function toggle(panel, trigger) {
+    const visible = panel.hidden || trigger !== panelTrigger;
+    closePopovers();
+    if (!visible) return;
+    panel.hidden = false;
+    panelTrigger = trigger;
+    trigger.setAttribute(trigger.hasAttribute('aria-expanded') ? 'aria-expanded' : 'aria-pressed', 'true');
+    if (panel === quick) {
+      filter.value = '';
+      filterFiles();
+      filter.focus({ preventScroll: true });
     }
   }
-
-  stepTabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      activateStageStep(Number(tab.dataset.step));
-    });
+  for (const [id, panel] of [['search', quick], ['find', quick], ['gear', settings], ['dev', device]]) {
+    const trigger = document.getElementById('nm2-' + id + '-btn');
+    trigger.addEventListener('click', () => toggle(panel, trigger));
+  }
+  document.addEventListener('pointerdown', (event) => {
+    if (!panels.some((panel) => panel.contains(event.target)) && !panelTrigger?.contains(event.target) && !action.contains(event.target)) closePopovers();
+    if (compact.matches && !rail.contains(event.target) && !files.contains(event.target)) showFiles(false);
   });
-
-  document.querySelectorAll('[data-goto-step]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activateStageStep(Number(btn.getAttribute('data-goto-step')));
-    });
-  });
-
-  // ---------- 3.5 步骤 01：新建项目表单联动 ----------
-  const nameInput = document.getElementById('np-name-input');
-  const locInput = document.getElementById('np-loc-input');
-  const mcuInput = document.getElementById('np-mcu-input');
-  const chipButtons = Array.from(document.querySelectorAll('[data-chip-preset]'));
-  const resetBtn = document.getElementById('np-reset-btn');
-  const submitBtn = document.getElementById('np-submit-btn');
-
-  function syncProjectIdentity() {
-    const projName = (nameInput?.value || '').trim() || 'hello-stm32f103';
-    const mcuName = (mcuInput?.value || '').trim() || 'STM32F103C8T6';
-    if (locInput) {
-      locInput.value = `~/Projects/${projName}`;
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && panels.some((panel) => !panel.hidden)) {
+      event.preventDefault();
+      (panelTrigger || action).focus({ preventScroll: true });
+      closePopovers();
     }
-    document.querySelectorAll('[data-sync-proj]').forEach((el) => {
-      el.textContent = projName;
+    if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey &&
+        !event.target.matches('input,textarea,[contenteditable]') && workbench.getBoundingClientRect().bottom > 100) {
+      event.preventDefault();
+      toggle(quick, search);
+    }
+  });
+  const themes = [...settings.querySelectorAll('[data-stage-theme]')];
+  themes.forEach((button) => button.addEventListener('click', () => {
+    app.dataset.ideTheme = button.dataset.stageTheme;
+    themes.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+  }));
+  const probes = device.querySelectorAll('[data-probe]');
+  probes.forEach((button) => button.addEventListener('click', () => {
+    probe = button.dataset.probe;
+    probes.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+    document.getElementById('nm2-status-probe').textContent = probe + ' 已就绪';
+    document.getElementById('nm2-probe-status').textContent = probe === '串口 ISP' ? 'USART1 115200 bps 就绪' : 'SWD 4.0 MHz 在线';
+    document.getElementById('flash-method').textContent = probe === '串口 ISP' ? '"serial"' : '"stlink"';
+  }));
+
+  function showFiles(visible) {
+    rail.hidden = !visible;
+    files.setAttribute('aria-pressed', String(visible));
+  }
+  files.addEventListener('click', () => showFiles(rail.hidden));
+  function openFile(key) {
+    closePopovers();
+    if (compact.matches) showFiles(false);
+    workbench.querySelectorAll('[data-tab-file]').forEach((tab) => {
+      const selected = tab.dataset.tabFile === key;
+      tab.setAttribute('aria-selected', String(selected));
+      document.getElementById('nm2-code-' + tab.dataset.tabFile).hidden = !selected;
     });
-    document.querySelectorAll('[data-sync-mcu]').forEach((el) => {
-      el.textContent = mcuName;
-    });
+    workbench.querySelectorAll('[data-open-file]').forEach((item) => item.classList.toggle('is-active', item.dataset.openFile === key));
+  }
+  workbench.querySelectorAll('[data-tab-file],[data-open-file],[data-quick-open]').forEach((item) => {
+    item.addEventListener('click', () => openFile(item.dataset.tabFile || item.dataset.openFile || item.dataset.quickOpen));
+  });
+
+  // Keep the editor usable during the short typing and LED preview.
+  const initial = code.innerHTML;
+  function resetCompletion() {
+    clearInterval(typing);
+    code.innerHTML = initial;
+    completion.hidden = false;
+    led.classList.remove('active', 'steady');
+  }
+  function complete(write) {
+    clearInterval(typing);
+    const line = write ? 'HAL_GPIO_WritePin' : 'HAL_GPIO_TogglePin';
+    code.innerHTML = '    <span class="tok-f">' + line + '</span>(GPIOC, GPIO_PIN_13' +
+      (write ? ', GPIO_PIN_RESET' : '') + ');<button id="retry-code" class="nm-mini-pill" title="重试补全" aria-label="重试补全">↺</button>';
+    completion.hidden = true;
+    document.getElementById('retry-code').addEventListener('click', resetCompletion);
+  }
+  completion.querySelectorAll('button').forEach((choice) => {
+    choice.addEventListener('click', () => complete(choice.dataset.completeAlt === 'write'));
+  });
+  let introTimer;
+  let pulseTimer;
+  function stopIntro() {
+    clearInterval(typing);
+    clearTimeout(introTimer);
+    clearTimeout(pulseTimer);
+    action.classList.remove('preview-pulse');
+    if (!document.getElementById('retry-code') && completion.hidden) resetCompletion();
+  }
+  if (!motion.matches) {
+    const symbol = code.querySelector('.tok-f');
+    const text = symbol.textContent;
+    let index = 4;
+    symbol.textContent = text.slice(0, index);
+    completion.hidden = true;
+    typing = setInterval(() => {
+      symbol.textContent = text.slice(0, ++index);
+      if (index >= text.length) resetCompletion();
+    }, 90);
+    introTimer = setTimeout(() => {
+      complete(false);
+      action.classList.add('preview-pulse');
+      pulseTimer = setTimeout(() => led.classList.add('active'), 580);
+    }, 2550);
+    const introListeners = new AbortController();
+    for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focusin']) {
+      document.addEventListener(event, () => {
+        introListeners.abort();
+        stopIntro();
+      }, { passive: true, signal: introListeners.signal });
+    }
+    motion.addEventListener('change', stopIntro, { once: true });
   }
 
-  nameInput?.addEventListener('input', () => {
-    customNameEdited = true;
-    syncProjectIdentity();
-  });
+  function showConsole(visible) {
+    output.hidden = !visible;
+    terminal.setAttribute('aria-pressed', String(visible));
+  }
+  const outputs = output.querySelectorAll('[data-output]');
+  function switchOutput(key) {
+    for (const tab of outputs) {
+      const selected = tab.dataset.output === key;
+      tab.setAttribute('aria-selected', String(selected));
+      document.getElementById('out-' + tab.dataset.output).hidden = !selected;
+    }
+  }
+  outputs.forEach((tab) => tab.addEventListener('click', () => switchOutput(tab.dataset.output)));
+  terminal.addEventListener('click', () => showConsole(output.hidden));
+  document.getElementById('close-console').addEventListener('click', () => showConsole(false));
 
-  mcuInput?.addEventListener('input', () => {
-    syncProjectIdentity();
-  });
-
-  chipButtons.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (isAutoplaying) stopAutoplay();
-      chipButtons.forEach((b) => b.classList.remove('is-selected'));
-      btn.classList.add('is-selected');
-      const preset = btn.dataset.chipPreset || 'STM32F103';
-      const mcu = btn.dataset.mcu || 'STM32F103C8T6';
-      if (mcuInput) mcuInput.value = mcu;
-      if (!customNameEdited && nameInput) {
-        nameInput.value = `hello-${preset.toLowerCase()}`;
+  function run() {
+    if (busy) return;
+    if (!document.getElementById('retry-code')) complete(false);
+    showConsole(true);
+    switchOutput('build');
+    const mode = action.dataset.action;
+    const write = code.textContent.includes('WritePin');
+    const log = document.getElementById('out-build');
+    const rtt = document.getElementById('out-rtt');
+    const messages = ['Nodu 模拟终端 · STM32F103C8T6'];
+    if (mode !== 'flash') messages.push('arm-none-eabi-gcc  Core/Src/main.c', 'Linking  firmware.elf    6,548 B');
+    if (mode !== 'build') messages.push(probe + '  写入并校验固件', write ? '运行中 · PC13 输出低电平' : '运行中 · PC13 每 500 ms 翻转');
+    else messages.push('编译完成');
+    led.classList.remove('active', 'steady');
+    action.classList.add('is-busy');
+    action.disabled = true;
+    icon.innerHTML = ACTION_ICONS.busy;
+    log.replaceChildren();
+    function append() {
+      const row = document.createElement('div');
+      row.textContent = messages.shift();
+      log.append(row);
+      log.scrollTop = log.scrollHeight;
+      if (messages.length) {
+        if (motion.matches) append();
+        else busy = setTimeout(append, 310);
+        return;
       }
-      syncProjectIdentity();
-    });
-  });
-
-  resetBtn?.addEventListener('click', () => {
-    if (isAutoplaying) stopAutoplay();
-    customNameEdited = false;
-    if (nameInput) nameInput.value = 'hello-stm32f103';
-    if (mcuInput) mcuInput.value = 'STM32F103C8T6';
-    chipButtons.forEach((b) => {
-      b.classList.toggle('is-selected', b.dataset.chipPreset === 'STM32F103');
-    });
-    resetClangdState();
-    syncProjectIdentity();
-  });
-
-  submitBtn?.addEventListener('click', () => {
-    syncProjectIdentity();
-    activateStageStep(2);
-  });
-
-  // ---------- 3.6 步骤 02：极简模式文件切换、clangd 补全、浮层与三圆弧 ----------
-  const explorer = document.getElementById('nm2-explorer');
-  const filesBtn = document.getElementById('nm2-files-btn');
-  const outBtn = document.getElementById('nm2-out-btn');
-  const codeMain = document.getElementById('nm2-code-main');
-  const codeJson = document.getElementById('nm2-code-json');
-  const activeCodeSpan = document.getElementById('nm2-active-code');
-  const clangdBox = document.getElementById('nm2-clangd');
-  const completeBtn = document.getElementById('nm2-complete-btn');
-  const nm2ActionSvg = document.getElementById('nm2-action-svg');
-  const fanTrigger = document.getElementById('nm2-fan-trigger');
-  const runTrigger = document.getElementById('nm2-run-trigger');
-  const jumpProBtn = document.getElementById('nm2-jump-pro');
-
-  function openEditorFile(fileKey) {
-    const isJson = fileKey === 'json';
-    if (codeMain) codeMain.hidden = isJson;
-    if (codeJson) codeJson.hidden = !isJson;
-    document.querySelectorAll('[data-tab-file]').forEach((tab) => {
-      tab.setAttribute('aria-selected', String(tab.getAttribute('data-tab-file') === fileKey));
-    });
-    document.querySelectorAll('[data-open-file]').forEach((item) => {
-      item.classList.toggle('is-active', item.getAttribute('data-open-file') === fileKey);
-    });
-  }
-
-  document.querySelectorAll('[data-open-file]').forEach((btn) => {
-    btn.addEventListener('click', () => openEditorFile(btn.getAttribute('data-open-file')));
-  });
-  document.querySelectorAll('[data-tab-file]').forEach((btn) => {
-    btn.addEventListener('click', () => openEditorFile(btn.getAttribute('data-tab-file')));
-  });
-  document.querySelectorAll('[data-quick-open]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      openEditorFile(btn.getAttribute('data-quick-open'));
-      closeAllStagePopovers();
-    });
-  });
-
-  filesBtn?.addEventListener('click', () => {
-    if (!explorer) return;
-    const nextVisible = explorer.hidden;
-    explorer.hidden = !nextVisible;
-    filesBtn.setAttribute('aria-pressed', String(nextVisible));
-  });
-
-  function togglePopover(pop, trigger, attrName) {
-    const willOpen = pop ? pop.hidden : false;
-    closeAllStagePopovers();
-    if (pop && willOpen) {
-      pop.hidden = false;
-      trigger?.setAttribute(attrName, 'true');
-    }
-  }
-
-  nm2SearchBtn?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    togglePopover(quickPop, nm2SearchBtn, 'aria-expanded');
-  });
-
-  nm2FindBtn?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    togglePopover(quickPop, nm2FindBtn, 'aria-pressed');
-  });
-
-  nm2GearBtn?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    togglePopover(prefsPop, nm2GearBtn, 'aria-expanded');
-  });
-
-  nm2DevBtn?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    togglePopover(devPop, nm2DevBtn, 'aria-pressed');
-  });
-
-  outBtn?.addEventListener('click', () => {
-    activateStageStep(3);
-  });
-
-  jumpProBtn?.addEventListener('click', () => {
-    closeAllStagePopovers();
-    document.getElementById('pro-cli')?.scrollIntoView({ behavior: 'smooth' });
-  });
-
-  // 设备弹层烧录通道切换
-  const probeSegBtns = Array.from(document.querySelectorAll('#nm2-probe-seg button[data-probe]'));
-  const probeStatus = document.getElementById('nm2-probe-status');
-  const statusProbe = document.getElementById('nm2-status-probe');
-
-  probeSegBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const probe = btn.dataset.probe || 'ST-LINK V2';
-      probeSegBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-      if (probe === '串口 ISP') {
-        if (probeStatus) probeStatus.textContent = 'USART1 115200 bps 就绪';
-        if (statusProbe) statusProbe.textContent = '串口 ISP 已就绪';
-      } else {
-        if (probeStatus) probeStatus.textContent = 'SWD 4.0 MHz 在线';
-        if (statusProbe) statusProbe.textContent = 'ST-LINK V2 已就绪';
+      busy = null;
+      row.className = 'nm-log-ok';
+      action.disabled = false;
+      icon.innerHTML = ACTION_ICONS[mode];
+      action.classList.remove('is-busy');
+      if (mode !== 'build') {
+        led.classList.toggle('steady', write);
+        led.classList.add('active');
+        rtt.textContent = write ? 'GPIOC · PC13 = LOW' : '[00:00.500] LED ON\n[00:01.000] LED OFF\n[00:01.500] LED ON';
       }
-    });
-  });
-
-  // clangd 点击补全与还原
-  function resetClangdState() {
-    if (activeCodeSpan) {
-      activeCodeSpan.innerHTML =
-        '    <span class="tok-f">HAL_GPIO_Tog</span><span style="border-left: 2px solid var(--nd-blue); margin-left: 1px;">&nbsp;</span>';
     }
-    if (clangdBox) clangdBox.hidden = false;
+    append();
   }
-
-  function applyClangdCompletion(kind = 'toggle') {
-    if (!activeCodeSpan) return;
-    const expr =
-      kind === 'write'
-        ? '<span class="tok-f">HAL_GPIO_WritePin</span>(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);'
-        : '<span class="tok-f">HAL_GPIO_TogglePin</span>(GPIOC, GPIO_PIN_13);';
-    activeCodeSpan.innerHTML = `    ${expr} <button type="button" class="nm-mini-pill" id="nm2-undo-complete" style="margin-left: 8px; padding: 0 6px; font-family: var(--font-sans); font-size: 11px;">↺ 重试补全</button>`;
-    if (clangdBox) clangdBox.hidden = true;
-    document.getElementById('nm2-undo-complete')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      resetClangdState();
-    });
+  let longPress;
+  let openedByPress = false;
+  function openFan() {
+    closePopovers();
+    fan.hidden = false;
+    action.classList.add('is-open');
+    action.setAttribute('aria-expanded', 'true');
   }
-
-  completeBtn?.addEventListener('click', () => applyClangdCompletion('toggle'));
-  document.querySelectorAll('[data-complete-alt]').forEach((btn) => {
-    btn.addEventListener('click', () => applyClangdCompletion('write'));
+  action.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    openedByPress = false;
+    longPress = setTimeout(() => { openedByPress = true; openFan(); }, 480);
   });
-
-  // 1:1 左下角 44px 圆钮（短按执行、长按 480ms 或右键展开 76px 三圆弧、圆弧仅切换模式不直接执行）
-  let longPressTimer = 0;
-  let openedByLongPress = false;
-
-  function openRadialFan() {
-    closeAllStagePopovers();
-    if (fanMenu) fanMenu.hidden = false;
-    nm2ActionBtn?.classList.add('is-open');
+  for (const event of ['pointerup', 'pointerleave', 'pointercancel']) {
+    action.addEventListener(event, () => clearTimeout(longPress));
   }
-
-  function setStagePrimaryAction(action) {
-    if (!nm2ActionBtn || !nm2ActionSvg) return;
-    nm2ActionBtn.dataset.action = action;
-    nm2ActionSvg.innerHTML = ACTION_ICONS[action] || ACTION_ICONS.run;
-    fanMenu?.querySelectorAll('.nm-fan-circle').forEach((circle) => {
-      circle.setAttribute('aria-checked', String(circle.getAttribute('data-action') === action));
-    });
-  }
-
-  nm2ActionBtn?.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    openedByLongPress = false;
-    window.clearTimeout(longPressTimer);
-    longPressTimer = window.setTimeout(() => {
-      openedByLongPress = true;
-      openRadialFan();
-    }, 480);
-  });
-
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach((evt) => {
-    nm2ActionBtn?.addEventListener(evt, () => {
-      window.clearTimeout(longPressTimer);
-    });
-  });
-
-  nm2ActionBtn?.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    openRadialFan();
-  });
-
-  nm2ActionBtn?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (openedByLongPress) {
-      openedByLongPress = false;
-      return;
-    }
-    if (fanMenu && !fanMenu.hidden) {
-      closeAllStagePopovers();
-      return;
-    }
-    applyClangdCompletion('toggle');
-    activateStageStep(3);
-  });
-
-  fanMenu?.querySelectorAll('.nm-fan-circle').forEach((circle) => {
-    circle.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const nextAction = circle.getAttribute('data-action') || 'run';
-      setStagePrimaryAction(nextAction);
-      closeAllStagePopovers();
-    });
-  });
-
-  fanTrigger?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (fanMenu && !fanMenu.hidden) {
-      closeAllStagePopovers();
-    } else {
-      openRadialFan();
+  action.addEventListener('contextmenu', (event) => { event.preventDefault(); openFan(); });
+  action.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      openFan();
+      fan.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
     }
   });
-
-  runTrigger?.addEventListener('click', () => {
-    applyClangdCompletion('toggle');
-    activateStageStep(3);
+  action.addEventListener('click', () => {
+    if (openedByPress) { openedByPress = false; return; }
+    if (!fan.hidden) closePopovers();
+    else run();
   });
-
-  // ---------- 3.7 步骤 03 底部面板三标签切换与重放 ----------
-  const bottomTabs = Array.from(document.querySelectorAll('[data-b-tab]'));
-  const bottomPanes = {
-    build: document.getElementById('nm3-bpane-build'),
-    rtt: document.getElementById('nm3-bpane-rtt'),
-    size: document.getElementById('nm3-bpane-size'),
-  };
-
-  function activateBottomTab(key) {
-    bottomTabs.forEach((t) => {
-      t.setAttribute('aria-selected', String(t.getAttribute('data-b-tab') === key));
-    });
-    Object.entries(bottomPanes).forEach(([k, pane]) => {
-      if (pane) pane.hidden = k !== key;
-    });
-  }
-
-  bottomTabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      if (isAutoplaying) stopAutoplay();
-      activateBottomTab(tab.getAttribute('data-b-tab') || 'build');
-    });
-  });
-
-  document.getElementById('nm3-replay-btn')?.addEventListener('click', () => {
-    if (isAutoplaying) stopAutoplay();
-    runStep3FlashSequence();
-  });
-
-  nm3ActionBtn?.addEventListener('click', () => {
-    if (isAutoplaying) stopAutoplay();
-    runStep3FlashSequence();
-  });
-
-  // ---------- 3.8 一键自动演示三步全流程 ----------
-  function startAutoplay() {
-    stopAutoplay();
-    isAutoplaying = true;
-    if (autoplayBtn) {
-      autoplayBtn.classList.add('is-playing');
-      autoplayBtn.setAttribute('aria-pressed', 'true');
-    }
-    if (autoplayIcon) autoplayIcon.textContent = '■';
-    if (autoplayLabel) autoplayLabel.textContent = '演示中（点击停止）';
-
-    resetClangdState();
-    openEditorFile('main');
-    activateStageStep(1, { fromAutoplay: true });
-
-    const step2Delay = prefersReducedMotion() ? 600 : 1700;
-    const completeDelay = prefersReducedMotion() ? 1100 : 3000;
-    const fanDelay = prefersReducedMotion() ? 1500 : 4100;
-    const step3Delay = prefersReducedMotion() ? 2000 : 5300;
-    const finishDelay = prefersReducedMotion() ? 2400 : 6800;
-
-    autoplayTimers.push(
-      window.setTimeout(() => {
-        activateStageStep(2, { fromAutoplay: true });
-      }, step2Delay)
-    );
-
-    autoplayTimers.push(
-      window.setTimeout(() => {
-        applyClangdCompletion('toggle');
-      }, completeDelay)
-    );
-
-    autoplayTimers.push(
-      window.setTimeout(() => {
-        openRadialFan();
-      }, fanDelay)
-    );
-
-    autoplayTimers.push(
-      window.setTimeout(() => {
-        activateStageStep(3, { fromAutoplay: true, animateFlash: true });
-      }, step3Delay)
-    );
-
-    autoplayTimers.push(
-      window.setTimeout(() => {
-        stopAutoplay();
-        if (autoplayLabel) autoplayLabel.textContent = '重新演示';
-      }, finishDelay)
-    );
-  }
-
-  autoplayBtn?.addEventListener('click', () => {
-    if (isAutoplaying) {
-      stopAutoplay();
-    } else {
-      startAutoplay();
-    }
-  });
-
-  heroAutoplayCta?.addEventListener('click', () => {
-    document.getElementById('stage-anchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    startAutoplay();
-  });
+  const choices = fan.querySelectorAll('button');
+  choices.forEach((choice) => choice.addEventListener('click', () => {
+    const mode = choice.dataset.action;
+    openedByPress = false;
+    action.dataset.action = mode;
+    const label = { build: '编译', flash: '烧录', run: '运行' }[mode];
+    action.title = '点击模拟' + label + '，长按或右键切换模式';
+    action.setAttribute('aria-label', '模拟' + label + '，长按、右键或按上方向键切换模式');
+    icon.innerHTML = ACTION_ICONS[mode];
+    choices.forEach((item) => item.setAttribute('aria-checked', String(item === choice)));
+    closePopovers();
+    action.focus({ preventScroll: true });
+  }));
 }
 
 /* ==================== 4. Bento 三圆弧交互沙盒 ==================== */
@@ -888,13 +564,10 @@ function setupArchAndTerminal() {
 function boot() {
   hydrateSiteConfig();
   setupNavigation();
-  setupMonumentalStage();
+  setupStudio();
   setupBentoArcSandbox();
   setupArchAndTerminal();
 
-  requestAnimationFrame(() => {
-    document.documentElement.classList.add('m-entered');
-  });
 }
 
 if (document.readyState === 'loading') {
