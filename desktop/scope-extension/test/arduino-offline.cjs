@@ -188,3 +188,27 @@ test('file locks do not fail cleanup or cause unrelated downloads to be deleted'
     lock.mock.restore();
     assert.equal(await f.reclaim(), item.size);
 });
+
+for (const action of ['release', 'replace', 'cancel']) {
+    test('reclamation rechecks both archive identities after a temporary lock: ' + action, async t => {
+        const f = await fixture(t);
+        await f.seed();
+        const item = f.manifest.files.at(-1), archive = path.join(f.home, item.target);
+        const controller = new AbortController(), unlink = fs.unlink;
+        let calls = 0;
+        t.mock.method(fs, 'unlink', async name => {
+            if (name !== archive || ++calls !== 1) { return unlink(name); }
+            if (action === 'replace') {
+                await fs.rename(archive, archive + '.original');
+                await fs.writeFile(archive, Buffer.alloc(item.size, 77));
+            }
+            if (action === 'cancel') { controller.abort(); }
+            throw Object.assign(new Error('temporary lock'), { code: 'EPERM' });
+        });
+        await f.reclaim(controller.signal);
+        assert.equal(calls, action === 'release' ? 2 : 1);
+        if (action === 'release') { await assert.rejects(fs.stat(archive), { code: 'ENOENT' }); }
+        else if (action === 'replace') { assert.deepEqual(await fs.readFile(archive), Buffer.alloc(item.size, 77)); }
+        else { assert.equal(hash(await fs.readFile(archive)), item.sha256); }
+    });
+}

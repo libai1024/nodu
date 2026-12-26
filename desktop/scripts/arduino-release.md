@@ -40,7 +40,7 @@ resources/arduino/offline/
 
 只回收当前主机清单中 `kind` 为 `cli` 或 `package` 的下载副本。回收前逐份核对随包原件和副本的大小、SHA-256 及文件身份。失败、取消、遇到链接或被占用时保留未回收的文件。保留库归档、用户索引、解压工具、工程、构建记录和其他下载。仿真导出从随包原件校验声明依赖，实际参与构建的工具仍校验安装内容。
 
-统计时分别记录安装器、首次安装峰值、成功后工作目录的字节数。清单归档大小之和是可减少的重复文件逻辑大小。安装器仍包含完整修复材料，首次准备和失效修复仍需临时空间。支持写时复制的卷上，逻辑大小与实际释放的磁盘块可能不同。
+验收统计安装器、安装完成和各次成功编译后的字节数。安装峰值需另行测量。清单归档大小之和是可减少的重复文件逻辑大小。安装器仍包含完整修复材料，首次准备和失效修复仍需临时空间。支持写时复制的卷上，逻辑大小与实际释放的磁盘块可能不同。
 
 Arduino CLI 的 profile 冷安装会另建临时索引目录并尝试联网。因此包内直接包含从已验证官方 Core ZIP 提取的源文件，以及根据同一官方索引生成的 `installed.json`，写入固定、与用户路径无关的 profile ID。其余工具归档由官方 CLI 解压安装。对于含有组件信息的发行包，派生的 installed.json 只包含本次所需和已验证的目标依赖。原始平台描述保持不变，未分组的老包使用完整依赖。其他芯片和额外调试工具不在本次验收范围。
 
@@ -58,6 +58,26 @@ node desktop/scripts/arduino-offline.e2e.cjs --bundles desktop/.tools/arduino-re
 node desktop/scripts/arduino-offline.e2e.cjs --bundles desktop/.tools/arduino-release --first esp32s3
 ```
 
+给上述两条验收命令加上 `--simulation`，会在临时工程中显式启用各自的仿真预设，编译两个目标后分别导出原构建并比对 ELF 和包摘要。单芯片切换到双芯片时，仅接受同一已验证发行清单逐字节推导出的 `installed.json` 扩展。导出沿用构建时的内容摘要，其他元数据、工具、Core 和工程文件仍参与校验。
+
+### Windows 完整版、基础版和 ESP32 离线包
+
+使用 GitHub 的 `Nodu Windows x64 offline release` 手动工作流。版本应等于仓库 `VERSION`。工作流提供以下选项。
+
+- `verify-only` 在干净的 Windows 环境安装两种版本、导入本地资源并编译，只保留七天的 JSON 验收报告。以 `ci/nodu-verify-` 开头的验证分支始终走此流程。
+- `full` 为默认值。在主分支生成完整安装器、对应源码和校验信息，供同一提交的草稿使用。
+- `full-and-base` 在主分支额外生成基础安装器和同版 ESP32 离线 ZIP。仅当两个安装验收都通过，文件摘要、版本、配置和提交一致，并且已有匹配提交的草稿时才附加文件。不会发布草稿或替换同名附件。
+
+从同一次干净、已通过发行校验的完整版便携目录生成本地配套文件时，在 Windows 的 `desktop` 目录执行以下命令。需要设置 `NODU_NSIS`，并为生成结果准备空目录。
+
+```powershell
+python scripts/windows-esp32-pack.py --portable dist/Nodu-win32-x64 --output dist/split
+node scripts/package-windows-installer.cjs --portable dist/split/Nodu-Base-win32-x64
+```
+
+完整安装默认位于 `D:\Nodu`，基础安装位于 `D:\Nodu-Base`，各自拥有独立的 Data 和卸载项。只使用 STM32 时可以单独安装基础版。需要 ESP32 时，在“设置 → Arduino 存储”选择本版对应的 `Nodu-<版本>-esp32-win32-x64.zip`，无需解压。导入校验完成后再准备目标或打开工程。用户下载的 ZIP 与受管副本相互独立，导入成功后可以自行移走下载件。安装完整版的用户无需再次导入。
+
+安装目录、Data、原始下载和安装过程占用的临时文件应分别计算。体积报告记录各阶段结束时的逻辑字节数，无法据此推断峰值或文件系统实际分配块数。卸载时会保留 Data 和未知文件。重新安装前请核对目录与已有数据。
 
 ## Apple Silicon
 

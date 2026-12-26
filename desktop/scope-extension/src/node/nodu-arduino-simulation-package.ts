@@ -9,12 +9,17 @@ import { readArduinoLibraryProfile } from './nodu-arduino-libraries';
 import { readArduinoFlashPlan } from './nodu-arduino-upload';
 import { installedArduinoCore } from './nodu-arduino-boards';
 import { ArduinoOfflineBundle, bundledArduinoArchive } from './nodu-arduino-offline';
+import { isArduinoTarget, planArduinoTarget } from './nodu-arduino-target';
+
+const coreProfile = Symbol('verified Arduino Core metadata');
+interface FileIdentity { readonly sha256: string; readonly size: number }
 
 export interface ArduinoSimulationDependency {
     provider: 'core' | 'tool' | 'library' | 'local'; name: string; version: string;
     /** Trusted resolver output, never a path supplied by an imported manifest. */
     path: string; kind: 'tree' | 'file'; license: string;
     url?: string; expectedSha256?: string; relationship: string;
+    readonly [coreProfile]?: { readonly original: FileIdentity; readonly expanded: FileIdentity };
 }
 export interface ArduinoSimulationInputs {
     projectPath: string; dependencies: ArduinoSimulationDependency[];
@@ -59,14 +64,25 @@ const excluded = /^(?:\.git|\.nodu|\.theia|\.vscode|build|node_modules)$/;
 export async function discoverArduinoSimulationDependencies(home: string, projectPath: string, cliPath: string,
     offline?: ArduinoOfflineBundle): Promise<ArduinoSimulationDependency[]> {
     const project = await readArduinoProject(projectPath), profile = await readArduinoLibraryProfile(project.path);
-    if (!['esp32c3', 'esp32s3'].includes(project.chip) || project.coreVersion !== '3.3.12') { fail('仅支持固定版本的 C3/S3 Arduino 工程。'); }
+    if (!isArduinoTarget(project.chip) || project.coreVersion !== '3.3.12') { fail('仅支持固定版本的 C3/S3 Arduino 工程。'); }
     const core = await installedArduinoCore(home, project.coreVersion); if (!core) { fail('请先准备固定版本的 Arduino 环境。'); }
-    const metadata = JSON.parse((await readFile(join(core, 'installed.json'))).toString('utf8'));
+    const installed = await readFile(join(core, 'installed.json'));
+    let projection: ArduinoSimulationDependency[typeof coreProfile];
+    if (offline?.manifest.components) {
+        // Pin the exact descriptor used for this build. Only the same release's
+        // verified single -> dual target expansion can stand in for it on export.
+        const single = await planArduinoTarget(offline, project.chip, []);
+        const both = await planArduinoTarget(offline, project.chip, ['esp32c3', 'esp32s3']);
+        if (!installed.equals(single.profile.bytes) && !installed.equals(both.profile.bytes)) { fail('Core 安装记录与离线清单不匹配。'); }
+        projection = Object.freeze({ original: Object.freeze({ sha256: sha(installed), size: installed.length }),
+            expanded: Object.freeze({ sha256: sha(both.profile.bytes), size: both.profile.bytes.length }) });
+    }
+    const metadata = JSON.parse(installed.toString('utf8'));
     const pack = metadata.packages?.find((p: { name?: string }) => p.name === 'esp32');
     const platform = pack?.platforms?.find((p: { version?: string }) => p.version === project.coreVersion);
     if (!platform || !Array.isArray(platform.toolsDependencies) || !(await readFile(join(core, 'platform.txt'))).toString('utf8').includes('\nversion=3.3.12\n')) { fail('Core 安装记录无效。'); }
     const result: ArduinoSimulationDependency[] = [{ provider: 'core', name: 'esp32:esp32', version: project.coreVersion, path: core, kind: 'tree',
-        license: 'NOASSERTION; see licenseFiles', url: platform.url, relationship: 'selected-platform-installed-content' },
+        [coreProfile]: projection, license: 'NOASSERTION; see licenseFiles', url: platform.url, relationship: 'selected-platform-installed-content' },
     { provider: 'tool', name: 'arduino-cli', version: '1.5.1', path: await fs.realpath(cliPath), kind: 'file', license: 'NOASSERTION; installed CLI license review required', relationship: 'selected-build-executable; version must be verified by service' }];
     const internal = join(home, 'data', 'internal'), folders = await fs.readdir(internal);
     const selected = new Set([project.chip === 'esp32c3' ? 'esp-rv32' : 'esp-x32', `${project.chip}-libs`, 'esptool_py']);
@@ -176,13 +192,13 @@ async function sourceFiles(root: string, signal?: AbortSignal): Promise<Map<stri
 }
 
 /** Streaming content identity. Tool-package symlinks are recorded and must resolve within that package. */
-async function dependencyIdentity(input: ArduinoSimulationDependency, signal?: AbortSignal): Promise<JsonRecord> {
+async function dependencyIdentity(input: ArduinoSimulationDependency, signal: AbortSignal | undefined, phase: 'capture' | 'export'): Promise<JsonRecord> {
     stop(signal);
     if (!['core', 'tool', 'library', 'local'].includes(input.provider) || !input.name || !input.version || !input.license
         || !input.relationship || !isAbsolute(input.path) || !['tree', 'file'].includes(input.kind)) { fail('依赖证据不完整。'); }
     const root = await fs.realpath(input.path), entries: [string, unknown][] = [], licenses: JsonRecord[] = [];
     let count = 0, total = 0;
-    const hashFile = async (file: string): Promise<{ sha256: string; size: number }> => {
+    const hashFile = async (file: string): Promise<FileIdentity> => {
         stop(signal); const before = await fs.stat(file);
         if (!before.isFile() || before.size > 4 * 1024 ** 3 || ++count > 150_000 || (total += before.size) > 32 * 1024 ** 3) { fail('依赖超出内容校验范围。'); }
         const hash = createHash('sha256');
@@ -202,7 +218,14 @@ async function dependencyIdentity(input: ArduinoSimulationDependency, signal?: A
                 entries.push([key, { type: 'symlink', target: await fs.readlink(path), ...identity }]);
             } else if (stat.isDirectory()) { await walk(path, depth + 1); }
             else if (stat.isFile()) {
-                const identity = await hashFile(path); entries.push([key, { type: 'file', ...identity }]);
+                let identity = await hashFile(path);
+                const profile = key === 'installed.json' && input.provider === 'core' && input[coreProfile];
+                if (profile && identity.sha256 !== profile.original.sha256) {
+                    if (phase !== 'export' || identity.sha256 !== profile.expanded.sha256) { fail('依赖内容已修改，请重新编译。'); }
+                    total += profile.original.size - identity.size;
+                    identity = profile.original;
+                }
+                entries.push([key, { type: 'file', ...identity }]);
                 if (licenses.length < 32 && /^(?:LICENSE|LICENCE|COPYING|NOTICE)(?:[.-]|$)/i.test(name)) { licenses.push({ path: key, ...identity }); }
             } else { fail('依赖包含非普通文件。'); }
         }
@@ -235,12 +258,20 @@ export async function captureArduinoSimulationInputs(input: ArduinoSimulationInp
     for (const dependency of request.dependencies) {
         const key = `${dependency.provider}:${dependency.name}@${dependency.version}`;
         if (seen.has(key)) { fail('依赖证据重复。'); } seen.add(key);
-        locks.push(await dependencyIdentity(dependency, request.signal));
+        locks.push(await dependencyIdentity(dependency, request.signal, 'capture'));
     }
     locks.sort((a, b) => String(a.provider + ':' + a.name).localeCompare(String(b.provider + ':' + b.name)));
     if (before !== await arduinoInputDigest(project.path)) { fail('准备导出快照期间源码已修改。'); }
     const snapshot = Object.freeze({ id: randomUUID(), inputDigest: before, dependencyDigest: sha(JSON.stringify(locks)) });
     snapshots.set(snapshot, { request, project, sources, sourceDigest: digestFiles(sources), locks }); return snapshot;
+}
+
+export async function verifyArduinoSimulationDependencies(snapshot: ArduinoSimulationSnapshot, signal?: AbortSignal): Promise<void> {
+    const state = snapshots.get(snapshot); if (!state) { fail('缺少本次编译前的依赖快照，请重新编译。'); }
+    const actual: JsonRecord[] = [];
+    for (const dependency of state.request.dependencies) { actual.push(await dependencyIdentity(dependency, signal, 'export')); }
+    actual.sort((a, b) => String(a.provider + ':' + a.name).localeCompare(String(b.provider + ':' + b.name)));
+    if (sha(JSON.stringify(actual)) !== snapshot.dependencyDigest) { fail('依赖内容已修改，请重新编译。'); }
 }
 
 /** Exactly the service's artifact fingerprint, independently recomputed for this resolved directory. */
@@ -305,12 +336,7 @@ export async function createArduinoSimulationPackage(request: ArduinoSimulationE
         if (current.fqbn !== project.fqbn || current.chip !== project.chip || await arduinoInputDigest(project.path) !== built.digest
             || digestFiles(await sourceFiles(project.path, request.signal)) !== state.sourceDigest) { fail('源码已修改，请重新编译后导出。'); }
         if (await arduinoSimulationArtifactDigest(built.directory) !== built.artifacts) { fail('编译产物已修改，请重新编译。'); }
-        if (dependencies) {
-            const actual: JsonRecord[] = [];
-            for (const dependency of state.request.dependencies) { actual.push(await dependencyIdentity(dependency, request.signal)); }
-            actual.sort((a, b) => String(a.provider + ':' + a.name).localeCompare(String(b.provider + ':' + b.name)));
-            if (sha(JSON.stringify(actual)) !== request.snapshot.dependencyDigest) { fail('依赖内容已修改，请重新编译。'); }
-        }
+        if (dependencies) { await verifyArduinoSimulationDependencies(request.snapshot, request.signal); }
         stop(request.signal);
     };
     await guard(true);

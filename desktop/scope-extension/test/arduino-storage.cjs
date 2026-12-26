@@ -12,7 +12,8 @@ const { NoduArduinoServer } = require('../lib/node/nodu-arduino-server');
 const { arduinoBuildPath } = require('../lib/node/nodu-arduino-project');
 const { installArduinoCli } = require('../lib/node/nodu-arduino-toolchain');
 const { createSourceProject, parseProjectRequest } = require('../lib/node/nodu-project-generator');
-const { captureArduinoSimulationInputs, discoverArduinoSimulationDependencies } = require('../lib/node/nodu-arduino-simulation-package');
+const { captureArduinoSimulationInputs, discoverArduinoSimulationDependencies,
+    verifyArduinoSimulationDependencies } = require('../lib/node/nodu-arduino-simulation-package');
 
 const host = `${process.platform}-${process.arch}`, suffix = process.platform === 'win32' ? '.exe' : '';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -191,6 +192,34 @@ async function targets(t) {
     return { ...f, c3: f.request, s3: { path: project.path, operationId: 's3' } };
 }
 for (const first of ['c3', 's3']) {
+    test(first + ' simulation lock accepts only the verified peer expansion, with original build evidence', async t => {
+        const f = await targets(t), server = f.start(), projectPath = f[first].path, yaml = join(projectPath, 'sketch.yaml');
+        await fs.writeFile(yaml, (await fs.readFile(yaml, 'utf8')).replace(/    libraries:[\s\S]*/, '    libraries: []\n'));
+        assert.ok((await server.prepare(f[first])).ok);
+        await fs.mkdir(join(f.home, 'data/internal/esp32_esptool_py_1_hash'));
+        const file = join(f.home, core, 'installed.json'), single = await fs.readFile(file);
+        const discover = () => discoverArduinoSimulationDependencies(f.home, projectPath, server.binary(), f.offline);
+        const capture = dependencies => captureArduinoSimulationInputs({ projectPath, dependencies,
+            producerVersion: '2.1.0', cliVersion: '1.5.1', coreVersion: '3.3.12', idfVersion: '5.5.5' });
+        const deps = await discover(), snapshot = await capture(deps), original = snapshot.dependencyDigest;
+        await verifyArduinoSimulationDependencies(snapshot);
+        assert.ok((await server.prepare(f[first === 'c3' ? 's3' : 'c3'])).ok);
+        const both = await fs.readFile(file);
+        assert.notDeepEqual(single, both);
+        await verifyArduinoSimulationDependencies(snapshot);
+        assert.equal(snapshot.dependencyDigest, original);
+        await assert.rejects(capture(deps), /依赖内容已修改/);
+        const expanded = await capture(await discover());
+        await fs.appendFile(file, ' ');
+        await assert.rejects(verifyArduinoSimulationDependencies(snapshot), /依赖内容已修改/);
+        await assert.rejects(discover(), /安装记录与离线清单不匹配/);
+        await fs.writeFile(file, single);
+        await assert.rejects(verifyArduinoSimulationDependencies(expanded), /依赖内容已修改/);
+        await fs.writeFile(file, both);
+        await fs.appendFile(join(f.home, core, 'platform.txt'), ' ');
+        await assert.rejects(verifyArduinoSimulationDependencies(snapshot), /依赖内容已修改/);
+    });
+
     test('first ' + first + ' install stages only its target, peer adds two packages, restart uses neither', async t => {
         const f = await targets(t), other = first === 'c3' ? 's3' : 'c3';
         const tools = { c3: ['esp-rv32.zip', 'esp32c3-libs.zip'], s3: ['esp-x32.zip', 'esp32s3-libs.zip'] };

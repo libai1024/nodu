@@ -32,6 +32,15 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
     }
     const stages = [], projects = new Map();
     const report = { first, offlineArchives: archives.report, stages };
+    async function openProject(chip) {
+        if (!projects.has(chip)) {
+            const generated = await createSourceProject(parseProjectRequest({
+                parent: process.env.NODU_PROJECTS_DIR, name: 'Hello_' + chip, chip, framework: 'arduino', template: 'hello'
+            }));
+            projects.set(chip, generated.path);
+        }
+        return projects.get(chip);
+    }
     if (packFile) {
         const service = new RecordedService();
         try {
@@ -39,6 +48,13 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
             assert.equal(before.bundle, 'import');
             assert.equal(before.pack.name, path.basename(packFile));
             assert.equal(before.pack.size, fs.statSync(packFile).size);
+            const project = await openProject(first), sketch = path.join(project, path.basename(project) + '.ino');
+            const original = fs.readFileSync(sketch);
+            const pending = await service.inspect(project);
+            assert.equal(pending.ready, false);
+            assert.equal(pending.missingPack, before.pack.name);
+            assert.equal(pending.chip, first);
+            assert.ok(pending.boardName && pending.monitor.baud);
             await assert.rejects(service.maintain({ kind: 'prepare', chip: first, operationId: 'missing' }),
                 error => error.message.includes(before.pack.name));
             assert.equal(archives.report.samples.length, 0, 'Cannot run CLI without a pack');
@@ -47,21 +63,18 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
             assert.equal(after.bundle, 'available');
             assert.equal(after.pack.installed, true);
             assert.equal(after.pack.bytes, archives.report.bytes + 64);
+            assert.equal(archives.report.samples.length, 0, 'Importing must not run CLI');
+            assert.deepEqual(fs.readFileSync(sketch), original);
+            report.missingPack = pending.missingPack;
             report.imported = after.pack;
         } finally { await service.onStop(); }
     }
     for (const chip of [first, first === 'esp32c3' ? 'esp32s3' : 'esp32c3', first]) {
         current = chip;
         const service = new RecordedService();
-        const repeat = projects.has(chip);
+        const repeat = stages.some(stage => stage.chip === chip);
         try {
-            if (!repeat) {
-                const generated = await createSourceProject(parseProjectRequest({
-                    parent: process.env.NODU_PROJECTS_DIR, name: 'Hello_' + chip, chip, framework: 'arduino', template: 'hello'
-                }));
-                projects.set(chip, generated.path);
-            }
-            const project = projects.get(chip);
+            const project = await openProject(chip);
             if (first === 'esp32s3' && !repeat) {
                 assert.equal((await service.inspect(project)).ready, true);
                 archives.afterSuccess('opened-' + chip);

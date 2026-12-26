@@ -2,6 +2,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, promises as fs, type Stats } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { debuglog } from 'node:util';
 import { checkedArduinoFile, digest, relative, repair } from './nodu-arduino-files';
 import { ArduinoPack, installedArduinoPack, MissingArduinoPack, optionalArduinoPack, PackSource } from './nodu-arduino-pack';
 import { arduinoResources } from './nodu-arduino-paths';
@@ -82,6 +84,8 @@ export async function readBundledProfile({ root, manifest }: ArduinoOfflineBundl
 
 const unchanged = (before: Stats, after: Stats): boolean => after.isFile() && before.dev === after.dev && before.ino === after.ino
     && before.size === after.size && before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs && before.nlink === after.nlink;
+const trace = debuglog('nodu-arduino');
+const busyFile = (code?: string): boolean => code === 'EBUSY' || code === 'EPERM' || code === 'EACCES';
 
 /** Reclaim only byte-identical, recoverable downloads after a successful profile install.
  * Neither seed receipts nor an installed-tool stamp authorize deleting an arbitrary file. */
@@ -92,21 +96,41 @@ export async function reclaimArduinoArchives(home: string, manifest: ArduinoOffl
     for (const file of manifest.files) {
         if (signal.aborted) { break; }
         if (!isArchive(file) || !file.target) { continue; }
-        try {
-            const target = await checkedArduinoFile(home, file.target, false);
-            const copy = await fs.lstat(target);
-            if (!copy.isFile() || copy.size !== file.size || copy.nlink !== 1) { continue; }
-            const source = await bundledArduinoArchive(root, manifest.host, file, packSource);
-            const original = await fs.lstat(source);
-            if (!original.isFile() || (original.dev === copy.dev && original.ino === copy.ino)) { continue; }
-            if (await digest(source, signal) !== file.sha256 || await digest(target, signal) !== file.sha256) { continue; }
-            // Check both paths again without the seed pass's directory cache, especially
-            // after a long compiler ZIP read. Never delete through a replaced parent.
-            if (!unchanged(original, await fs.lstat(await bundledArduinoArchive(root, manifest.host, file, packSource)))
-                || !unchanged(copy, await fs.lstat(await checkedArduinoFile(home, file.target, false))) || signal.aborted) { continue; }
-            await fs.unlink(target);
-            bytes += copy.size;
-        } catch { /* Missing, in use or no longer verifiable. Retry on a later successful operation. */ }
+        let verified: { original: Stats; copy: Stats } | undefined;
+        // A Windows reader may release a large archive shortly after the CLI exits.
+        // Every retry must resolve both paths again, without cached directory checks.
+        for (const wait of [0, 75, 200, 500, 1000]) {
+            let step = 'copy';
+            try {
+                if (wait) { await delay(wait, undefined, { signal }); }
+                const target = await checkedArduinoFile(home, file.target, false), copy = await fs.lstat(target);
+                if (!copy.isFile() || copy.size !== file.size || copy.nlink !== 1) { trace('keeping %s (copy metadata)', file.path); break; }
+                step = 'source';
+                const source = await bundledArduinoArchive(root, manifest.host, file, packSource), original = await fs.lstat(source);
+                if (!original.isFile() || (original.dev === copy.dev && original.ino === copy.ino)) { trace('keeping %s (same file)', file.path); break; }
+                if (!verified) {
+                    step = 'digest';
+                    if (await digest(source, signal) !== file.sha256 || await digest(target, signal) !== file.sha256) {
+                        trace('keeping %s (digest mismatch)', file.path); break;
+                    }
+                    verified = { original, copy };
+                }
+                step = 'recheck';
+                if (!unchanged(verified.original, await fs.lstat(await bundledArduinoArchive(root, manifest.host, file, packSource)))
+                    || !unchanged(verified.copy, await fs.lstat(await checkedArduinoFile(home, file.target, false))) || signal.aborted) {
+                    trace('keeping %s (identity changed or cancelled)', file.path); break;
+                }
+                step = 'unlink';
+                await fs.unlink(target);
+                bytes += copy.size;
+                trace('reclaimed %s', file.path);
+                break;
+            } catch (error) {
+                const code = (error as NodeJS.ErrnoException).code;
+                if (code !== 'ENOENT') { trace('archive %s at %s (%s)', file.path, step, code ?? 'unverified'); }
+                if (!busyFile(code) || signal.aborted) { break; }
+            }
+        }
     }
     return bytes;
 }

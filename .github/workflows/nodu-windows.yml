@@ -8,6 +8,15 @@ on:
         required: true
         default: '2.1.0'
         type: string
+      delivery:
+        description: Windows packages (only main can attach to a matching draft)
+        required: true
+        default: full
+        type: choice
+        options:
+          - full
+          - full-and-base
+          - verify-only
 
 permissions:
   contents: read
@@ -103,6 +112,8 @@ jobs:
       - name: Package production Theia and Electron
         run: npm run package:electron -- --arch x64
       - name: Create and install the single-file offline installer
+        env:
+          NODE_DEBUG: nodu-arduino
         run: |
           node scripts/package-windows-installer.cjs --portable dist/Nodu-win32-x64
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -127,7 +138,9 @@ jobs:
           if ($proc.ExitCode -or !(Test-Path $report)) { throw "Installed C3/S3 compilation failed ($($proc.ExitCode))" }
           Get-Content $report >> $env:GITHUB_STEP_SUMMARY
       - name: Build and verify the base installer and local ESP32 import
-        if: github.ref != 'refs/heads/main'
+        if: github.ref != 'refs/heads/main' || inputs.delivery != 'full'
+        env:
+          NODE_DEBUG: nodu-arduino
         run: |
           # Only discard the full installation created above on this disposable runner.
           $full = Get-Content 'D:\NoduTest\resources\app\build-info.json' -Raw | ConvertFrom-Json
@@ -174,8 +187,8 @@ jobs:
             foreach ($rule in $rules) { Remove-NetFirewallRule -InputObject $rule }
           }
           Get-Content $report >> $env:GITHUB_STEP_SUMMARY
-      - name: Keep just the verification report for test branches
-        if: "!cancelled() && github.ref != 'refs/heads/main' && hashFiles('desktop/dist/Nodu-*-win32-x64-space.json') != ''"
+      - name: Keep just the verification reports for validation runs
+        if: "!cancelled() && (github.ref != 'refs/heads/main' || inputs.delivery == 'verify-only') && hashFiles('desktop/dist/Nodu-*-win32-x64-space.json') != ''"
         uses: actions/upload-artifact@v4
         with:
           name: windows-verification
@@ -186,7 +199,7 @@ jobs:
             desktop/dist/Nodu-*-win32-x64-setup.manifest.json
             desktop/dist/Nodu-*-esp32-win32-x64.manifest.json
       - name: Keep the installer for diagnosis if installation checks fail
-        if: failure() && github.ref == 'refs/heads/main' && hashFiles('desktop/dist/Nodu-*-win32-x64-setup.manifest.json') != ''
+        if: failure() && github.ref == 'refs/heads/main' && (inputs.delivery == 'full' || inputs.delivery == 'full-and-base') && hashFiles('desktop/dist/Nodu-*-win32-x64-setup.manifest.json') != ''
         uses: actions/upload-artifact@v4
         with:
           name: windows-diagnostics-only
@@ -196,7 +209,7 @@ jobs:
             desktop/dist/Nodu-*-win32-x64-setup.*
             desktop/dist/Nodu-*-win32-x64-*-sources.zip
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && (inputs.delivery == 'full' || inputs.delivery == 'full-and-base')
         with:
           name: nodu-windows-x64
           compression-level: 0
@@ -205,11 +218,12 @@ jobs:
           path: |
             desktop/dist/Nodu-*-win32-x64-setup.*
             desktop/dist/Nodu-*-win32-x64-space.json
+            desktop/dist/Nodu-*-esp32-win32-x64.*
             desktop/dist/Nodu-*-win32-x64-*-sources.zip
 
   stage:
     name: Attach verified files to the matching draft
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (inputs.delivery == 'full' || inputs.delivery == 'full-and-base')
     needs: windows
     runs-on: ubuntu-latest
     permissions:
@@ -221,12 +235,25 @@ jobs:
       - name: Upload to an unpublished release only
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DELIVERY: ${{ inputs.delivery }}
         run: |
-          set -eu
-          file=$(echo Nodu-*-win32-x64-setup.manifest.json)
-          tag=v$(jq -r .version "$file")
-          test "$(jq -r .sourceCommit "$file")" = "$GITHUB_SHA"
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$VERSION"
+          verify_artifact() {
+            local stem="Nodu-$VERSION-$1" file="Nodu-$VERSION-$1.$2" profile="$3"
+            jq -e --arg sha "$GITHUB_SHA" --arg version "$VERSION" --arg profile "$profile" --arg file "$file" \
+              '.sourceCommit == $sha and .sourceDirty == false and .version == $version and .profile == $profile and
+               .targetPlatform == "win32-x64" and .artifact == $file' "$stem.manifest.json"
+            sha256sum -c "$stem.sha256"
+            test "$(sha256sum "$file" | cut -d' ' -f1)" = "$(jq -r .sha256 "$stem.manifest.json")"
+          }
+          verify_artifact win32-x64-setup exe full
+          if [[ "$DELIVERY" == 'full-and-base' ]]; then
+            verify_artifact base-win32-x64-setup exe base
+            verify_artifact esp32-win32-x64 zip esp32
+          fi
           gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish | jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha'
-          sha256sum -c Nodu-*-setup.sha256
           sha256sum Nodu-*-sources.zip > "Nodu-${tag#v}-win32-x64-sources.sha256"
           gh release upload "$tag" -R "$GITHUB_REPOSITORY" Nodu-*

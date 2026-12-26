@@ -15,7 +15,7 @@ const { createHash } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { parseArgs, promisify } = require('node:util');
 const { values } = parseArgs({ options: { worker: { type: 'boolean' }, root: { type: 'string' }, resources: { type: 'string' }, bundles: { type: 'string' },
-    first: { type: 'string', default: 'esp32c3' } }, allowPositionals: false });
+    first: { type: 'string', default: 'esp32c3' }, simulation: { type: 'boolean' } }, allowPositionals: false });
 const { measureSpace } = require('./arduino-space.cjs');
 assert.ok(['esp32c3', 'esp32s3'].includes(values.first));
 const extensionRequire = createRequire(path.resolve(__dirname, '../scope-extension/package.json'));
@@ -104,6 +104,7 @@ async function worker() {
         const { NoduArduinoServer } = require('../scope-extension/lib/node/nodu-arduino-server');
         const { NoduArduinoLanguageServer } = require('../scope-extension/lib/node/nodu-arduino-language');
         const { createSourceProject, parseProjectRequest } = require('../scope-extension/lib/node/nodu-project-generator');
+        const { ARDUINO_SIMULATION_PROFILES } = require('../scope-extension/lib/common/nodu-arduino-simulation-profiles');
         const yaml = extensionRequire('yaml');
         class RecordedService extends NoduArduinoServer {
             resolvedCli() { return super.binary(); }
@@ -134,6 +135,10 @@ async function worker() {
             currentChip = chip;
             const item = { chip, name: `offline_${chip}` }; report.cases.push(item);
             const generated = await createSourceProject(parseProjectRequest({ parent, name: item.name, chip, framework: 'arduino', template: 'hello' }));
+            if (values.simulation) {
+                const preset = ARDUINO_SIMULATION_PROFILES[chip];
+                await service.configure({ path: generated.path, fqbn: preset.fqbn, options: { ...preset.options } });
+            }
             const sketch = path.join(generated.path, `${item.name}.ino`);
             item.project = generated.path;
             const profileText = await fs.readFile(path.join(generated.path, 'sketch.yaml'), 'utf8');
@@ -180,10 +185,11 @@ async function worker() {
             await fs.copyFile(sketch, path.join(evidence, `${chip}.ino`));
             console.log(`${chip}: cold home compile with bundled tools and all 11 libraries`);
             const started = Date.now();
-            item.compile = await service.compile({ path: generated.path, operationId: `offline-${chip}` });
+            item.compile = await service.compile({ path: generated.path, operationId: `offline-${chip}`, simulation: values.simulation });
             item.elapsedMs = Date.now() - started;
             assert.equal(item.compile.ok, true, JSON.stringify(item.compile));
             assert.ok(item.compile.buildToken);
+            if (values.simulation) { assert.ok(item.compile.simulationReady, item.compile.simulationError); }
             item.cli = service.resolvedCli();
             archives.afterSuccess('compiled-' + chip);
             item.space = measureSpace(home, 'arduino');
@@ -204,9 +210,24 @@ async function worker() {
                 item.artifacts.push({ name, size: bytes.length, sha256: sha(bytes) });
             }
             item.ok = true; await saveReport();
-            // A fresh service instance must use Nodu's managed CLI without PATH or Homebrew.
-            service.onStop(); service = makeService();
+            if (!values.simulation) { await service.onStop(); service = makeService(); }
         }
+        if (values.simulation) {
+            // Keep the original in-memory build tokens alive across the peer install.
+            for (const item of report.cases) {
+                const destination = path.join(evidence, item.chip + '.esp-sim.zip');
+                console.log(item.chip + ': exporting the original build after installing both targets');
+                const result = await service.exportSimulation({ path: item.project, operationId: 'export-' + item.chip,
+                    buildToken: item.compile.buildToken, destination });
+                assert.ok(result.ok, result.error);
+                assert.equal(result.buildId, item.compile.buildToken);
+                assert.equal(result.elfSha256, item.compile.receipt.elfSha256);
+                assert.equal(result.packageSha256, sha(await fs.readFile(destination)));
+                item.simulation = result;
+            }
+            await service.onStop(); service = makeService();
+        }
+        // A fresh service instance must use Nodu's managed CLI without PATH or Homebrew.
         const reopened = report.cases[0];
         currentChip = reopened.chip;
         console.log(currentChip + ': reopened service reuses the bundled environment');
@@ -329,6 +350,7 @@ async function launch() {
     env.PATH = cleanPath; env.NODU_ARDUINO_HOME = path.join(root, 'home'); env.NODU_ARDUINO_RESOURCES = resources; env.NODU_ARDUINO_OFFLINE_BUNDLES = bundles;
     console.log(`Evidence root: ${root}`);
     const args = ['-f', policyFile, process.execPath, __filename, '--worker', '--root', root, '--resources', resources, '--bundles', bundles, '--first', values.first];
+    if (values.simulation) { args.push('--simulation'); }
     await fs.writeFile(path.join(root, 'launch.json'), JSON.stringify({ executable: '/usr/bin/sandbox-exec', args, path: cleanPath, deniedPaths: allDenied,
         runnerSha256: sha(await fs.readFile(__filename)) }, null, 2) + '\n');
     const code = await new Promise((resolve, reject) => {
