@@ -157,8 +157,8 @@ LLVM-exception) run as separate processes. Their official versioned archive URLs
 and checksums are recorded in `resources/arduino/language/tools.json`. That directory
 includes licenses, the original ALS 0.7.7 source archive, `nodu-als.patch`, and the
 modified corresponding source with vendored dependencies and regression tests.
-The changes correct UTF-16 offsets and line-map updates, reuse standalone CLI
-discovery results, and handle incomplete compilation databases. Original notices
+The changes correct UTF-16 offsets, line-map updates and Windows drive casing,
+reuse standalone CLI discovery results, and handle incomplete databases. Original notices
 and dependency licenses are retained.
 Each `resources/bin/<host>/ARDUINO-LANGUAGE-TOOLS.json` records the installed
 binary hashes. The complete clangd builtin headers and license are retained.

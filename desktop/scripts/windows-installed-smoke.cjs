@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
-const { size, measureSpace } = require('./arduino-space.cjs');
+const { size, measureInstallation, measureSpace } = require('./arduino-space.cjs');
 const root = path.dirname(process.execPath), app = path.join(root, 'resources/app');
 const resources = path.join(app, 'node_modules/@scope/studio-extension/resources');
 const version = fs.readFileSync(path.resolve(__dirname, '../../VERSION'), 'utf8').trim();
@@ -139,13 +139,19 @@ async function main() {
     const packFile = process.argv[3];
     assert.equal(info.profile, packFile ? 'base' : 'full');
     require('./package-stm32.cjs').validateToolkit(path.join(resources, 'toolkits/stm32/win32-x64'));
-    const installedBytes = size(root), languageTools = verifyLanguageTools();
+    const { bytes: installedBytes, breakdown: installation } = measureInstallation(root);
+    const languageTools = verifyLanguageTools();
+    assert.ok(installation.armGnu && installation.stm32Other && installation.arduinoLanguage && installation.drivers);
+    assert.equal(Object.values(installation).reduce((sum, n) => sum + n, 0), installedBytes);
+    const initial = { version, profile: info.profile, commit: info.sourceCommit, installedBytes, installation, languageTools };
+    console.log('Installed bytes', JSON.stringify(installation));
     process.env.NODU_ARDUINO_RESOURCES = path.join(resources, 'arduino');
     process.env.NODU_ARDUINO_OFFLINE_BUNDLES = path.join(resources, 'arduino/offline');
     if (packFile) {
         assert.ok(path.isAbsolute(packFile));
         const forward = await exercise(root, 'esp32c3', installedBytes, packFile);
-        const report = { version, profile: info.profile, commit: info.sourceCommit, installedBytes, languageTools, ...forward };
+        assert.equal(installation.esp32Archives, 0);
+        const report = { ...initial, ...forward };
         fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n');
         console.log('Base import, offline C3/S3 and reopen passed.');
         return;
@@ -163,7 +169,8 @@ async function main() {
         fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
     }
     const forward = await exercise(root, 'esp32c3', installedBytes);
-    const report = { version, profile: info.profile, commit: info.sourceCommit, installedBytes, languageTools, ...forward, reverse };
+    assert.equal(installation.esp32Archives, forward.offlineArchives.bytes);
+    const report = { ...initial, ...forward, reverse };
     fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n');
     console.log('Both cold orders and reopen passed.');
 }

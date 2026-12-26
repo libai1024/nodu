@@ -225,6 +225,12 @@ async function worker() {
                 assert.equal(result.packageSha256, sha(await fs.readFile(destination)));
                 item.simulation = result;
             }
+            await saveReport();
+            // Use a second ZIP reader and rebuild the flash from its segments.
+            // This validates the handoff without running or emulating a board.
+            const verified = await execFileAsync('/usr/bin/python3', ['-I', path.join(__dirname, 'verify-arduino-simulation.py'), evidence]);
+            report.simulationCheck = JSON.parse(verified.stdout);
+            assert.equal(report.simulationCheck.length, 2);
             await service.onStop(); service = makeService();
         }
         // A fresh service instance must use Nodu's managed CLI without PATH or Homebrew.

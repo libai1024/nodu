@@ -43,11 +43,11 @@
   },
   "alsSource": {
     "archive": "ARDUINO-LANGUAGE-SERVER-NODU-SOURCE.tar.gz",
-    "sha256": "ba2ca97f725ee4d984c4fe6b128d3d013df78e32c6cd1c99ad2e68eede29c7c6",
+    "sha256": "60f973323e5847b62666f2f151feff620c6de2db4f726a6f64bc32be6bc5e111",
     "upstreamVersion": "0.7.7",
     "upstreamSourceSha256": "8a236e5165090a688b1d13f06288130b4413e354671c1ada3463a526d2513528",
     "patch": "nodu-als.patch",
-    "patchSha256": "4f099adea16e7871ead0d01516614cc9a2d9d17152b81cd509079261942b4e1c",
+    "patchSha256": "87b8a3b0b279b4ca90ad5aae7d335b2690c625740545144303ea3b14547f8437",
     "commit": "481a5ca-nodu.2",
     "date": "2026-12-26T00:00:00Z"
   },

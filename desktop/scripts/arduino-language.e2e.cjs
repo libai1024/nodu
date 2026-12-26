@@ -12,9 +12,16 @@ const {arduinoLineChange,arduinoPatchedChange,createArduinoResyncGate}=require('
 const {NoduArduinoLanguageServer}=require('../scope-extension/lib/node/nodu-arduino-language');
 const {createSourceProject,parseProjectRequest}=require('../scope-extension/lib/node/nodu-project-generator');
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+// VS Code encodes Windows drive letters this way. Use the same document URI
+// for opening, editing and matching the messages returned by the real ALS.
+function editorURI(file) {
+    const url = pathToFileURL(file).href;
+    return process.platform === 'win32' ? url.replace(/^file:\/\/\/([a-z]):\//i, (_, drive) => 'file:///' + drive.toLowerCase() + '%3A/') : url;
+}
 const throughMiddleware=process.argv.includes('--middleware'),guiSequence=process.argv.includes('--gui-sequence');
 const edgeOnly=process.argv.includes('--edge-only'), incremental=process.argv.includes('--incremental');
 const checkLibraries = process.argv.includes('--check-libraries');
+const installedBin = process.argv.find(arg => arg.startsWith('--installed-bin='))?.slice('--installed-bin='.length);
 if (checkLibraries) { assert(throughMiddleware && incremental && !edgeOnly && !guiSequence, 'Use --middleware --incremental --check-libraries'); }
 function exactChange(before,after){let start=0,end=before.length,last=after.length;while(start<end&&start<last&&before[start]===after[start])start++;if(start>0&&/[\uDC00-\uDFFF]/.test(before[start]||after[start]||''))start--;while(end>start&&last>start&&before[end-1]===after[last-1]){end--;last--;}if(/[\uDC00-\uDFFF]/.test(before[end]||after[last]||'')){end++;last++;}const pos=offset=>{const lines=before.slice(0,offset).split('\n');return {line:lines.length-1,character:lines.at(-1).length};};return {range:{start:pos(start),end:pos(end)},text:after.slice(start,last)};}
 async function run(chip,root){
@@ -24,6 +31,14 @@ async function run(chip,root){
     if(guiSequence){source=JSON.parse(fsSync.readFileSync(path.join(__dirname,'arduino-language-plugin/gui-sync-fixture.json'),'utf8'))[0].before;await fs.writeFile(path.join(project.path,'review-helper.h'),'#pragma once\ninline int reviewValue() { return 42; }\n');}
     const file=path.join(project.path,`${name}.ino`);await fs.writeFile(file,source);
     const spec=await new NoduArduinoLanguageServer().spec({path:project.path});assert.equal(spec.ok,true,spec.error);
+    if (installedBin) {
+        assert.equal(process.platform, 'win32');
+        const verify = async (actual, expected) => assert.equal(await fs.realpath(actual), await fs.realpath(expected));
+        await verify(spec.command, path.join(installedBin, 'arduino-language-server.exe'));
+        await verify(spec.args[spec.args.indexOf('-clangd') + 1], path.join(installedBin, 'arduino-clangd-launcher.exe'));
+        await verify(spec.environment.NODU_ARDUINO_CLANGD_REAL, path.join(installedBin, 'arduino-clangd/bin/clangd.exe'));
+        await verify(spec.args[spec.args.indexOf('-cli') + 1], path.join(process.env.NODU_ARDUINO_HOME, 'bin/1.5.1/win32-x64/arduino-cli.exe'));
+    }
     if (checkLibraries) { assert.equal(spec.incrementalSync, true, 'Library checks require the verified bundled language server'); }
     const env={...Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('ARDUINO_'))),...spec.environment};
     const child=spawn(spec.command,spec.args,{cwd:spec.project,env,detached:process.platform!=='win32',stdio:['pipe','pipe','pipe']});
@@ -41,7 +56,7 @@ async function run(chip,root){
         }
     });
     const closed=()=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error('Language server exited'));}pending.clear();};child.on('error',closed);child.on('exit',closed);
-    const uri=pathToFileURL(file).href;let result,middleware,adapter;
+    const uri=editorURI(file);let result,middleware,adapter;
     const document={uri:{fsPath:file,scheme:'file',toString:()=>uri},version:1,languageId:'cpp',getText:()=>currentText};
     if(throughMiddleware){
         const commands=new Map(),disposable={dispose(){}};
@@ -59,9 +74,25 @@ async function run(chip,root){
         else send({method:'textDocument/didChange',params:{textDocument:{uri,version},contentChanges:[update.change]}});
     }
     async function rebuilt(){const deadline=Date.now()+90000;while(resync.isPending()&&Date.now()<deadline)await wait(100);assert.equal(resync.isPending(),false,'Actual ALS rebuild did not finish');}
+    async function structuralRebuild(cursor) {
+        // The real middleware owns its own resync gate. A save can return before
+        // the server has even sent "begin", especially during another build.
+        const until = Date.now() + 120000;
+        let started = false;
+        while (Date.now() < until && child.exitCode === null && !child.signalCode) {
+            while (cursor < messages.length) {
+                const event = messages[cursor++];
+                if (event.method !== '$/progress' || event.params.token !== 'arduinoLanguageServerRebuild') continue;
+                if (event.params.value.kind === 'begin') started = true;
+                if (started && event.params.value.kind === 'end') return;
+            }
+            await wait(80);
+        }
+        assert.fail(started ? 'Structural rebuild did not finish' : 'Structural rebuild did not start');
+    }
     try{
         const capabilities=restrictArduinoCapabilities({workspace:{configuration:true,applyEdit:true,semanticTokens:{refreshSupport:true}},textDocument:{semanticTokens:{requests:{full:{delta:true},range:true},tokenTypes:['variable'],tokenModifiers:[],formats:['relative']},completion:{dynamicRegistration:true,completionItem:{snippetSupport:true}}},window:{workDoneProgress:true,showDocument:{support:true}}});
-        const initialized=await request('initialize',{processId:process.pid,rootUri:pathToFileURL(project.path).href,workspaceFolders:[{uri:pathToFileURL(project.path).href,name}],capabilities});
+        const initialized=await request('initialize',{processId:process.pid,rootUri:editorURI(project.path),workspaceFolders:[{uri:editorURI(project.path),name}],capabilities});
         assert.equal(initialized.capabilities.textDocumentSync.change,2);
         send({method:'initialized',params:{}});const opened=()=>send({method:'textDocument/didOpen',params:{textDocument:{uri,languageId:'cpp',version:1,text:source}}});if(middleware)await middleware.didOpen(document,opened);else opened();
         if(guiSequence){
@@ -122,7 +153,7 @@ async function run(chip,root){
             change(removed, 19);
             await fs.writeFile(file, removed);
             await save(removed);
-            await rebuilt();
+            await structuralRebuild(from);
             const until = Date.now() + 15000;
             let absent;
             while (Date.now() < until) {

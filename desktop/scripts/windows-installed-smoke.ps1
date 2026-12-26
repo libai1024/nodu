@@ -4,7 +4,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$Destination,
     [Parameter(Mandatory=$true)][string]$Report,
-    [string]$Pack
+    [string]$Pack,
+    [string]$LanguageReport
 )
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$IsWindows) {
@@ -16,6 +17,13 @@ $programs = @($app, (Join-Path $Destination $cli))
 $arguments = @((Join-Path $PSScriptRoot 'windows-installed-smoke.cjs'), $Report)
 if ($Pack) { $arguments += $Pack }
 else { $programs += Join-Path "$Destination-S3" $cli }
+if ($LanguageReport) {
+    $resources = Join-Path $Destination 'resources\app\node_modules\@scope\studio-extension\resources'
+    $bin = Join-Path $resources 'bin\win32-x64'
+    foreach ($tool in 'arduino-language-server.exe','arduino-clangd-launcher.exe','arduino-clangd\bin\clangd.exe') {
+        $programs += Join-Path $bin $tool
+    }
+}
 if (Test-Path -LiteralPath $Report) { throw 'Unexpected existing smoke report' }
 $rules = @()
 $log = Join-Path $env:RUNNER_TEMP ((Split-Path $Destination -Leaf) + '-smoke')
@@ -31,6 +39,27 @@ try {
     $proc = Start-Process $app -ArgumentList $quoted -PassThru -Wait -RedirectStandardOutput "$log.out" -RedirectStandardError "$log.err"
     Get-Content "$log.out","$log.err" -Tail 75
     if ($proc.ExitCode -or !(Test-Path -LiteralPath $Report)) { throw "Installed C3/S3 compilation failed ($($proc.ExitCode))" }
+    if ($LanguageReport) {
+        # Profile measurements above must not include the LSP's test projects or caches.
+        $env:NODU_ARDUINO_HOME = Join-Path $Destination 'Data\arduino'
+        $env:NODU_ARDUINO_RESOURCES = Join-Path $resources 'arduino'
+        $env:NODU_ARDUINO_OFFLINE_BUNDLES = Join-Path $resources 'arduino\offline'
+        $evidence = Join-Path $env:RUNNER_TEMP 'Nodu LSP 测试'
+        New-Item -ItemType Directory -Path $evidence | Out-Null
+        node "$PSScriptRoot/arduino-language.e2e.cjs" --middleware --incremental --check-libraries "--installed-bin=$bin" "--evidence=$evidence"
+        if ($LASTEXITCODE) {
+            Get-ChildItem $evidence -Filter '*-stderr.txt' | ForEach-Object { Get-Content $_.FullName -Tail 35 }
+            throw "Installed Arduino language test failed ($LASTEXITCODE)"
+        }
+        $checks = Get-Content "$evidence/result.json" -Raw | ConvertFrom-Json
+        if ($checks.results.Count -ne 2) { throw 'Both targets must pass the language test' }
+        $summary = @{
+            commit = $env:GITHUB_SHA
+            version = $env:VERSION
+            results = @($checks.results | Select-Object -Property * -ExcludeProperty project)
+        }
+        $summary | ConvertTo-Json -Depth 12 | Set-Content -Encoding utf8 -LiteralPath $LanguageReport
+    }
 } finally {
     foreach ($rule in $rules) { Remove-NetFirewallRule -InputObject $rule }
 }

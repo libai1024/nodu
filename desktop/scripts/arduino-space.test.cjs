@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { tmpdir } = require('node:os');
 const { dirname, join } = require('node:path');
-const { size, measureSpace } = require('./arduino-space.cjs');
+const { size, measureSpace, measureInstallation } = require('./arduino-space.cjs');
 
 function fixture(t) {
     const root = fs.mkdtempSync(join(tmpdir(), 'nodu-space-'));
@@ -38,6 +38,24 @@ test('reports exact non-overlapping totals for either measurement root', t => {
     }
     assert.equal(mac.bytes, bytes - 133);
 });
+test('installed bytes separate compilers, offline archives, editor and drivers from the writable profile', t => {
+    const { data, put } = fixture(t);
+    const resources = 'resources/app/node_modules/@scope/studio-extension/resources/';
+    const inputs = { armGnu: 'toolkits/stm32/win32-x64/arm-gnu/bin/arm-none-eabi-gcc.exe',
+        stm32Other: 'toolkits/stm32/win32-x64/openocd/bin/openocd.exe', esp32Archives: 'arduino/offline/win32-x64/downloads/packages/rv32.zip',
+        arduinoResources: 'arduino/offline/win32-x64/data/package_index.json', arduinoLanguage: 'bin/win32-x64/arduino-clangd/bin/clangd.exe',
+        noduBinaries: 'bin/win32-x64/nodu-device.exe', media: 'bin/win32-x64/ffmpeg.exe' };
+    for (const [index, file] of Object.values(inputs).entries()) put(resources + file, index + 1);
+    put('resources/app/lib/backend/main.js', 11); put('drivers/CH343/driver.inf', 12);
+    put('Nodu.exe', 13); put('Uninstall.exe', 14); put('Data/Projects/mine.c', 5000);
+    const { breakdown, bytes } = measureInstallation(data);
+    assert.equal(bytes, size(data) - 5000);
+    assert.equal(bytes, Object.values(breakdown).reduce((total, n) => total + n, 0));
+    assert.equal(breakdown.application, 11); assert.equal(breakdown.drivers, 12);
+    assert.equal(breakdown.electronAndInstaller, 27);
+    for (const [index, name] of Object.keys(inputs).entries()) assert.equal(breakdown[name], index + 1, name);
+});
+
 test('space accounting skips redirected directories and rejects a redirected root', t => {
     const { data, root, put } = fixture(t); put('temp/file', 9);
     const link = join(data, 'arduino');

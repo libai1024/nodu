@@ -173,6 +173,48 @@
 -	compileCommands.save()
 +	return compileCommands.save()
  }
+--- a/ls/ls.go
++++ b/ls/ls.go
+@@ -1007,7 +1007,7 @@
+ 	}
+ 
+ 	// Add the TextDocumentItem in the tracked files list
+-	ls.trackedIdeDocs[ideTextDocItem.URI.AsPath().String()] = ideTextDocItem
++	ls.trackedIdeDocs[sourcemapper.SketchPathKey(ideTextDocItem.URI.AsPath().String())] = ideTextDocItem
+ 
+ 	// If we are tracking a .ino...
+ 	if ideTextDocItem.URI.Ext() == ".ino" {
+@@ -1070,7 +1070,7 @@
+ 	ideTextDocIdentifier := ideParams.TextDocument
+ 
+ 	// Apply the change to the tracked sketch file.
+-	trackedIdeDocID := ideTextDocIdentifier.URI.AsPath().String()
++	trackedIdeDocID := sourcemapper.SketchPathKey(ideTextDocIdentifier.URI.AsPath().String())
+ 	if doc, ok := ls.trackedIdeDocs[trackedIdeDocID]; !ok {
+ 		logger.Logf("Error: %s", &UnknownURIError{ideTextDocIdentifier.URI})
+ 		return
+@@ -1162,8 +1162,8 @@
+ 	ls.triggerRebuild()
+ 
+ 	inoIdentifier := ideParams.TextDocument
+-	if _, exist := ls.trackedIdeDocs[inoIdentifier.URI.AsPath().String()]; exist {
+-		delete(ls.trackedIdeDocs, inoIdentifier.URI.AsPath().String())
++	if _, exist := ls.trackedIdeDocs[sourcemapper.SketchPathKey(inoIdentifier.URI.AsPath().String())]; exist {
++		delete(ls.trackedIdeDocs, sourcemapper.SketchPathKey(inoIdentifier.URI.AsPath().String()))
+ 	} else {
+ 		logger.Logf("didClose of untracked document: %s", inoIdentifier.URI)
+ 		return
+--- a/ls/ls_ide_to_clang.go
++++ b/ls/ls_ide_to_clang.go
+@@ -27,7 +27,7 @@
+ 	if inoPath == sourcemapper.NotIno.File {
+ 		return sourcemapper.NotInoURI, nil
+ 	}
+-	doc, ok := ls.trackedIdeDocs[inoPath]
++	doc, ok := ls.trackedIdeDocs[sourcemapper.SketchPathKey(inoPath)]
+ 	if !ok {
+ 		logger.Logf("    !!! Unresolved .ino path: %s", inoPath)
+ 		logger.Logf("    !!! Known doc paths are:")
 --- /dev/null
 +++ b/ls/nodu_database_test.go
 @@ -0,0 +1,53 @@
@@ -226,6 +268,67 @@
 +		}
 +		if canonicalizeCompileCommandsJSON(file) == nil {
 +			t.Errorf("accepted database %s", data)
++		}
++	}
++}
+--- a/sourcemapper/ino.go
++++ b/sourcemapper/ino.go
+@@ -57,14 +57,24 @@
+ 	Line int
+ }
+ 
++// SketchPathKey matches the Windows drive in a #line directive to the
++// drive in an editor URI. A new, unsaved file cannot be canonicalized by
++// EvalSymlinks. Preserve directory and file case, including on POSIX.
++func SketchPathKey(name string) string {
++	if len(name) >= 3 && name[1] == ':' && (name[2] == '\\' || name[2] == '/') && name[0] >= 'a' && name[0] <= 'z' {
++		return strings.ToUpper(name[:1]) + name[1:]
++	}
++	return name
++}
++
+ // InoToCppLine converts a source (.ino) line into a target (.cpp) line
+ func (s *SketchMapper) InoToCppLine(sourceURI lsp.DocumentURI, line int) int {
+-	return s.inoToCpp[InoLine{sourceURI.AsPath().String(), line}]
++	return s.inoToCpp[InoLine{SketchPathKey(sourceURI.AsPath().String()), line}]
+ }
+ 
+ // InoToCppLineOk converts a source (.ino) line into a target (.cpp) line
+ func (s *SketchMapper) InoToCppLineOk(sourceURI lsp.DocumentURI, line int) (int, bool) {
+-	res, ok := s.inoToCpp[InoLine{sourceURI.AsPath().String(), line}]
++	res, ok := s.inoToCpp[InoLine{SketchPathKey(sourceURI.AsPath().String()), line}]
+ 	return res, ok
+ }
+ 
+@@ -190,7 +200,7 @@
+ 			if err == nil && l > 0 {
+ 				sourceLine = l - 1
+ 			}
+-			sourceFile = paths.New(unquoteCppString(tokens[2])).Canonical().String()
++			sourceFile = SketchPathKey(paths.New(unquoteCppString(tokens[2])).Canonical().String())
+ 			s.cppToIno[targetLine] = NotIno
+ 		} else if sourceFile != "" {
+ 			// Sometimes the Arduino preprocessor fails to interpret correctly the code
+--- /dev/null
++++ b/sourcemapper/nodu_drive_test.go
+@@ -0,0 +1,20 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++package sourcemapper
++
++import "testing"
++
++func TestNoduWindowsDrivePaths(t *testing.T) {
++	for input, expected := range map[string]string{
++		"c:\\Workspace\\中文.ino":         "C:\\Workspace\\中文.ino",
++		"e:/Path With Spaces/a.ino":     "E:/Path With Spaces/a.ino",
++		"E:/Path With Spaces/A.ino":     "E:/Path With Spaces/A.ino",
++		"/tmp/a:/B.ino":                 "/tmp/a:/B.ino",
++		"x:a.ino":                       "x:a.ino",
++		"\\\\host\\Sketch\\project.ino": "\\\\host\\Sketch\\project.ino",
++		"":                              "",
++	} {
++		if got := SketchPathKey(input); got != expected {
++			t.Errorf("drive-normalized path %q = %q, want %q", input, got, expected)
 +		}
 +	}
 +}

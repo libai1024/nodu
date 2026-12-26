@@ -2,7 +2,7 @@
 
 Nodu runs Arduino Language Server **0.7.7-nodu.2** as a separate process.
 The source is based on Arduino 0.7.7. The first two changes shipped on 2026-10-27.
-The database changes are dated 2026-12-26.
+The database and Windows drive changes are dated 2026-12-26.
 
 1. `go.bug.st/lsp v0.1.3/textedits.GetOffset` counts LSP UTF-16 code units while
    returning UTF-8 byte offsets; columns clamp to their own LF/CRLF line and split
@@ -14,6 +14,9 @@ The database changes are dated 2026-12-26.
    The daemon and explicit skip-discovery modes retain the upstream handoff.
 4. An unsuccessful build, cancellation or incomplete compilation database
    returns a failure before a new source map can be applied.
+5. On Windows, source mapping and the open document table use a consistent
+   drive letter even for files that have yet to be saved. Directory and file
+   names retain their original case.
 
 `nodu-als.patch` records the runtime changes. The modified corresponding
 source, including fixed vendored dependencies, original licenses, Go regression
@@ -46,7 +49,7 @@ CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off go build -trimpath -buildvcs=false -
 
 For cross compilation set `GOOS` and `GOARCH`. Go is needed by the package builder,
 not the end user. Two independent ARM64 builds produced the same binary SHA-256:
-`103c1fe7c0e01f9553018387367fb9fba38160d037c079b30c3c7bfa4d158835`.
+`88308682887f884122a4a17f649bc13bcab1f003a0ad1f27743953df28c325b5`.
 The complete host source/tool/binary hashes are recorded in
 `resources/bin/<host>/ARDUINO-LANGUAGE-TOOLS.json`. Native executable updates use
 new inodes and atomic renames, including clangd, to avoid macOS stale-code caches.
@@ -79,7 +82,8 @@ Unrecognized/custom ALS binaries retain the conservative compatibility path.
 
 macOS ARM64 is exercised with ESP32-C3/S3. macOS x64 is built from the same source
 and checksum-recorded, but has not been exercised on Intel hardware. Linux x64
-and Windows x64 build inputs are pinned; their native workflows remain unverified.
+build inputs are pinned. The Windows verification workflow builds from the
+archive and tests the installed tools with an imported offline package.
 The Windows clangd launcher requires a Windows C compiler on the package builder.
 Linux/Windows ARM64 is not advertised. See the repository's
 `docs/design/esp32-language-verification-20261027.md` for evidence and boundaries.

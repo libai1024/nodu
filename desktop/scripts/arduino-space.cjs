@@ -28,6 +28,35 @@ function size(directory) {
     return total;
 }
 
+// Use the installed tree, including uninstaller metadata, without counting
+// the Data profile again in every later compile measurement.
+function measureInstallation(root) {
+    const prefix = 'resources/app/node_modules/@scope/studio-extension/resources/';
+    const breakdown = { armGnu: 0, stm32Other: 0, esp32Archives: 0, arduinoResources: 0, arduinoLanguage: 0,
+        noduBinaries: 0, media: 0, drivers: 0, application: 0, electronAndInstaller: 0 };
+    function component(file) {
+        if (file.startsWith('drivers/')) return 'drivers';
+        if (!file.startsWith('resources/app/')) return 'electronAndInstaller';
+        if (!file.startsWith(prefix)) return 'application';
+        const name = file.slice(prefix.length);
+        if (name.startsWith('toolkits/stm32/win32-x64/arm-gnu/')) return 'armGnu';
+        if (name.startsWith('toolkits/stm32/')) return 'stm32Other';
+        if (/^arduino\/offline\/win32-x64\/(cli|downloads\/packages)\//.test(name)) return 'esp32Archives';
+        if (name.startsWith('arduino/language/') || /^bin\/win32-x64\/arduino-/i.test(name)) return 'arduinoLanguage';
+        if (name.startsWith('arduino/')) return 'arduinoResources';
+        if (name.startsWith('bin/win32-x64/nodu-')) return 'noduBinaries';
+        if (/^bin\/win32-x64\/(?:ffmpeg|ffprobe|ffplay|SDL2)\./.test(name) || name.startsWith('licenses/ffmpeg/')) return 'media';
+        return 'application';
+    }
+    let bytes = 0;
+    walk(root, (file, count) => {
+        if (/^data\//i.test(file)) return;
+        bytes += count;
+        breakdown[component(file)] += count;
+    });
+    return { bytes, breakdown };
+}
+
 function bucket(file) {
     if (file.startsWith('temp/')) return 'temporary';
     if (!file.startsWith('arduino/')) return 'otherData';
@@ -67,4 +96,4 @@ function measureSpace(root, kind = 'data') {
     return { bytes, breakdown };
 }
 
-module.exports = { size, measureSpace };
+module.exports = { size, measureInstallation, measureSpace };

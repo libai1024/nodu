@@ -172,8 +172,10 @@ jobs:
           }
           $report = "$PWD\dist\Nodu-$env:VERSION-base-win32-x64-space.json"
           $pack = (Resolve-Path "dist/Nodu-$env:VERSION-esp32-win32-x64.zip").Path
-          ./scripts/windows-installed-smoke.ps1 -Destination 'D:\NoduBaseTest' -Report $report -Pack $pack
+          $language = "$PWD\dist\Nodu-$env:VERSION-win32-x64-language.json"
+          ./scripts/windows-installed-smoke.ps1 -Destination 'D:\NoduBaseTest' -Report $report -Pack $pack -LanguageReport $language
           Get-Content $report >> $env:GITHUB_STEP_SUMMARY
+          Get-Content $language >> $env:GITHUB_STEP_SUMMARY
       - name: Keep just the verification reports for validation runs
         if: "!cancelled() && (github.ref != 'refs/heads/main' || inputs.delivery == 'verify-only') && hashFiles('desktop/dist/Nodu-*-win32-x64-space.json') != ''"
         uses: actions/upload-artifact@v4
@@ -183,6 +185,7 @@ jobs:
           if-no-files-found: error
           path: |
             desktop/dist/Nodu-*-win32-x64-space.json
+            desktop/dist/Nodu-*-win32-x64-language.json
             desktop/dist/Nodu-*-win32-x64-setup.manifest.json
             desktop/dist/Nodu-*-esp32-win32-x64.manifest.json
       - name: Keep the installer for diagnosis if installation checks fail
