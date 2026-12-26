@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseDocument } from 'yaml';
-import { ArduinoBoard, ArduinoBoardOption, ArduinoConfigureRequest, ArduinoProjectInfo } from '../common/nodu-arduino-protocol';
+import { ArduinoPort, ArduinoBoard, ArduinoBoardOption, ArduinoConfigureRequest, ArduinoProjectInfo } from '../common/nodu-arduino-protocol';
 import { readArduinoProject } from './nodu-arduino-project';
 import { arduinoResources } from './nodu-arduino-paths';
 
@@ -26,7 +26,7 @@ export async function installedArduinoCore(home: string, version: string): Promi
     return undefined;
 }
 export async function boardCatalog(home: string, version: string): Promise<BoardCatalog> {
-    const installed = await installedArduinoCore(home, version);
+    const installed = home && await installedArduinoCore(home, version);
     if (installed) { return { version, properties: parseBoardProperties(await fs.readFile(join(installed, 'boards.txt'), 'utf8')) }; }
     return JSON.parse(await fs.readFile(join(arduinoResources(), `boards-${version}.json`), 'utf8'));
 }
@@ -52,7 +52,7 @@ export function catalogOptions(catalog: BoardCatalog, fqbn: string, chip: string
     for (const [id, value] of selected) { if (!options.get(id)?.values.some(item => item.value === value)) { throw new Error(`开发板参数 ${id}=${value} 不受当前 Core 支持。`); } }
     return [...options.values()];
 }
-async function localState(path: string): Promise<{ port?: string; monitor?: { baud?: number; encoding?: string; port?: string } }> {
+async function localState(path: string): Promise<{ port?: string; identity?: ArduinoPort; monitor?: { baud?: number; encoding?: string; port?: string } }> {
     try { return JSON.parse(await fs.readFile(join(path, '.nodu', 'arduino.local.json'), 'utf8')); } catch { return {}; }
 }
 export async function inspectArduinoProject(home: string, path: string): Promise<ArduinoProjectInfo> {
@@ -61,6 +61,7 @@ export async function inspectArduinoProject(home: string, path: string): Promise
     catalogOptions(catalog, project.fqbn, project.chip);
     const boardName = catalogBoards(catalog, project.chip).find(item => item.fqbn === project.fqbn.split(':').slice(0, 3).join(':'))!.name;
     return { ...project, boardName, ready: !!await installedArduinoCore(home, project.coreVersion), port: typeof state.port === 'string' ? state.port : undefined,
+        identity: state.identity && state.identity.path === state.port ? state.identity : undefined,
         monitor: { baud: Number.isInteger(state.monitor?.baud) && state.monitor!.baud! >= 1200 && state.monitor!.baud! <= 4_000_000 ? state.monitor!.baud! : 115200,
             encoding: state.monitor?.encoding === 'gbk' ? 'gbk' : 'utf-8', port: typeof state.monitor?.port === 'string' ? state.monitor.port : undefined } };
 }
@@ -84,6 +85,10 @@ export async function configureArduinoProject(home: string, request: ArduinoConf
     if (request.port !== undefined) {
         if (typeof request.port !== 'string' || request.port.length > 512 || /[\0\r\n]/.test(request.port)) { throw new Error('无效的串口。'); }
         state.port = request.port;
+        const id = request.identity;
+        if (request.port && id?.path === request.port) {
+            state.identity = { path: id.path, vid: id.vid, pid: id.pid, serialNumber: id.serialNumber };
+        } else delete state.identity;
     }
     if (request.monitor) {
         const { baud, encoding } = request.monitor;
@@ -91,6 +96,7 @@ export async function configureArduinoProject(home: string, request: ArduinoConf
         if (encoding !== undefined && !['utf-8', 'gbk'].includes(encoding)) { throw new Error('无效的串口编码。'); }
         if (request.monitor.port !== undefined && (typeof request.monitor.port !== 'string' || request.monitor.port.length > 512 || /[\0\r\n]/.test(request.monitor.port))) { throw new Error('无效的监视串口。'); }
         state.monitor = { ...state.monitor, ...request.monitor };
+        if (request.monitor.port === '') delete state.monitor.port;
     }
     // Local serial preferences must not reformat sketch.yaml or invalidate a valid build.
     const after = request.fqbn !== undefined || request.options !== undefined ? doc.toString() : before;

@@ -154,6 +154,27 @@ for (const chip of ['STM32F103C8', 'STM32F407ZG']) test(`real GCC ${chip} import
     assert(!(await fs.readdir(f.root)).some(name => name.includes('.nodu-import-') || name.endsWith('.lock')));
 });
 
+test('F103 SPL-style import checks driver macros and links the original sources with the verified startup', async t => {
+    if (!await fs.access(gcc).then(() => true, () => false)) return t.skip('native toolkit unavailable');
+    const f = await fixture(t, 'STM32F103C8', true);
+    const files = '<File><FileName>stm32f10x_gpio.c</FileName><FileType>1</FileType><FilePath>..\\Core\\stm32f10x_gpio.c</FilePath></File>';
+    await fs.writeFile(path.join(f.source, 'Core/stm32f10x_gpio.c'),
+        '#if !defined(STM32F10X_MD) || !defined(USE_STDPERIPH_DRIVER)\n#error missing driver macro\n#endif\nvoid GPIO_Init(void) {}\n');
+    await fs.writeFile(path.join(f.source, 'Core/main.c'), '#include "contract.h"\nvoid GPIO_Init(void);\nvoid SystemInit(void) {}\nint main(void) { GPIO_Init(); for (;;) {} }\n');
+    await fs.writeFile(f.file, xml({ files }));
+    const warnings = (await f.inspect()).selected.issues.filter(issue => issue.code === 'splMacro');
+    assert.equal(warnings.length, 2);
+    assert(warnings.every(issue => issue.severity === 'warning'));
+    const source = xml({ files, macro: 'GLOBAL=7,STM32F10X_MD,USE_STDPERIPH_DRIVER=1' });
+    await fs.writeFile(f.file, source);
+    const report = await f.inspect();
+    assert(report.ready && !report.selected.issues.some(issue => issue.code === 'splMacro'));
+    const result = await handleKeilImport('keilImport.import', { file: f.file, destination: f.destination,
+        fingerprint: report.fingerprint, operationId: 'spl' }, f.host);
+    assert.equal(result.build.status, 'passed');
+    assert.equal(await fs.readFile(f.file, 'utf8'), source);
+});
+
 test('failed real compilation leaves no published directory or lock and retains source', async t => {
     if (!await fs.access(gcc).then(() => true, () => false)) return t.skip('native toolkit unavailable');
     const f = await fixture(t, 'STM32F103C8', true); await fs.appendFile(path.join(f.source, 'Core/main.c'), '\n#error expected_import_failure\n');

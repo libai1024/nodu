@@ -71,6 +71,7 @@ export interface Capacity { [region: string]: { used: number; size: number; perc
 export interface EraseInfo { label: string; reserved?: number; reservedStart?: string; reservedLabel?: string }
 
 export interface BuildResult {
+    receipt?: import('./nodu-records').BuildReceipt;
     ok: boolean;
     buildId: string;
     stale?: boolean;
@@ -133,6 +134,7 @@ export interface ChipIdentity {
 }
 
 export interface FlashResult {
+    operation?: import('./nodu-records').DeviceOperation;
     autoBoot?: boolean;
     ok: true;
     runId: string;
@@ -174,7 +176,7 @@ export interface ProjectStatus {
     flashMethod: 'stlink' | 'uart';
     trusted: boolean;
     lockedToolkitVersion?: string | null;
-    currentBuild: { bundle: string; binaryBytes: number; capacity?: Capacity } | null;
+    currentBuild: { receipt?: import('./nodu-records').BuildReceipt; bundle: string; binaryBytes: number; capacity?: Capacity } | null;
     buildStale: boolean;
     inputDigest?: string | null;
     toolkit: { ok: boolean; version?: string; root?: string; code?: string; message?: string };

@@ -31,7 +31,10 @@ export class NoduWorkbench {
     private readonly running = new Set<Promise<unknown>>();
     private closing = false;
 
-    observe(event: string, value: unknown): void { this.telemetry.observe(event, value); }
+    observe(event: string, value: unknown): void {
+        if (event === 'debug.closed') this.debug.coordinatorClosed(value);
+        this.telemetry.observe(event, value);
+    }
 
     cancel(path: string): void { this.jobs.get(path)?.abort(); }
 

@@ -10,8 +10,8 @@ export type ArduinoUploadTarget =
     | { kind: 'serial'; port: string; transport: 'uart' | 'hardware-cdc' | 'tinyusb' }
     | { kind: 'emulator'; port: string; esptoolPath: string };
 export interface ArduinoUploadOptions {
-    /** The caller owns successful-build fingerprint validation and the serial lease. */
-    project: ArduinoUploadProject; buildPath: string; cliPath: string; configPath: string; target: ArduinoUploadTarget;
+    /** Only the loopback emulator can use an injected process runner. */
+    project: ArduinoUploadProject; buildPath: string; target: ArduinoUploadTarget;
     run(executable: string, args: string[], cwd: string): Promise<{ code: number; output: string }>;
     isCancelled?(): boolean;
     onStage?(stage: ArduinoUploadStage): void;
@@ -134,20 +134,17 @@ export async function executeArduinoUpload(options: ArduinoUploadOptions): Promi
             if (target.transport === 'tinyusb' || /(?:[:,])UploadMode=cdc(?:,|$)/.test(project.fqbn)) {
                 throw new Error('当前不自动切换 TinyUSB。请进入 ROM 下载模式并选择 UART0 / Hardware CDC 上传配置。');
             }
-        } else if (target.kind !== 'emulator' || !/^socket:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/.test(target.port)
+            throw new Error('实板烧录必须通过 Rust 协调器。');
+        }
+        if (target.kind !== 'emulator' || !/^socket:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/.test(target.port)
             || Number(target.port.split(':').at(-1)) > 65535 || !isAbsolute(target.esptoolPath)) { throw new Error('模拟上传只支持本机回环串口。'); }
         const plan = await readArduinoFlashPlan(options.buildPath, project);
         next('upload');
-        if (target.kind === 'serial') {
-            await run(options.cliPath, ['--config-file', options.configPath, 'upload', '--profile', project.profile,
-                '--input-dir', plan.buildPath, '--port', target.port, '--protocol', 'serial', '--discovery-timeout', '10s', '--verify', project.path], project.path);
-        } else {
-            const connection = ['--chip', project.chip, '--port', target.port, '--before', 'no-reset', '--after', 'no-reset', '--no-stub', '--connect-attempts', '2'];
-            const files = plan.segments.flatMap(segment => [`0x${segment.address.toString(16)}`, segment.path]);
-            await run(target.esptoolPath, [...connection, 'write-flash', ...plan.flashOptions, ...files], plan.buildPath);
-            next('verify');
-            await run(target.esptoolPath, [...connection, 'verify-flash', ...plan.flashOptions, ...files], plan.buildPath);
-        }
+        const connection = ['--chip', project.chip, '--port', target.port, '--before', 'no-reset', '--after', 'no-reset', '--no-stub', '--connect-attempts', '2'];
+        const files = plan.segments.flatMap(segment => [`0x${segment.address.toString(16)}`, segment.path]);
+        await run(target.esptoolPath, [...connection, 'write-flash', ...plan.flashOptions, ...files], plan.buildPath);
+        next('verify');
+        await run(target.esptoolPath, [...connection, 'verify-flash', ...plan.flashOptions, ...files], plan.buildPath);
         next('complete'); return { ok: true, stage };
     } catch (error) {
         return { ok: false, stage, ...(options.isCancelled?.() ? { cancelled: true } : {}), error: error instanceof Error ? error.message : String(error) };

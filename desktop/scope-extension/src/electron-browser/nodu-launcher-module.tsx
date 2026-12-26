@@ -134,12 +134,26 @@ export class LauncherContribution implements FrontendApplicationContribution, Co
     }
     onStop(): void { this.recentGeneration++; this.root?.unmount(); this.root = undefined; this.subscriptions.dispose(); this.recentEntries.dispose(); }
     private async openFolder(): Promise<void> {
-        const chosen = await this.dialogs.showOpenDialog({ title: '打开项目（文件夹、nodu.json 或 Keil 工程）', canSelectFolders: true, canSelectFiles: true, openLabel: '打开' });
+        const chosen = await this.dialogs.showOpenDialog({ title: '打开项目（文件夹、.ino、nodu.json 或 Keil 工程）', canSelectFolders: true, canSelectFiles: true, openLabel: '打开' });
         const uri = Array.isArray(chosen) ? chosen[0] : chosen;
         if (uri) { await this.openSelected(uri.path.fsPath()); }
     }
     async openSelected(path: string, keepLauncher?: boolean): Promise<void> {
         try {
+            const preview = await this.projects.previewSketch(path);
+            if (preview) {
+                const chips = preview.chip === 'esp32s3' ? ['esp32s3','esp32c3'] : ['esp32c3','esp32s3'];
+                const choice = await this.quickPick.show(chips.map(chip => ({
+                    label: chip === 'esp32s3' ? 'ESP32-S3' : 'ESP32-C3', chip,
+                    description: chip === preview.chip ? preview.fqbn : '使用开发板默认参数',
+                    detail: preview.note + (preview.port ? ' 旧串口 ' + preview.port + '，请连接后重新选择。' : '')
+                })), { title: '导入 ' + preview.name + ' 的副本', placeholder: '选择目标芯片，保留原工程' });
+                if (!choice) return;
+                const folder = await this.dialogs.showOpenDialog({ title: '选择新工程的父目录', canSelectFolders: true, canSelectFiles: false, openLabel: '导入副本' });
+                const parent = Array.isArray(folder) ? folder[0] : folder;
+                if (!parent) return;
+                path = await this.projects.importSketch(path, parent.path.fsPath(), choice.chip);
+            }
             const inspected = await this.projects.inspect(path);
             let chosen = inspected.candidates.length === 1 ? inspected.candidates[0].path : inspected.folder;
             if (inspected.candidates.length > 1) {

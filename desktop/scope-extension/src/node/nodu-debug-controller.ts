@@ -4,14 +4,14 @@ import { join, isAbsolute, relative } from 'path';
 import { createHash } from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
+import type { BuildReceipt, SourceStop as DebugState, DebugFrame as Frame, SourcePoint } from '../common/nodu-records';
+import { SourceBreakpoints } from './nodu-source-breakpoints';
 import { WorkbenchHost } from '../common/nodu-workbench';
 import { MiProcess, MiRecord, MiValue, miQuote } from './nodu-debug-mi';
 import { builtinPeripherals, DebugPeripheral, decodeFields, parseSvd } from './nodu-debug-svd';
 
-export const DEBUG_ACTIONS = ['debug.status', 'debug.start', 'debug.stop', 'debug.pause', 'debug.continue', 'debug.stepIn', 'debug.stepOver', 'debug.stepOut', 'debug.breakpoints', 'debug.addBreakpoint', 'debug.removeBreakpoint', 'debug.stack', 'debug.locals', 'debug.watch', 'debug.memory', 'debug.peripherals', 'debug.registers', 'debug.fault'] as const;
-interface Lease { sessionId: string; port: number; identity: unknown; toolkit: string; bundle: string; buildPath: string }
-interface Frame { level?: string; addr?: string; func?: string; file?: string; fullname?: string; line?: string }
-interface DebugState { state: 'closed' | 'starting' | 'running' | 'stopped' | 'error'; path?: string; sessionId?: string; bundle?: string; identity?: unknown; frame?: Frame; reason?: string; error?: string; verified?: boolean }
+export const DEBUG_ACTIONS = ['debug.status', 'debug.start', 'debug.stop', 'debug.pause', 'debug.continue', 'debug.stepIn', 'debug.stepOver', 'debug.stepOut', 'debug.setBreakpoints', 'debug.breakpoints', 'debug.addBreakpoint', 'debug.removeBreakpoint', 'debug.stack', 'debug.locals', 'debug.watch', 'debug.memory', 'debug.peripherals', 'debug.registers', 'debug.fault'] as const;
+interface Lease { receipt?: BuildReceipt; sessionId: string; port: number; identity: unknown; toolkit: string; bundle: string; buildPath: string }
 function object(value: MiValue | undefined): Record<string, MiValue> { return value && !Array.isArray(value) && typeof value === 'object' ? value : {}; }
 function items(value: MiValue | undefined, key?: string): Record<string, MiValue>[] {
     return Array.isArray(value) ? value.map(item => key ? object(object(item)[key]) : object(item)) : [];
@@ -28,12 +28,13 @@ function requiredText(value: unknown, label: string): string {
 }
 export function watchExpression(value: unknown): string {
     const text = requiredText(value, '表达式');
-    if (!/^[A-Za-z0-9_$\s.>\[\]()+*/%&|^!~?:<\-]+$/.test(text) || /(?:\+\+|--|[A-Za-z_$\]\)]\s*\()/.test(text)) throw new Error('Watch 支持只读变量、成员、数组和算术表达式。');
+    if (!/^[A-Za-z0-9_$\s.>\[\]()+*/%&|^!~?:<=\-]+$/.test(text) || /(?<![=!<>])=(?!=)|(?:[+*/%&|^\-]|<<|>>)=/.test(text) || /(?:\+\+|--|[A-Za-z_$\]\)]\s*\()/.test(text)) throw new Error('Watch 支持只读变量、成员、数组和算术表达式。');
     return text;
 }
 
 export class DebugController {
     private state: DebugState = { state: 'closed' };
+    private sourcePoints = new SourceBreakpoints();
     private gdb?: MiProcess;
     private lease?: Lease;
     private host?: WorkbenchHost;
@@ -55,6 +56,8 @@ export class DebugController {
         if (action === 'debug.status') return this.state;
         if (action === 'debug.start') return this.start(args, host);
         if (this.state.path && this.state.path !== host.project.path) throw new Error('请切换到正在调试的工程后操作。');
+        if (args.sessionId !== undefined && this.state.sessionId !== args.sessionId) throw new Error('调试会话已切换。');
+        if (args.pauseId !== undefined && this.state.pauseId !== args.pauseId) throw new Error('目标已再次暂停，请刷新现场。');
         if (action === 'debug.stop') { await this.dispose(); return this.state; }
         if (!this.gdb || !this.lease || !this.state.verified) throw new Error('请先连接目标并完成固件校验。');
         if (action === 'debug.peripherals') {
@@ -69,6 +72,9 @@ export class DebugController {
         if (this.state.state !== 'stopped') throw new Error('请先暂停目标，再查看或修改调试状态。');
         const execution: Record<string, string> = { 'debug.continue': '-exec-continue', 'debug.stepIn': '-exec-step', 'debug.stepOver': '-exec-next', 'debug.stepOut': '-exec-finish' };
         if (execution[action]) { await this.gdb.command(execution[action]); return this.state; }
+        if (action === 'debug.setBreakpoints') {
+            return this.sourcePoints.replace(this.gdb, host.project.path, requiredText(args.file, '源码路径'), args.breakpoints as SourcePoint[], watchExpression);
+        }
         if (action === 'debug.breakpoints') return items(object((await this.gdb.command('-break-list')).results.BreakpointTable).body, 'bkpt');
         if (action === 'debug.addBreakpoint') {
             const file = requiredText(args.file, '源码路径');
@@ -121,14 +127,15 @@ export class DebugController {
         if (this.state.state !== 'closed' && this.state.state !== 'error') throw new Error('已有调试会话，请先结束。');
         if (this.ending) await this.ending;
         const generation = ++this.generation;
-        this.host = host; this.state = { state: 'starting', path: host.project.path }; this.publish();
+        this.sourcePoints = new SourceBreakpoints();
+        this.host = host; this.state = { state: 'starting', pauseId: 0, path: host.project.path }; this.publish();
         try {
             const lease = await host.request('debugAcquire', { path: host.project.path, probe: args.probe }) as Lease;
             if (generation !== this.generation) { await host.request('debugRelease', { sessionId: lease.sessionId }); throw new Error('调试连接已取消。'); }
             this.lease = lease;
-            this.state = { ...this.state, sessionId: lease.sessionId, identity: lease.identity, bundle: lease.bundle };
+            this.state = { ...this.state, sessionId: lease.sessionId, identity: lease.identity, bundle: lease.bundle, receipt: lease.receipt };
             this.heartbeat = setInterval(() => {
-                void host.request('debugHeartbeat', { sessionId: lease.sessionId }).catch(error => this.fail(error));
+                void host.request('debugHeartbeat', { sessionId: lease.sessionId }).catch(error => { if (generation === this.generation) void this.fail(error); });
             }, 5000);
             this.heartbeat.unref();
             if (!/^[a-f0-9]{64}$/.test(lease.bundle)) throw new Error('固件版本摘要无效。');
@@ -145,6 +152,10 @@ export class DebugController {
             }
             const body = '{' + Object.keys(hashes).sort().map(key => `${JSON.stringify(key)}: ${JSON.stringify(hashes[key])}`).join(', ') + '}';
             if (digest(body) !== lease.bundle) throw new Error('固件产物摘要不一致，请重新编译。');
+            const receipt = lease.receipt;
+            if (receipt && (receipt.schema !== 1 || receipt.bundle !== lease.bundle || receipt.binarySha256 !== hashes['firmware.bin']
+                || receipt.elfSha256 !== hashes['firmware.elf'] || receipt.target !== host.project.chip.id)) throw new Error('构建记录与固件或符号不一致，请重新编译。');
+            if (generation !== this.generation) throw new Error('调试连接已取消。');
             this.elf = join(directory, 'firmware.elf');
             const exe = join(lease.toolkit, 'arm-gnu/bin', process.platform === 'win32' ? 'arm-none-eabi-gdb.exe' : 'arm-none-eabi-gdb');
             const gdb = new MiProcess(exe, host.project.path);
@@ -165,10 +176,18 @@ export class DebugController {
             for (let offset = 0; offset < binary.length; offset += 4096) {
                 if (generation !== this.generation) throw new Error('调试连接已取消。');
                 const expected = binary.subarray(offset, offset + 4096);
-                if (!(await this.readMemory(0x08000000 + offset, expected.length)).equals(expected)) throw new Error('实板固件与当前编译结果不同。请先用正常烧写入口写入当前固件，再连接调试。');
+                const actual = await this.readMemory(0x08000000 + offset, expected.length);
+                const mismatch = actual.findIndex((byte, index) => byte !== expected[index]);
+                if (mismatch !== -1) {
+                    const address = '0x' + (0x08000000 + offset + mismatch).toString(16).padStart(8, '0');
+                    throw new Error('实板固件与当前编译结果不同，首个差异在 ' + address + '。请先用正常烧写入口写入当前固件，再连接调试。');
+                }
             }
+            const stack = await gdb.command('-stack-list-frames 0 0').catch(() => undefined);
+            if (generation !== this.generation) throw new Error('调试连接已取消。');
+            const frame = items(stack?.results.stack, 'frame')[0] as Frame | undefined;
             this.peripherals = builtinPeripherals(host.project.chip.id);
-            this.state = { ...this.state, state: 'stopped', reason: '连接后暂停，已核对完整固件', verified: true };
+            this.state = { ...this.state, state: 'stopped', frame, pauseId: (this.state.pauseId || 0) + 1, reason: '连接后暂停，已核对完整固件', verified: true };
             return this.publish();
         } catch (error) {
             if (generation === this.generation) await this.fail(error as Error);
@@ -177,9 +196,12 @@ export class DebugController {
     }
 
     private onRecord(record: MiRecord): void {
+        if (record.kind === '=' && record.class === 'thread-group-exited' && this.state.verified) {
+            void this.fail(new Error('目标已断开，请重新连接 ST-LINK。')); return;
+        }
         if (record.kind !== '*') return;
         if (record.class === 'running') this.state = { ...this.state, state: 'running', frame: undefined, reason: undefined };
-        if (record.class === 'stopped') this.state = { ...this.state, state: 'stopped', frame: object(record.results.frame) as Frame, reason: String(record.results.reason || 'paused') };
+        if (record.class === 'stopped') this.state = { ...this.state, state: 'stopped', pauseId: (this.state.pauseId || 0) + 1, frame: object(record.results.frame) as Frame, reason: String(record.results.reason || 'paused') };
         this.publish();
     }
 
@@ -233,6 +255,13 @@ export class DebugController {
         const location = /^(.*):(\d+)(?:\s.*)?$/.exec(source || '');
         if (location && this.sourceRoot !== this.host!.project.path && location[1].startsWith(this.sourceRoot + '/')) location[1] = this.host!.project.path + location[1].slice(this.sourceRoot.length);
         return { capturedAt: new Date().toISOString(), project: this.state.path, bundle: this.state.bundle, identity: this.state.identity, core, stacked, exception, cfsr, hfsr, mmfar: cfsr & 128 ? mmfar : null, bfar: cfsr & 32768 ? bfar : null, explanations, location: location && location[1] !== '??' ? { file: location[1], line: Number(location[2]), func } : null, stackAvailable: !!stacked };
+    }
+
+    coordinatorClosed(value: unknown): void {
+        const event = value as { sessionId?: string; reason?: string } | undefined;
+        if (!this.lease || this.ending || event?.sessionId !== this.lease.sessionId) return;
+        this.lease = undefined; // OpenOCD has already been released by the coordinator.
+        void this.fail(new Error(event.reason || '调试探针已断开。'));
     }
 
     private async fail(error: Error): Promise<void> {

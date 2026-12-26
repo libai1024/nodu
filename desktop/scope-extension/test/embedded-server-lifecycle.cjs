@@ -173,3 +173,25 @@ test('generateKeil passes prepare: true with hostPath to configure and surfaces 
     }
     assert.equal(generated.length, 1, 'generateKeil was not called after failed preparation');
 });
+
+test('lost STM32 flash response only queries the original journal and requires matching verified build', async t => {
+    const { server } = harness(t), operationId = 'a'.repeat(32), buildId = 'build-a';
+    const calls = [];
+    let state = 'completed';
+    server.request = async (method, args) => {
+        calls.push(method);
+        assert.equal(args.operationId, operationId);
+        if (method === 'flash') throw Object.assign(new Error('lost'), { code: 'timeout' });
+        return { state, operationId, buildId, ok: true, writeOutcome: 'toolSucceeded', verification: 'readbackMatched', monitor: 'notRequested' };
+    };
+    const recovered = await server.call('flash', { operationId, buildId });
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.result.operation.verification, 'readbackMatched');
+    assert.deepEqual(calls, ['flash', 'boardStatus']);
+    const wrong = await server.call('flash', { operationId, buildId: 'other' });
+    assert.equal(wrong.error.code, 'outcomeUnknown');
+    state = 'running';
+    const pending = await server.call('flash', { operationId, buildId });
+    assert.equal(pending.error.code, 'outcomeUnknown');
+    assert.deepEqual(calls.slice(2), ['flash','boardStatus','flash','boardStatus']);
+});

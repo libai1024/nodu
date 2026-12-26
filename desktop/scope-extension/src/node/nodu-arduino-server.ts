@@ -22,20 +22,25 @@ import { executeArduinoUpload, readArduinoFlashPlan, ArduinoUploadTarget } from 
 import { installArduinoCli } from './nodu-arduino-toolchain';
 import { arduinoInitializationErrors, arduinoOfflineRoot, seedArduinoOfflineBundle } from './nodu-arduino-offline';
 import { createSourceProject, parseProjectRequest } from './nodu-project-generator';
-import { arduinoBuildPath, arduinoDiagnostics, arduinoInputDigest, readArduinoProject } from './nodu-arduino-project';
+import { arduinoBuildPath, arduinoCapacity, arduinoDiagnostics, arduinoInputDigest, readArduinoProject } from './nodu-arduino-project';
 import { ArduinoSimulationSnapshot, captureArduinoSimulationInputs, createArduinoSimulationPackage,
     discoverArduinoSimulationDependencies, publishArduinoSimulationPackage } from './nodu-arduino-simulation-package';
 
-interface Operation { id: string; cancelled: boolean; child?: ChildProcess; abort?: AbortController; finished?: Promise<void> }
+import { exportSketch } from './nodu-arduino-import';
+import { captureBuild, projectRecord, publishBuild, artifactFile, artifactFiles } from './nodu-arduino-records';
+import { resolveCrash } from './nodu-arduino-crash';
+import type { DeviceOperation } from '../common/nodu-records';
+
+interface Operation { writing?: string; id: string; cancelled: boolean; child?: ChildProcess; abort?: AbortController; finished?: Promise<void> }
 interface Environment { home: string; config: string; env: NodeJS.ProcessEnv }
-interface Built { path: string; directory: string; digest: string; artifacts: string; fqbn: string;
+interface Built { files: Record<string, string>; path: string; directory: string; digest: string; artifacts: string; fqbn: string;
     simulation?: { snapshot: ArduinoSimulationSnapshot; log: Buffer }; simulationError?: string }
 
 /** Cancels abandoned work on disconnect and keeps request ownership within one window. */
 export function arduinoConnection(server: NoduArduinoServer, client: ArduinoClient): { service: NoduArduinoService; dispose(): void } {
     const owned = new Map<string, { id: string; release(): void; abort?: AbortController }>(); let closed = false;
     const service = Object.create(null) as NoduArduinoService;
-    for (const method of ['boards', 'boardOptions', 'configure', 'ports'] as const) {
+    for (const method of ['boards', 'boardOptions', 'configure', 'ports', 'lastUpload', 'decodeCrash'] as const) {
         (service as unknown as Record<string, unknown>)[method] = (...args: unknown[]) => {
             if (closed) { throw new Error('Arduino 连接已关闭。'); }
             return (server[method] as (...values: unknown[]) => unknown).apply(server, args);
@@ -50,7 +55,7 @@ export function arduinoConnection(server: NoduArduinoServer, client: ArduinoClie
         try { return await server.inspect(path, id, abort.signal); }
         finally { owned.delete(id); }
     };
-    for (const method of ['compile', 'prepare', 'upload', 'exportSimulation', 'changeLibrary', 'listLibraries'] as const) {
+    for (const method of ['compile', 'prepare', 'upload', 'exportSource', 'exportSimulation', 'changeLibrary', 'listLibraries'] as const) {
         (service as unknown as Record<string, unknown>)[method] = async (request: ArduinoBuildRequest) => {
             if (closed || !request || (request.operationId !== undefined && !/^[\w-]{1,100}$/.test(request.operationId))) {
                 throw new Error('编译连接已关闭或请求无效。');
@@ -62,7 +67,7 @@ export function arduinoConnection(server: NoduArduinoServer, client: ArduinoClie
                 if (!closed && event.operationId === id) { return client.onArduinoOutput({ ...event, operationId: externalId }); }
             } });
             owned.set(externalId, { id, release });
-            try { return await (server[method] as (value: unknown) => Promise<unknown>).call(server, { ...request, operationId: id }); }
+            try { return await (server[method] as (value: unknown) => Promise<unknown>).call(server, { ...request, operationId: id, journalId: externalId }); }
             finally { if (owned.get(externalId)?.id === id) { owned.delete(externalId); } release(); }
         };
     }
@@ -206,7 +211,7 @@ export class NoduArduinoServer implements NoduArduinoService {
         try { return await task(operation, await this.environment()); }
         finally { if (this.active === operation) { this.active = undefined; } finish(); }
     }
-    private async checkCli(operation: Operation, request: ArduinoBuildRequest, environment: Environment): Promise<void> {
+    private async checkCli(operation: Operation, request: ArduinoBuildRequest, environment: Environment, physicalUpload = false): Promise<void> {
         const bundled = await seedArduinoOfflineBundle(environment.home, operation.abort!.signal, text => this.output(request, text, 'preparing'));
         if (bundled && !process.env.NODU_ARDUINO_CLI) {
             // A release always uses its own verified CLI; PATH/Homebrew cannot silently replace it.
@@ -216,6 +221,9 @@ export class NoduArduinoServer implements NoduArduinoService {
             try { const version = await this.run(operation, request, ['version', '--format', 'json'], request.path, environment.config, environment.env, true);
                 return version.code === 0 && JSON.parse(version.output).VersionString === '1.5.1'; } catch { return false; }
         };
+        if (physicalUpload && !this.managedCli && !process.env.NODU_ARDUINO_CLI) {
+            this.managedCli = await installArduinoCli(environment.home, operation.abort!.signal, text => this.output(request, text, 'preparing'));
+        }
         if (await check()) { return; }
         if (operation.cancelled) { throw new Error('已停止'); }
         if (process.env.NODU_ARDUINO_CLI) { throw new Error('指定的 Arduino CLI 无效，需要 1.5.1。'); }
@@ -251,15 +259,15 @@ export class NoduArduinoServer implements NoduArduinoService {
                 const database: unknown = await fs.readFile(join(output, 'compile_commands.json'), 'utf8').then(text => JSON.parse(text)).catch(() => undefined);
                 const failed = result.code !== 0 || arduinoInitializationErrors(result.output).length > 0 || !Array.isArray(database) || !database.length;
                 return { ok: !failed && !operation.cancelled, cancelled: operation.cancelled,
-                    diagnostics: arduinoDiagnostics(result.output, project.path), error: failed && !operation.cancelled ? '环境准备失败，请查看输出。' : undefined };
+                    diagnostics: arduinoDiagnostics(result.output, project.path, failed), error: failed && !operation.cancelled ? '环境准备失败，请查看输出。' : undefined };
             } catch (error) { return { ok: false, cancelled: operation.cancelled, diagnostics: [], error: operation.cancelled ? undefined : error instanceof Error ? error.message : String(error) }; }
         }); } catch (error) { return { ok: false, diagnostics: [], error: error instanceof Error ? error.message : String(error) }; }
     }
     private async artifactDigest(path: string): Promise<string> {
         const hash = createHash('sha256');
-        const names = (await fs.readdir(path)).filter(name => /\.(?:bin|elf)$/.test(name) || ['flash_args', 'build.options.json'].includes(name)).sort();
-        if (!names.some(name => name.endsWith('.bin'))) { throw new Error('编译未生成固件文件。'); }
-        for (const name of names) { const file = join(path, name), stat = await fs.lstat(file); if (!stat.isFile() || stat.size > 128 * 1024 * 1024) { throw new Error('构建产物无效。'); } hash.update(name); hash.update(await fs.readFile(file)); }
+        const names = await artifactFiles(path);
+        if (!names.some(name => name.endsWith('.bin'))) throw new Error('编译未生成固件文件。');
+        for (const name of names) hash.update(name).update(await artifactFile(join(path, name)));
         return hash.digest('hex');
     }
     async compile(request: ArduinoBuildRequest): Promise<ArduinoBuildResult> {
@@ -306,20 +314,34 @@ export class NoduArduinoServer implements NoduArduinoService {
                 const failed = result.code !== 0 || arduinoInitializationErrors(result.output).length > 0;
                 const stale = before !== await arduinoInputDigest(project.path);
                 let buildToken: string | undefined;
+                let saved: Awaited<ReturnType<typeof captureBuild>> | undefined;
                 if (!failed && !stale) {
                     buildToken = randomUUID();
-                    this.builds.set(buildToken, { path: project.path, directory: buildPath, digest: before, artifacts: await this.artifactDigest(buildPath), fqbn: project.fqbn,
+                    saved = await captureBuild(environment.home, project, buildToken, buildPath, before, snapshot?.dependencyDigest);
+                    if (operation.cancelled || before !== await arduinoInputDigest(project.path) || saved.artifacts !== await this.artifactDigest(buildPath)) {
+                        await fs.rm(saved.directory, { recursive: true, force: true });
+                        return { ok: false, stale: true, cancelled: operation.cancelled, diagnostics: [], error: '保存产物时输入或固件改变，请重新编译。' };
+                    }
+                    await publishBuild(environment.home, saved.receipt);
+                    this.builds.set(buildToken, { path: project.path, ...saved, digest: before, fqbn: project.fqbn,
                         ...(snapshot ? { simulation: { snapshot, log: Buffer.from(result.output) } } : { simulationError }) });
                     if (this.builds.size > 32) { this.builds.delete(this.builds.keys().next().value!); }
                 }
-                return { ok: !failed && !stale, stale, diagnostics: arduinoDiagnostics(result.output, project.path), buildToken,
+                return { ok: !failed && !stale, stale, diagnostics: arduinoDiagnostics(result.output, project.path, failed), buildToken,
                     simulationReady: !!snapshot && !failed && !stale, ...(!snapshot && simulationError ? { simulationError } : {}),
-                    ...(!failed ? { buildPath } : {}), ...(stale ? { error: '编译期间工程已修改，请重新编译。' } : failed ? { error: '编译失败，请查看构建输出。' } : {}) };
+                    ...(saved ? { buildPath: saved.directory, receipt: saved.receipt, capacity: arduinoCapacity(result.output) } : {}), ...(stale ? { error: '编译期间工程已修改，请重新编译。' } : failed ? { error: '编译失败，请查看构建输出。' } : {}) };
             } catch (error) { return { ok: false, cancelled: operation.cancelled, diagnostics: [], error: operation.cancelled ? undefined : error instanceof Error ? error.message : String(error) }; }
         }); } catch (error) { return { ok: false, diagnostics: [], error: error instanceof Error ? error.message : String(error) }; }
     }
     protected uploadTarget(request: ArduinoUploadRequest): ArduinoUploadTarget {
         return { kind: 'serial', port: request.port, transport: 'uart' };
+    }
+    async exportSource(request: ArduinoSimulationExportRequest): Promise<string> {
+        return this.operation(request, async operation => {
+            const built = this.builds.get(request.buildToken);
+            if (!built || built.path !== request.path || built.digest !== await arduinoInputDigest(request.path)) throw new Error('请先编译当前工程。');
+            return exportSketch(request.path, request.destination, built.digest, () => operation.cancelled);
+        });
     }
     async exportSimulation(request: ArduinoSimulationExportRequest): Promise<ArduinoSimulationExportResult> {
         try { return await this.operation(request, async operation => {
@@ -352,38 +374,65 @@ export class NoduArduinoServer implements NoduArduinoService {
                 : error instanceof Error ? error.message : String(error) }; }
         }); } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) }; }
     }
-    async upload(request: ArduinoUploadRequest): Promise<ArduinoUploadResult> {
+    async decodeCrash(path: string, log: string) {
+        return resolveCrash(this.directory(), await readArduinoProject(path), log);
+    }
+    async lastUpload(path: string): Promise<DeviceOperation | undefined> {
+        const project = await readArduinoProject(path);
+        const last = await fs.readFile(join(projectRecord(this.directory(), project.path), 'last-upload.json'), 'utf8').catch(() => undefined);
+        if (!last) return undefined;
+        const { operationId } = JSON.parse(last);
+        return this.embedded.arduinoOperation('arduinoOperation', { operationId });
+    }
+    async upload(request: ArduinoUploadRequest & { journalId?: string }): Promise<ArduinoUploadResult> {
+        const operationId = request.journalId || request.operationId;
         try { return await this.operation(request, async (operation, environment): Promise<ArduinoUploadResult> => {
-            let lease: Awaited<ReturnType<NoduEmbeddedServer['acquireArduinoPort']>> | undefined;
-            let restore = false; let result: ArduinoUploadResult;
-            try {
-                const project = await readArduinoProject(request.path), built = this.builds.get(request.buildToken);
-                if (!['esp32c3', 'esp32s3'].includes(project.chip)) { throw new Error('当前上传仅支持已验收的 ESP32-S3 / ESP32-C3。'); }
-                const current = async (): Promise<void> => {
-                    if (operation.cancelled) { throw new Error('已停止'); }
-                    if (!built || built.path !== project.path || built.fqbn !== project.fqbn || built.digest !== await arduinoInputDigest(project.path)
-                        || built.artifacts !== await this.artifactDigest(built.directory)) { throw new Error('代码、配置或固件已改变，请重新编译。'); }
-                };
-                await current(); await this.checkCli(operation, request, environment);
-                await readArduinoFlashPlan(built!.directory, { ...project, chip: project.chip as 'esp32c3' | 'esp32s3' });
-                const target = this.uploadTarget(request);
-                if (target.kind === 'serial') { lease = await this.embedded.acquireArduinoPort(request.port); lease.onLost(() => { void this.cancel(operation.id); }); }
-                await current();
-                const uploaded = await executeArduinoUpload({ project: { ...project, chip: project.chip as 'esp32c3' | 'esp32s3' }, buildPath: built!.directory,
-                    cliPath: this.binary(), configPath: environment.config, target, isCancelled: () => operation.cancelled,
-                    onStage: stage => { if (stage === 'upload' || stage === 'verify') { this.output(request, stage === 'upload' ? '正在烧录' : '正在校验', stage === 'upload' ? 'uploading' : 'verifying'); } },
+            const project = await readArduinoProject(request.path), built = this.builds.get(request.buildToken);
+            if (!['esp32c3', 'esp32s3'].includes(project.chip)) throw new Error('当前上传仅支持 ESP32-S3 / ESP32-C3。');
+            const current = async (): Promise<void> => {
+                if (operation.cancelled) throw new Error('写入前已停止。');
+                if (!built || built.path !== project.path || built.fqbn !== project.fqbn || built.digest !== await arduinoInputDigest(project.path)
+                    || built.artifacts !== await this.artifactDigest(built.directory)) throw new Error('代码、配置或固件已改变，请重新编译。');
+            };
+            await current();
+            const target = this.uploadTarget(request);
+            await this.checkCli(operation, request, environment, target.kind === 'serial');
+            const chip = project.chip as 'esp32s3' | 'esp32c3';
+            await readArduinoFlashPlan(built!.directory, { ...project, chip });
+            if (target.kind === 'emulator') {
+                return executeArduinoUpload({ project: { ...project, chip }, buildPath: built!.directory, target,
+                    isCancelled: () => operation.cancelled,
                     run: (exe, args, cwd) => this.run(operation, request, args, cwd, environment.config, environment.env, false, exe, true) });
-                restore = uploaded.ok && !operation.cancelled;
-                const stale = built!.digest !== await arduinoInputDigest(project.path);
-                result = { ok: uploaded.ok, cancelled: uploaded.cancelled, stale, error: uploaded.error };
-            } catch (error) { result = { ok: false, cancelled: operation.cancelled, error: error instanceof Error ? error.message : String(error) }; }
-            if (lease) {
-                this.output(request, '恢复串口', 'restoring');
-                try { const restored = await lease.release(restore, () => !operation.cancelled); result.monitorRestored = restored.restored; }
-                catch (error) { this.output(request, `串口恢复失败：${error instanceof Error ? error.message : String(error)}`); }
             }
-            if (operation.cancelled) { result.ok = false; result.cancelled = true; }
-            return result;
+            if (target.transport === 'tinyusb' || /(?:[:,])UploadMode=cdc(?:,|$)/.test(project.fqbn)) throw new Error('请进入 ROM 下载模式并选择 UART0 / Hardware CDC。');
+            const selected = request.identity;
+            if (!selected || selected.path !== request.port) throw new Error('串口已变化，请刷新后重新选择。');
+            const profileDigest = createHash('sha256').update(await fs.readFile(join(project.path, 'sketch.yaml'))).digest('hex');
+            const args = { operationId, buildId: request.buildToken, project: project.path, target: chip, profile: project.profile,
+                configuration: project.fqbn, profileDigest, files: built!.files,
+                port: { path: selected.path, vid: selected.vid, pid: selected.pid, serial_number: selected.serialNumber } };
+            await current();
+            if (operation.cancelled) return { ok: false, cancelled: true };
+            operation.writing = operationId;
+            this.output(request, '已提交协调器，操作编号 ' + operationId, 'uploading');
+            let result: DeviceOperation;
+            try {
+                result = await this.embedded.arduinoOperation('arduinoUpload', args);
+            } catch (cause) {
+                const code = (cause as { code?: string }).code;
+                if (code && ['cancelled','deviceBusy','invalidUpload','portChanged','operationConflict','forbidden','badRequest','unsupported'].includes(code)) {
+                    return { ok: false, cancelled: code === 'cancelled', error: (cause as Error).message };
+                }
+                result = await this.embedded.arduinoOperation('arduinoOperation', { operationId }).catch(() => ({
+                    operationId, buildId: request.buildToken, createdAt: Date.now(), writeOutcome: 'unknown' as const,
+                    verification: 'unconfirmed' as const, monitor: 'unavailable' as const }));
+            }
+            if (result.output) for (const line of result.output.split(/\r?\n/)) if (line) this.output(request, line);
+            const ok = result.writeOutcome === 'toolSucceeded';
+            const stale = built!.digest !== await arduinoInputDigest(project.path).catch(() => '');
+            const error = result.writeOutcome === 'unknown' ? '写入结果未知，请查询记录并核对板上程序，未自动重试。'
+                : ok ? undefined : result.error || '上传失败，请查看构建输出。';
+            return { ok, stale, operation: result, error, monitorRestored: result.monitor === 'restored' };
         }); } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) }; }
     }
     private run(operation: Operation, request: ArduinoBuildRequest, args: string[], cwd: string, config: string,
@@ -422,6 +471,10 @@ export class NoduArduinoServer implements NoduArduinoService {
     }
     async cancel(operationId: string): Promise<void> {
         if (this.active?.id !== operationId) { return; }
+        if (this.active.writing) {
+            await this.embedded.arduinoOperation('arduinoStopRestore', { operationId: this.active.writing }).catch(() => undefined);
+            return;
+        }
         this.active.cancelled = true; if (this.active.child) { this.kill(this.active.child); }
         this.active.abort?.abort();
     }

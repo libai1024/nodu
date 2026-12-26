@@ -38,7 +38,7 @@ export async function createSourceProject(request: ProjectRequest): Promise<{ pa
         files['main.py'] = template === 'hello' ? 'import time\n\nwhile True:\n    print("Hello, K210!")\n    time.sleep(1)\n' : '# MaixPy\n';
     } else if (arduino) {
         files[`${name}.ino`] = template === 'hello'
-            ? '#include <Arduino.h>\n\nvoid setup() {\n    Serial.begin(115200);\n}\n\nvoid loop() {\n    Serial.println("Hello, ESP32!");\n    delay(1000);\n}\n'
+            ? '#include <Arduino.h>\n#include <esp_app_desc.h>\n\nvoid setup() {\n    Serial.begin(115200);\n}\n\nvoid loop() {\n    Serial.println("Hello, ESP32!");\n    char id[65];\n    esp_app_get_elf_sha256(id, sizeof(id));\n    Serial.printf("ELF file SHA256: %s\\n", id);\n    Serial.printf("flash=%u psram=%u heap=%u uptime=%lu\\n", ESP.getFlashChipSize(), ESP.getPsramSize(), ESP.getFreeHeap(), millis());\n    delay(1000);\n}\n'
             : '#include <Arduino.h>\n\nvoid setup() {\n}\n\nvoid loop() {\n}\n';
         const serialOptions = chip.id === 'esp32s3' ? ':USBMode=hwcdc,CDCOnBoot=default,UploadMode=default' : '';
         files['sketch.yaml'] = `default_profile: nodu\nprofiles:\n  nodu:\n    fqbn: esp32:esp32:${chip.id}${serialOptions}\n    platforms:\n      - platform: esp32:esp32 (${ESP32_ARDUINO_CORE_VERSION})\n        platform_index_url: ${ESP32_ARDUINO_INDEX_URL}\n`

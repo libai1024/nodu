@@ -88,6 +88,15 @@ async function inspect(args: Record<string, unknown>, host: WorkbenchHost, signa
         } catch (error) { issue(target, 'path', error instanceof Error ? error.message : String(error), unit.file); }
     }
     const startupUnits = units.filter(unit => /\.s$/i.test(unit.file));
+    if (target.chip === 'STM32F103C8Tx') {
+        const drivers = units.filter(unit => /^stm32f10x_[a-z0-9_]+\.c$/i.test(basename(unit.file)));
+        for (const name of ['STM32F10X_MD', 'USE_STDPERIPH_DRIVER']) {
+            const missing = drivers.filter(unit => unit.undefines.includes(name) || !unit.defines.some(def => def.split('=')[0] === name));
+            if (missing.length) issue(target, 'splMacro',
+                '检测到 F103 标准外设库。' + missing.length + ' 个驱动源文件的编译选项缺少 ' + name + '，请核对工程宏或头文件内的定义。导入不会自动补写。',
+                missing[0].file, 'warning');
+        }
+    }
     if (startupUnits.length !== 1) issue(target, 'startup', `需要一个已验证的 ST 启动文件，当前启用 ${startupUnits.length} 个汇编文件。`);
     let startup: Buffer | undefined, runtime = false;
     if (target.chip && startupUnits.length === 1) {

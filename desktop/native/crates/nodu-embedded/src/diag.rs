@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::{Value, json};
@@ -195,11 +196,19 @@ impl Parser {
     }
 
     pub fn line(&mut self, line: &str) {
-        let gcc = Regex::new(r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+): (?P<sev>fatal error|error|warning|note): (?P<msg>.*?)(?: \[(?P<flag>-W[^\]]+)\])?$").expect("regex");
-        let ld_line = Regex::new(r"^(?P<file>[^:]+\.[cshS]):(?P<line>\d+):(?:\s*\(.*?\):)?\s*(?P<msg>(?:undefined reference|multiple definition).*)$").expect("regex");
-        let ld_plain = Regex::new(r"(?:^|: )(?P<msg>(?:region [`'][A-Z]+' overflowed by \d+ bytes|undefined reference to .*|multiple definition of .*|cannot find .*|section .* will not fit in region .*|NODU_FLASH_RESERVED: .*))$").expect("regex");
-        let cmake = Regex::new(r"^CMake Error at (?P<file>.+?):(?P<line>\d+)").expect("regex");
-        if let Some(c) = gcc.captures(line) {
+        static GCC: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+): (?P<sev>fatal error|error|warning|note): (?P<msg>.*?)(?: \[(?P<flag>-W[^\]]+)\])?$").expect("regex")
+        });
+        static LD_LINE: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"^(?P<file>[^:]+\.[cshS]):(?P<line>\d+):(?:\s*\(.*?\):)?\s*(?P<msg>(?:undefined reference|multiple definition).*)$").expect("regex")
+        });
+        static LD_PLAIN: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"(?:^|: )(?P<msg>(?:region [`'][A-Z]+' overflowed by \d+ bytes|undefined reference to .*|multiple definition of .*|cannot find .*|section .* will not fit in region .*|NODU_FLASH_RESERVED: .*))$").expect("regex")
+        });
+        static CMAKE: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"^CMake Error at (?P<file>.+?):(?P<line>\d+)").expect("regex")
+        });
+        if let Some(c) = GCC.captures(line) {
             let path = self.resolve(&c["file"]);
             let (file, in_sdk) = self.display(&path);
             let severity = if c["sev"].contains("error") {
@@ -228,13 +237,13 @@ impl Parser {
                 "line": line_no, "column": utf16_column(&path, line_no, byte_col), "byteColumn": byte_col,
                 "message": &c["msg"], "flag": c.name("flag").map(|m| m.as_str()), "inSdk": in_sdk,
             }));
-        } else if let Some(c) = ld_line.captures(line) {
+        } else if let Some(c) = LD_LINE.captures(line) {
             let path = self.resolve(&c["file"]);
             let (file, in_sdk) = self.display(&path);
             let line_no: u64 = c["line"].parse().unwrap_or(1);
             self.push(json!({"source": "linker", "severity": "error", "file": file, "absolute": path.display().to_string(),
                 "line": line_no, "column": 1, "message": &c["msg"], "inSdk": in_sdk}));
-        } else if let Some(c) = ld_plain.captures(line) {
+        } else if let Some(c) = LD_PLAIN.captures(line) {
             let message = c["msg"].to_string();
             // "will not fit" always precedes the overflow line that says by how much.
             if message.contains("will not fit")
@@ -245,7 +254,7 @@ impl Parser {
             self.push(
                 json!({"source": "linker", "severity": "error", "file": null, "message": message}),
             );
-        } else if let Some(c) = cmake.captures(line) {
+        } else if let Some(c) = CMAKE.captures(line) {
             let path = self.resolve(&c["file"]);
             let (file, _) = self.display(&path);
             self.cmake_error = Some(json!({"source": "cmake", "severity": "error", "file": file,

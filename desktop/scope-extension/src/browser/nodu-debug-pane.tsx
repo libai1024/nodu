@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
 import * as React from '@theia/core/shared/react';
+import type { NoduSourceDebug } from './nodu-source-debug';
 import { WorkbenchPaneProps } from '../common/nodu-workbench';
 
 interface Frame { level?: string; addr?: string; func?: string; file?: string; fullname?: string; line?: string }
-interface State { state: string; path?: string; reason?: string; error?: string; frame?: Frame; verified?: boolean; bundle?: string }
-interface Breakpoint { number: string; fullname?: string; file?: string; line?: string; func?: string; cond?: string }
 interface Variable { name: string; value?: string; type?: string }
 interface Watch { expression: string; value?: string; error?: string }
 interface Peripheral { name: string; description: string }
@@ -14,8 +13,9 @@ const hex = (value: number): string => `0x${value.toString(16).padStart(8, '0')}
 const labels: Record<string, string> = { closed: '未连接', starting: '正在连接与核对固件', running: '运行中', stopped: '已暂停', error: '连接失败' };
 
 /** `releaseObservation` closes live observation and RTT, which hold the ST-LINK without halting. */
-export function DebugPane({ project, call, reveal, explain, releaseObservation }: WorkbenchPaneProps & { releaseObservation?: () => Promise<void> }): React.ReactElement {
-    const [state, setState] = React.useState<State>({ state: 'closed' });
+export function DebugPane({ project, source, reveal, explain, releaseObservation }: WorkbenchPaneProps & { source: NoduSourceDebug; releaseObservation?: () => Promise<void> }): React.ReactElement {
+    const [, redraw] = React.useReducer(n => n + 1, 0);
+    const { state, call } = source;
     const [error, setError] = React.useState('');
     const [observing, setObserving] = React.useState(false);
     const [busy, setBusy] = React.useState(false);
@@ -23,7 +23,6 @@ export function DebugPane({ project, call, reveal, explain, releaseObservation }
     const [breakFile, setBreakFile] = React.useState('Core/Src/main.c');
     const [breakLine, setBreakLine] = React.useState('1');
     const [condition, setCondition] = React.useState('');
-    const [breakpoints, setBreakpoints] = React.useState<Breakpoint[]>([]);
     const [frames, setFrames] = React.useState<Frame[]>([]);
     const [frame, setFrame] = React.useState(0);
     const [variables, setVariables] = React.useState<Variable[]>([]);
@@ -34,7 +33,7 @@ export function DebugPane({ project, call, reveal, explain, releaseObservation }
     const [memory, setMemory] = React.useState<{ address: number; data: string }>();
     const [svdPath, setSvdPath] = React.useState('');
     const [peripherals, setPeripherals] = React.useState<Peripheral[]>([]);
-    const [peripheral, setPeripheral] = React.useState('GPIOA');
+    const [peripheral, setPeripheral] = React.useState(project.chip.id === 'STM32F103C8Tx' ? 'GPIOC' : 'GPIOA');
     const [registers, setRegisters] = React.useState<Register[]>([]);
     const [fault, setFault] = React.useState<Fault>();
     const belongs = ['closed', 'error'].includes(state.state) || !state.path || state.path === project.path;
@@ -42,11 +41,10 @@ export function DebugPane({ project, call, reveal, explain, releaseObservation }
     const connected = belongs && ['running', 'stopped'].includes(state.state);
 
     React.useEffect(() => {
-        let active = true;
-        const poll = () => void call<State>('debug.status').then(value => { if (active) setState(value); }).catch(reason => { if (active) setError(reason.message); });
-        poll(); const timer = setInterval(poll, 1000);
-        return () => { active = false; clearInterval(timer); };
-    }, [project.path, call]);
+        const listener = source.onDidChange(() => redraw());
+        void source.refresh();
+        return () => listener.dispose();
+    }, [source, project.path]);
 
     const run = async (action: () => Promise<void>): Promise<void> => {
         setBusy(true); setError(''); setObserving(false);
@@ -55,30 +53,45 @@ export function DebugPane({ project, call, reveal, explain, releaseObservation }
             setObserving((reason as { code?: string }).code === 'observeBusy');
         } finally { setBusy(false); }
     };
-    const connect = async (): Promise<void> => {
-        setState(await call<State>('debug.start', { probe: probe || undefined }));
-        setPeripherals(await call<Peripheral[]>('debug.peripherals')); await refresh();
-    };
-    const refresh = async (): Promise<void> => {
-        setFrames(await call<Frame[]>('debug.stack'));
-        setVariables(await call<Variable[]>('debug.locals', { frame }));
-        setBreakpoints(await call<Breakpoint[]>('debug.breakpoints'));
+    const connect = (): Promise<void> => source.control('debug.start', probe);
+    const refresh = async (selected = frame): Promise<void> => {
+        const snapshot = source.state;
+        const stack = await call<Frame[]>('debug.stack');
+        const locals = await call<Variable[]>('debug.locals', { frame: selected });
         const next: Watch[] = [];
         for (const item of watches) {
             try { next.push(await call<Watch>('debug.watch', { expression: item.expression })); }
             catch (reason) { next.push({ expression: item.expression, error: (reason as Error).message }); }
         }
-        setWatches(next);
+        if (snapshot !== source.state) return;
+        setFrames(stack); setVariables(locals); setWatches(next);
     };
-    const control = (action: string): void => { void run(async () => { setState(await call<State>(action)); }); };
+    React.useEffect(() => {
+        setFrame(0); setFrames([]); setVariables([]); setRegisters([]); setMemory(undefined); setFault(undefined);
+        if (!stopped) { setWatches(previous => previous.map(({ expression }) => ({ expression }))); return; }
+        let current = true;
+        void Promise.all([refresh(0), call<Peripheral[]>('debug.peripherals')])
+            .then(async ([, values]) => {
+                if (!current) return;
+                setPeripherals(values);
+                if (values.some(p => p.name === peripheral) && /^(?:GPIO[ABC]|RCC|EXTI|AFIO)$/.test(peripheral) && !svdPath) {
+                    const registers = await call<Register[]>('debug.registers', { peripheral });
+                    if (current) setRegisters(registers);
+                }
+            })
+            .catch(reason => { if (current) setError(reason.message); });
+        return () => { current = false; };
+    }, [stopped, state.pauseId, state.sessionId]);
+    const control = (action: string): void => { void run(() => source.control(action)); };
     const showFrame = (item: Frame): void => { if (item.fullname || item.file) void reveal(item.fullname || item.file!, Number(item.line) || 1); };
     return <section className="nodu-workbench-pane nodu-debug-pane">
         <h2>实板在线调试</h2>
         <p>连接后暂停目标并核对当前固件，结束调试后恢复运行。工具包与符号文件来自当前工程。</p>
-        <p role="status"><strong>{labels[state.state] || state.state}</strong> {state.reason} {state.bundle && <small>固件 {state.bundle.slice(0, 12)}</small>}</p>
+        <p role="status"><strong>{labels[state.state] || state.state}</strong> {state.reason} {state.bundle && <small>固件 {state.bundle.slice(0, 12)}</small>} {state.receipt && <small>构建 {state.receipt.buildId.slice(0, 8)} · 暂停 {state.pauseId}</small>}</p>
         {!belongs && <p role="alert">另一工程正在调试。请先切换到该工程结束会话。</p>}
         {connected && project.buildStale && <p role="alert">源码已改变，当前调试使用连接时的固件符号。重新构建和烧写后再核对源码位置。</p>}
         {(error || state.error) && <p role="alert" className="nodu-workbench-error">{error || state.error}
+            {state.error?.includes('实板固件') && <button disabled={busy} onClick={() => void run(() => source.flashCurrent())}>确认通过正常流程烧写当前固件</button>}
             {observing && releaseObservation && <> <button disabled={busy} onClick={() => void run(async () => { await releaseObservation(); await connect(); })}>关闭观测后连接</button></>}</p>}
         <div className="nodu-workbench-actions">
             <label>ST-LINK 标识<input aria-label="ST-LINK 标识" value={probe} placeholder="仅连接一个探针时可留空" onChange={event => setProbe(event.target.value)} /></label>
@@ -92,14 +105,18 @@ export function DebugPane({ project, call, reveal, explain, releaseObservation }
             <button disabled={busy || !stopped} onClick={() => void run(refresh)}>刷新现场</button>
         </div>
         {state.frame && <button onClick={() => showFrame(state.frame!)}>{state.frame.func || state.frame.addr} · {state.frame.file}:{state.frame.line}</button>}
-        <h3>断点</h3>
+        <h3>断点</h3><p>点击编辑器行号栏或按 F9 设断点。F5 连接或继续，F10 越过，F11 进入，Shift+F11 跳出，Shift+F5 结束。运行时的修改在下次暂停时生效。</p>
         <div className="nodu-workbench-actions">
             <label>文件<input aria-label="断点文件" value={breakFile} onChange={event => setBreakFile(event.target.value)} /></label>
             <label>行<input aria-label="断点行" type="number" min="1" value={breakLine} onChange={event => setBreakLine(event.target.value)} /></label>
             <label>条件<input aria-label="断点条件" placeholder="可选只读表达式" value={condition} onChange={event => setCondition(event.target.value)} /></label>
-            <button disabled={busy || !stopped} onClick={() => void run(async () => { await call('debug.addBreakpoint', { file: breakFile, line: Number(breakLine), condition: condition || undefined }); await refresh(); })}>添加硬件断点</button>
+            <button disabled={busy} onClick={() => void run(async () => source.add(breakFile, Number(breakLine), condition))}>添加硬件断点</button>
         </div>
-        <ul>{breakpoints.map(item => <li key={item.number}>{item.file || item.func}:{item.line} {item.cond && `条件 ${item.cond}`} <button disabled={busy || !stopped} onClick={() => void run(async () => { await call('debug.removeBreakpoint', { id: item.number }); await refresh(); })}>删除 {item.number}</button></li>)}</ul>
+        <ul>{source.points.map(({ bp, id, file, raw, status, enabled }) => <li key={id}>
+            <input type="checkbox" aria-label="启用断点" checked={bp.origin.enabled} onChange={e => bp.setEnabled(e.target.checked)} />
+            <button onClick={() => void reveal(file, raw.line)}>{file}:{raw.line}</button> {raw.condition && '条件 ' + raw.condition}
+            {' · '}{!enabled ? '已禁用' : status?.verified ? '已设置在第 ' + status.actualLine + ' 行' : status?.message || (connected ? '待同步' : '待连接')}
+            <button onClick={() => source.remove(id)}>删除</button></li>)}</ul>
         <h3>调用栈与局部变量</h3>
         <ol>{frames.map(item => <li key={item.level}><button disabled={busy || !stopped} onClick={() => void run(async () => { setFrame(Number(item.level) || 0); setVariables(await call<Variable[]>('debug.locals', { frame: Number(item.level) || 0 })); showFrame(item); })}>{item.func || item.addr} · {item.file}:{item.line}</button></li>)}</ol>
         <table><thead><tr><th>变量</th><th>类型</th><th>值</th></tr></thead><tbody>{variables.map(item => <tr key={item.name}><td>{item.name}</td><td>{item.type}</td><td>{item.value ?? '展开值不可用'}</td></tr>)}</tbody></table>

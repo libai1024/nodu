@@ -89,7 +89,7 @@ export function builtinPeripherals(chip: string): DebugPeripheral[] {
     if (!f4 && chip !== 'STM32F103C8Tx') throw new Error('该芯片请提供对应 SVD 文件。');
     const peripherals: DebugPeripheral[] = [];
     function add(name: string, address: number, definitions: [string, number, string, RegisterField[]?][]): void {
-        peripherals.push({ name, address, description: 'ST CMSIS 基础寄存器', registers: definitions.map(([name, offset, description, fields]) => ({ name, address: address + offset, description, fields: fields || [], size: 32, access: name === 'BSRR' || name === 'BRR' || name === 'EGR' ? 'write-only' : 'read-write', readAction: name === 'DR' ? 'modifyExternal' : undefined })) });
+        peripherals.push({ name, address, description: 'ST CMSIS 基础寄存器', registers: definitions.map(([name, offset, description, fields]) => ({ name, address: address + offset, description, fields: fields || [], size: 32, access: name === 'BSRR' || name === 'BRR' || name === 'EGR' || name === 'IFCR' ? 'write-only' : 'read-write', readAction: ['DR', 'SR1', 'SR2', 'CCR1', 'CCR2'].includes(name) ? 'modifyExternal' : undefined })) });
     }
     const field = (name: string, offset: number, width = 1): RegisterField => ({ name, offset, width, description: name });
     for (const [index, letter] of ['A', 'B', 'C'].entries()) {
@@ -105,6 +105,18 @@ export function builtinPeripherals(chip: string): DebugPeripheral[] {
     for (let index = 0; index < 3; index++) add(`TIM${index + 2}`, 0x40000000 + index * 0x400, [
         ['CR1', 0, '控制', [field('CEN', 0), field('UDIS', 1), field('URS', 2), field('OPM', 3), field('DIR', 4), field('CMS', 5, 2), field('ARPE', 7)]], ['DIER', 12, 'DMA/中断使能'], ['SR', 16, '状态'], ['EGR', 20, '事件生成'], ['CCMR1', 24, '捕获比较模式1'], ['CCMR2', 28, '捕获比较模式2'], ['CCER', 32, '捕获比较使能'], ['CNT', 36, '计数器'], ['PSC', 40, '预分频'], ['ARR', 44, '重装载'], ['CCR1', 52, '比较1'], ['CCR2', 56, '比较2'],
     ]);
+    if (!f4) {
+        add('RCC', 0x40021000, [['CR', 0, '时钟控制'], ['CFGR', 4, '时钟配置', [field('SW', 0, 2), field('SWS', 2, 2), field('HPRE', 4, 4)]], ['APB2ENR', 24, '高速外设时钟'], ['APB1ENR', 28, '低速外设时钟']]);
+        add('AFIO', 0x40010000, [['MAPR', 4, '引脚重映射'], ['EXTICR1', 8, '外部中断映射']]);
+        add('EXTI', 0x40010400, [['IMR', 0, '中断屏蔽'], ['RTSR', 8, '上升沿'], ['FTSR', 12, '下降沿'], ['PR', 20, '挂起']]);
+        add('DMA1', 0x40020000, [['ISR', 0, '中断状态'], ['IFCR', 4, '清除中断'], ['CCR', 8, '通道 1 配置'], ['CNDTR', 12, '通道 1 剩余数量']]);
+        add('TIM1', 0x40012c00, [['CR1', 0, '控制'], ['CNT', 36, '计数器'], ['PSC', 40, '预分频'], ['ARR', 44, '自动重装载']]);
+        for (const i of [0, 1]) {
+            add('ADC' + (i + 1), 0x40012400 + i * 0x400, [['SR', 0, '状态'], ['CR1', 4, '控制 1'], ['CR2', 8, '控制 2'], ['DR', 76, '转换数据']]);
+            add('SPI' + (i + 1), i ? 0x40003800 : 0x40013000, [['CR1', 0, '控制'], ['CR2', 4, '中断与 DMA'], ['SR', 8, '状态'], ['DR', 12, '收发数据']]);
+            add('I2C' + (i + 1), 0x40005400 + i * 0x400, [['CR1', 0, '控制'], ['CR2', 4, '频率与 DMA'], ['DR', 16, '数据'], ['SR1', 20, '状态 1'], ['SR2', 24, '状态 2']]);
+        }
+    }
     return peripherals;
 }
 

@@ -34,6 +34,14 @@ export class NoduArduinoContribution implements CommandContribution, KeybindingC
         add(ARDUINO_COMMANDS.upload, 'Arduino: 运行（编译并烧录）', 'upload', () => !!this.arduino.selectedPort);
         add(ARDUINO_FLASH_COMMAND, 'Arduino: 烧录已编译程序', 'flash', () => this.arduino.canFlash && !!this.arduino.selectedPort);
         add(ARDUINO_COMMANDS.prepare, 'Arduino: 准备工具', 'prepare');
+        registry.registerCommand({ id: ARDUINO_COMMANDS.exportSource, label: '导出 Arduino 源码工程…' }, {
+            execute: async () => {
+                const path = this.arduino.path;
+                const dir = await this.dialogs.showOpenDialog({ title: '选择导出位置，将创建同名工程文件夹', openLabel: '编译并导出', canSelectFolders: true, canSelectFiles: false });
+                if (dir && path === this.arduino.path) await this.run('source', undefined, dir.path.fsPath());
+            },
+            isEnabled: () => this.model.isArduino && !this.arduino.busy && !this.active, isVisible: () => this.model.isArduino,
+        });
         registry.registerCommand({ id: ARDUINO_COMMANDS.exportSimulation, label: '导出仿真包…' }, {
             execute: () => this.exportSimulation(), isEnabled: () => this.model.isArduino && !this.arduino.busy && !this.arduino.loading && !this.active,
             isVisible: () => this.model.isArduino,
@@ -50,6 +58,11 @@ export class NoduArduinoContribution implements CommandContribution, KeybindingC
     }
     async stop(): Promise<void> {
         const operation = this.active; if (!operation || operation.cancelled) { return; }
+        if (operation.writing) {
+            this.model.setTask('烧录已提交，等待设备结果。仅取消串口恢复', 'warn', { target: 'output' });
+            await this.arduino.service.cancel(operation.id).catch(() => undefined);
+            return;
+        }
         operation.cancelled = true;
         try { await this.arduino.service.cancel(operation.id); }
         catch (cause) { if (this.current(operation)) { this.model.appendOutput(cause instanceof Error ? cause.message : String(cause)); this.model.fire(); } }
@@ -66,7 +79,7 @@ export class NoduArduinoContribution implements CommandContribution, KeybindingC
     }
     private setBuild(operation: Operation, result: ArduinoBuildResult, started: number): boolean {
         const stale = !!result.stale || operation.sourceChanged || this.unsaved(operation.path);
-        this.model.lastBuild = { ok: result.ok && !stale, buildId: operation.id, stale, diagnostics: result.diagnostics,
+        this.model.lastBuild = { ok: result.ok && !stale, buildId: result.receipt?.buildId ?? operation.id, receipt: result.receipt, capacity: result.capacity, stale, diagnostics: result.diagnostics,
             errors: result.diagnostics.filter(d => d.severity === 'error').length, warnings: result.diagnostics.filter(d => d.severity === 'warning').length, ms: Date.now() - started };
         this.model.diagnosticsStale = stale; this.model.setDiagnostics(stale ? [] : result.diagnostics);
         this.arduino.buildToken = result.ok && !stale ? result.buildToken : undefined;
@@ -97,7 +110,7 @@ export class NoduArduinoContribution implements CommandContribution, KeybindingC
     }
     async run(kind: ArduinoOperation, change?: Omit<ArduinoLibraryChange, 'operationId'>, destination?: string): Promise<void> {
         if (!this.model.isArduino || this.arduino.busy || this.active || this.arduino.loading) { return; }
-        const path = this.arduino.path, port = this.arduino.selectedPort;
+        const path = this.arduino.path, port = this.arduino.selectedPort, identity = this.arduino.selectedIdentity;
         if (change && change.path !== path) { return; }
         if ((kind === 'upload' || kind === 'flash') && !port) { this.arduino.error = '请选择串口。'; this.arduino.fire(); return; }
         if (kind === 'flash' && (!this.arduino.canFlash || this.unsaved(path))) { this.model.setTask('代码已修改，请重新编译', 'warn', { target: 'output' }); return; }
@@ -106,14 +119,14 @@ export class NoduArduinoContribution implements CommandContribution, KeybindingC
         this.arduino.operationLabel = kind === 'libraries' && change ? `${change.action === 'remove' ? '正在移除' : '正在安装'} ${change.name}` : kind === 'prepare' ? '正在准备工具' : kind === 'flash' ? '正在烧录' : kind === 'export' ? '正在编译并导出仿真包' : '正在编译';
         this.model.building = kind !== 'flash'; this.model.flashing = kind === 'upload' || kind === 'flash';
         this.model.output.length = 0;
-        if (kind === 'build' || kind === 'upload' || kind === 'export') { this.model.lastBuild = undefined; this.model.setDiagnostics([]); this.arduino.buildToken = undefined; this.arduino.simulationReady = false; }
+        if (kind === 'build' || kind === 'upload' || kind === 'source' || kind === 'export') { this.model.lastBuild = undefined; this.model.setDiagnostics([]); this.arduino.buildToken = undefined; this.arduino.simulationReady = false; }
         this.model.setTask(this.arduino.operationLabel, 'busy', { target: 'output' }); this.arduino.fire();
         const output = this.arduino.onDidOutput(event => this.onOutput(operation, event));
         const changed = this.model.onDidChange(() => {
             if (!this.current(operation)) { void this.stop(); return; }
             if (operation.revision !== undefined && operation.revision !== this.model.sourceGeneration) {
                 operation.sourceChanged = true;
-                if ((kind === 'upload' || kind === 'flash' || kind === 'export') && !operation.writing) { void this.stop(); }
+                if ((kind === 'upload' || kind === 'flash' || kind === 'source' || kind === 'export') && !operation.writing) { void this.stop(); }
             }
         });
         try {
@@ -172,6 +185,14 @@ export class NoduArduinoContribution implements CommandContribution, KeybindingC
             }
             if (!this.current(operation) || operation.cancelled || operation.sourceChanged || this.unsaved(path)) { return; }
             if (!this.arduino.buildToken) { throw new Error('没有可烧录的编译产物。'); }
+            if (kind === 'source') {
+                if (!destination) throw new Error('请选择导出位置。');
+                const folder = await this.arduino.service.exportSource({ path, operationId: operation.id, buildToken: this.arduino.buildToken, destination });
+                if (!this.current(operation)) return;
+                this.model.appendOutput('已导出源码、板卡参数和固定版本依赖清单。目标设备需准备相应的工具和库。\n' + folder);
+                this.model.setTask('源码工程已导出', 'ok', { target: 'output' });
+                return;
+            }
             if (kind === 'export') {
                 if (!destination || !this.arduino.simulationReady) { throw new Error(this.arduino.simulationError || '当前构建不能导出仿真包，请重新编译。'); }
                 this.model.building = false;
@@ -182,19 +203,30 @@ export class NoduArduinoContribution implements CommandContribution, KeybindingC
                 this.model.setTask(result.ok ? '仿真包已导出' : result.cancelled ? '已停止' : '导出失败', result.ok ? 'ok' : result.cancelled ? 'warn' : 'error', { target: 'output' }); return;
             }
             this.model.building = false; this.model.setTask('正在烧录', 'busy', { target: 'output' });
-            const result = await this.arduino.service.upload({ path, port, operationId: operation.id, buildToken: this.arduino.buildToken });
+            const result = await this.arduino.service.upload({ path, port, identity, operationId: operation.id, buildToken: this.arduino.buildToken });
             if (!this.current(operation)) { return; }
-            await this.model.syncArduinoMonitor();
+            this.arduino.lastOperation = result.operation;
+            if (result.operation) {
+                const r = result.operation;
+                this.model.appendOutput('操作 ' + r.operationId + ' · ' + (r.verification === 'toolVerified' ? '上传工具已校验' : '未确认独立校验') +
+                    (r.monitor === 'restored' ? ' · 已恢复串口 ' + r.port : r.monitor === 'notRequested' ? '' : ' · 串口未恢复'));
+                if (r.port && r.port !== port && this.arduino.project?.monitor?.port === undefined) this.model.monitorPort = r.port;
+            }
+            await this.model.syncArduinoMonitor().catch(() => this.model.appendOutput('无法同步串口状态，请刷新。'));
             if (!this.current(operation)) { return; }
             const stale = result.stale || operation.sourceChanged || this.unsaved(path);
             if (result.error) { this.model.appendOutput(result.error); }
-            this.model.setTask(result.cancelled ? '已停止' : result.ok ? stale ? '烧录完成 · 代码已修改' : '烧录完成' : result.stale ? '代码已修改，请重新编译' : '烧录失败', result.cancelled || stale ? 'warn' : result.ok ? 'ok' : 'error', { target: 'output' });
+            const unknown = result.operation?.writeOutcome === 'unknown';
+            const lostMonitor = result.operation?.monitor === 'cancelled' || result.operation?.monitor === 'unavailable';
+            this.model.setTask(unknown ? '写入结果未知，请核对设备' : result.cancelled ? '已停止' : result.ok ? lostMonitor ? '烧录完成 · 串口未恢复' : stale ? '烧录完成 · 代码已修改' : '烧录完成' : result.stale ? '代码已修改，请重新编译' : '烧录失败', unknown || lostMonitor || result.cancelled || stale ? 'warn' : result.ok ? 'ok' : 'error', { target: 'output' });
             if (stale) { this.arduino.buildToken = undefined; }
         } catch (cause) {
-            if (this.current(operation)) { const message = cause instanceof Error ? cause.message : String(cause); this.arduino.error = message; this.model.appendOutput(message); this.model.setTask(operation.cancelled ? '已停止' : '操作失败', operation.cancelled ? 'warn' : 'error', { target: 'output' }); }
+            if (this.current(operation)) { const message = cause instanceof Error ? cause.message : String(cause); this.arduino.error = message; this.model.appendOutput(message); this.model.setTask(operation.writing ? '写入结果未知，请查询记录' : operation.cancelled ? '已停止' : '操作失败', operation.writing || operation.cancelled ? 'warn' : 'error', { target: 'output' }); }
         } finally {
             output.dispose(); changed.dispose();
-            if (this.active === operation) { this.active = undefined; this.arduino.operation = undefined; this.arduino.operationLabel = ''; this.model.building = false; this.model.flashing = false; this.model.fire(); this.arduino.fire(); }
+            if (this.active === operation) { this.active = undefined; this.arduino.operation = undefined; this.arduino.operationLabel = ''; this.model.building = false; this.model.flashing = false; this.model.fire(); this.arduino.fire();
+                if (operation.writing && operation.path === this.arduino.path) void this.arduino.refreshPorts?.().catch(() => undefined);
+            }
         }
     }
 }

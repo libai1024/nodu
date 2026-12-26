@@ -1,0 +1,136 @@
+name: Nodu Windows x64 offline release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodu-windows-release
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    env:
+      NODU_DACIR_HOME: D:\nodu-ci\shared
+      NODU_EMBEDDED_HOME: D:\nodu-ci\embedded
+      NODU_ARDUINO_HOME: D:\nodu-ci\arduino
+      CARGO_NET_RETRY: 5
+      PYTHONUTF8: 1
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - name: Enable long paths for the SDK
+        working-directory: .
+        run: |
+          git config --global core.longpaths true
+          Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Start the locked Rust release build
+        run: |
+          $version = (Get-Content ../VERSION -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
+          "VERSION=$version" >> $env:GITHUB_ENV
+          Get-PSDrive -PSProvider FileSystem
+          rustup toolchain install 1.98.1 --profile minimal --no-self-update
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $proc = Start-Process pwsh -ArgumentList '-NoProfile','-File','scripts/windows-native-build.ps1' -PassThru -WindowStyle Hidden
+          "NATIVE_PID=$($proc.Id)" >> $env:GITHUB_ENV
+      - name: Restore verified SDKs, drivers, media and source distributions
+        run: python scripts/windows-release-inputs.py
+      - name: Check Windows C++ prerequisites and NSIS
+        run: |
+          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
+          $vs = & "$installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'MSVC tools are missing' }
+          $spectre = 'Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre'
+          if (!(Test-Path "$vs\VC\Tools\MSVC\*\lib\spectre\x64\libcmt.lib")) {
+            $p = Start-Process "$installer\setup.exe" -ArgumentList "modify --installPath `"$vs`" --add $spectre --quiet --norestart --nocache" -PassThru -Wait
+            if ($p.ExitCode -notin 0,3010) { throw "Spectre libraries installation failed ($($p.ExitCode))" }
+          }
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (!(Test-Path $nsis)) { choco install nsis --no-progress -y }
+          if (!(Test-Path $nsis)) { throw 'NSIS missing' }
+          "NODU_NSIS=$nsis" >> $env:GITHUB_ENV
+      - name: Compile desktop sources and CLI
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run postinstall
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run compile --workspace @scope/studio-extension
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build:cli
+      - name: Verify release sidecars and clean source tree
+        run: |
+          if (Get-Process -Id $env:NATIVE_PID -ErrorAction SilentlyContinue) { Wait-Process -Id $env:NATIVE_PID -Timeout 1800 }
+          Get-Content "$env:RUNNER_TEMP/native.log" -Tail 60
+          if (!(Test-Path "$env:RUNNER_TEMP/native.done")) { throw 'Native build failed' }
+          git status --short
+          if (git status --porcelain) { throw 'Dirty release tree' }
+      - name: Package production Theia and Electron
+        run: npm run package:electron -- --arch x64
+      - name: Create and install the single-file offline installer
+        run: |
+          node scripts/package-windows-installer.cjs --portable dist/Nodu-win32-x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $base = "dist/Nodu-$env:VERSION-win32-x64-setup"
+          $manifest = Get-Content "$base.manifest.json" -Raw | ConvertFrom-Json
+          if ($manifest.payloadParts.Count -or $manifest.sourceDirty -or $manifest.sourceCommit -ne $env:GITHUB_SHA) { throw 'Unexpected installer metadata' }
+          if ((Get-FileHash "$base.exe").Hash -ne $manifest.sha256) { throw 'Installer hash mismatch' }
+          if (Test-Path D:\NoduTest) { throw 'Test path already exists' }
+          $proc = Start-Process "$base.exe" -ArgumentList '/S','/NO_DRIVERS','/D=D:\NoduTest' -Wait -PassThru
+          if ($proc.ExitCode -or !(Test-Path D:\NoduTest\Nodu.exe)) { throw "Installation failed ($($proc.ExitCode))" }
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          $smoke = (Resolve-Path scripts/windows-installed-smoke.cjs).Path
+          $report = "$PWD\dist\Nodu-$env:VERSION-win32-x64-space.json"
+          $proc = Start-Process 'D:\NoduTest\Nodu.exe' -ArgumentList $smoke,$report -NoNewWindow -PassThru -Wait
+          if ($proc.ExitCode -or !(Test-Path $report)) { throw "Installed C3/S3 compilation failed ($($proc.ExitCode))" }
+          Get-Content $report >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nodu-windows-x64
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+          path: |
+            desktop/dist/Nodu-*-win32-x64-setup.*
+            desktop/dist/Nodu-*-win32-x64-space.json
+            desktop/dist/Nodu-*-win32-x64-*-sources.zip
+
+  stage:
+    name: Attach verified files to the matching draft
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nodu-windows-x64
+      - name: Upload to an unpublished release only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          file=$(echo Nodu-*-win32-x64-setup.manifest.json)
+          tag=v$(jq -r .version "$file")
+          test "$(jq -r .sourceCommit "$file")" = "$GITHUB_SHA"
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish | jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha'
+          sha256sum -c Nodu-*-setup.sha256
+          sha256sum Nodu-*-sources.zip > "Nodu-${tag#v}-win32-x64-sources.sha256"
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" Nodu-*

@@ -186,3 +186,26 @@ test('cancelled save dialog or project switch cannot start a simulation compile'
   await f.c.exportSimulation();assert.deepEqual(f.calls,[]);
  }
 });
+
+test('USB identity persists after restart, follows a unique renumbered device, and drops a replacement or duplicate', async () => {
+    const model = new NoduArduinoModel();
+    const id = { path: 'COM5', vid: 0x303a, pid: 1, serialNumber: 'DEV01' };
+    let ports = [{ ...id, path: 'COM8', pid: 2 }];
+    let project = { path: '/root', ready: true, monitor: { baud: 115200 }, identity: id, port: 'COM5' };
+    model.embedded = { isArduino: true, espPath: '/root', busy: false, monitorBusy: false, fire() {}, async applyArduinoMonitorSettings() {} };
+    model.service = {
+        async inspect() { return project; }, async boards() { return []; }, async boardOptions() { return []; },
+        async ports() { return ports; }, async configure(args) { return project = { ...project, port: args.port, identity: args.identity }; },
+    };
+    await model.refresh();
+    assert.equal(model.selectedPort, 'COM8');
+    assert.equal(model.selectedIdentity.serialNumber, 'DEV01');
+    ports = [{ ...id, path: 'COM8', serialNumber: 'DEV02' }];
+    await model.refreshPorts();
+    assert.equal(model.selectedPort, '');
+    assert.match(model.error, /重新选择/);
+    await model.configure({ port: 'COM8' });
+    ports.push({ ...ports[0], path: 'COM9' });
+    await model.refreshPorts();
+    assert.equal(model.selectedPort, '');
+});

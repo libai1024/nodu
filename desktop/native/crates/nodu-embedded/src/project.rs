@@ -253,51 +253,60 @@ impl Project {
     }
 
     /// Digest of every project input (§5.1), excluding generated directories.
-    pub fn input_digest(&self, toolkit: &Toolkit) -> String {
+    ///
+    /// # Errors
+    /// Returns an error if enumeration or hashing could omit an input.
+    pub fn input_digest(&self, toolkit: &Toolkit) -> Outcome<String> {
         let mut files = Vec::new();
         let dacir = str_field(&self.manifest, &["build", "adapter"]) == Some("dacir-directory-v1");
-        collect_inputs(&self.root, Path::new(""), &mut files, dacir);
+        collect_inputs(&self.root, Path::new(""), &mut files, dacir)?;
         files.sort();
         let mut hasher = Sha256::new();
         hasher.update(format!("toolkit={}\n", toolkit.version()).as_bytes());
         for rel in files {
-            let digest = sha256_file(&self.root.join(&rel)).unwrap_or_default();
+            let digest =
+                sha256_file(&self.root.join(&rel)).map_err(|e| Failure::io("读取工程输入", &e))?;
             hasher.update(
                 format!("{}={digest}\n", rel.to_string_lossy().replace('\\', "/")).as_bytes(),
             );
         }
-        hex(&hasher.finalize())
+        Ok(hex(&hasher.finalize()))
     }
 }
 
 const SKIP_DIRS: [&str; 6] = ["build", ".nodu", ".cache", ".git", ".theia", ".vscode"];
 
-fn collect_inputs(root: &Path, rel: &Path, out: &mut Vec<PathBuf>, dacir: bool) {
-    let Ok(entries) = fs::read_dir(root.join(rel)) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let child = rel.join(&*name);
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
+fn collect_inputs(root: &Path, rel: &Path, out: &mut Vec<PathBuf>, dacir: bool) -> Outcome<()> {
+    let failed = |e| Failure::io("枚举工程输入", &e);
+    for entry in fs::read_dir(root.join(rel)).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| Failure::new("invalidPath", "工程路径不是 UTF-8。"))?;
+        let name = name.as_str();
+        let child = rel.join(name);
+        let kind = entry.file_type().map_err(failed)?;
         if kind.is_dir() {
             if rel.as_os_str().is_empty()
-                && (SKIP_DIRS.contains(&name.as_ref())
+                && (SKIP_DIRS.contains(&name)
                     || (name == "MDK-ARM" && root.join("MDK-ARM/.nodu-keil.json").is_file())
-                    || (dacir && [".studio", "runs"].contains(&name.as_ref())))
+                    || (dacir && [".studio", "runs"].contains(&name)))
             {
                 continue;
             }
-            if out.len() < 20_000 {
-                collect_inputs(root, &child, out, dacir);
-            }
+            collect_inputs(root, &child, out, dacir)?;
         } else if kind.is_file() && name != ".DS_Store" {
+            if out.len() >= 20_000 {
+                return Err(Failure::new(
+                    "inputLimit",
+                    "工程超过 20000 个输入文件，无法核验。",
+                ));
+            }
             out.push(child);
         }
     }
+    Ok(())
 }
 
 /// Projects the user created in Nodu or explicitly trusted (§11): building
@@ -773,11 +782,11 @@ mod tests {
             fs::write(file, "initial").unwrap();
         }
         let mut before = Vec::new();
-        collect_inputs(root, Path::new(""), &mut before, false);
+        collect_inputs(root, Path::new(""), &mut before, false).unwrap();
         assert_eq!(before.len(), 3);
         fs::write(root.join("MDK-ARM/.nodu-keil.json"), "{}").unwrap();
         let mut after = Vec::new();
-        collect_inputs(root, Path::new(""), &mut after, false);
+        collect_inputs(root, Path::new(""), &mut after, false).unwrap();
         assert_eq!(after, vec![PathBuf::from("Core/Src/main.c")]);
     }
 
@@ -798,7 +807,7 @@ mod tests {
         }
         let snapshot = |dacir| {
             let mut files = Vec::new();
-            collect_inputs(root, Path::new(""), &mut files, dacir);
+            collect_inputs(root, Path::new(""), &mut files, dacir).unwrap();
             files.sort();
             files
                 .into_iter()

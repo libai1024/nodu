@@ -321,7 +321,7 @@ pub fn configure(env: &Env<'_>, project: &Project, request: &ConfigureRequest) -
     )?;
     let ok = ran.as_ref().is_none_or(process::Finished::ok);
     let mut result = json!({"ok": ok, "ran": ran.is_some(), "compileCommands": external_tool_path(&project.build_dir().join("compile_commands.json")),
-              "diagnostics": parser.finish(), "inputDigest": project.input_digest(env.toolkit)});
+              "diagnostics": parser.finish(), "inputDigest": project.input_digest(env.toolkit)?});
     if prepare {
         result["hooks"] = json!(prepared.hooks);
         result["fonts"] = json!(prepared.fonts);
@@ -440,7 +440,7 @@ pub fn build(
     let current_path = project.state_dir().join("current-build.json");
     let _ = fs::remove_file(&current_path);
     check_manifest(project)?;
-    let digest_initial = project.input_digest(env.toolkit);
+    let digest_initial = project.input_digest(env.toolkit)?;
     if expected_input.is_some_and(|expected| expected != digest_initial) {
         return Err(Failure::new(
             "keilInputsChanged",
@@ -488,7 +488,7 @@ pub fn build(
     let digest_before = if hooks.is_empty() && !fonts.iter().any(|f| f["changed"] == true) {
         digest_initial
     } else {
-        project.input_digest(env.toolkit)
+        project.input_digest(env.toolkit)?
     };
 
     if let Some(done) = ensure_configured(
@@ -509,10 +509,19 @@ pub fn build(
             let _ = fs::remove_file(project.build_dir().join(name));
         }
     }
-    let args = vec![
+    let prior = crate::inputs::Inputs::read(project);
+    let reuse = prior
+        .as_ref()
+        .is_some_and(|inputs| inputs.matches(&digest_before));
+    let mut args = vec![
         "--build".to_string(),
         external_tool_path(&project.build_dir()),
     ];
+    // A content change can leave Ninja's timestamp checks satisfied. Never
+    // attribute those cached objects to new inputs. Keep incremental no-op builds.
+    if !reuse && project.build_dir().join(".ninja_log").exists() {
+        args.push("--clean-first".to_owned());
+    }
     let done = run_tool(
         env,
         project,
@@ -525,6 +534,31 @@ pub fn build(
     output.push_str(&done.output);
     if !done.ok() {
         return Ok(failed(parser, &output, "build"));
+    }
+    let mut inputs = crate::inputs::Inputs::capture(project, env.toolkit, &digest_before)?;
+    let mut changed_during_build = reuse && prior.as_ref() != Some(&inputs);
+    if !reuse && inputs.has_untracked_external(project, env.toolkit, prior.as_ref()) {
+        // A newly discovered external dependency could have changed while GCC
+        // was consuming it. Verify against a clean pass with a known baseline.
+        if !args.iter().any(|flag| flag == "--clean-first") {
+            args.push("--clean-first".to_owned());
+        }
+        let done = run_tool(
+            env,
+            project,
+            &args,
+            BUILD_TIMEOUT,
+            &mut parser,
+            "build",
+            build_id,
+        )?;
+        output.push_str(&done.output);
+        if !done.ok() {
+            return Ok(failed(parser, &output, "build"));
+        }
+        let verified = crate::inputs::Inputs::capture(project, env.toolkit, &digest_before)?;
+        changed_during_build = inputs != verified;
+        inputs = verified;
     }
     let diagnostics = parser.finish();
     // Ninja prints the memory table only when it relinks; each preset keeps its own last table.
@@ -540,18 +574,26 @@ pub fn build(
         let _ = write_json(&cached, &capacity);
     }
     let capacity = crate::reserve::adjust_capacity(&capacity, crate::reserve::bytes(project));
-    let digest_after = project.input_digest(env.toolkit);
-    let stale = digest_after != digest_before;
+    let digest_after = project.input_digest(env.toolkit)?;
+    let stale = digest_after != digest_before || changed_during_build;
     if project.is_external() {
         normalize_external_artifacts(env.toolkit, project)?;
     }
     let artifact = store_artifact(env.toolkit, project, &digest_before, &capacity, build_id)?;
+    let receipt = json!({
+        "schema":1,"buildId":build_id,"project":project.root,"target":project.chip.id(),
+        "configuration":project.preset(),"toolchain":env.toolkit.version(),
+        "inputDigest":digest_before,"dependencyDigest":inputs.digest()?,
+        "binarySha256":artifact["binarySha256"],"elfSha256":artifact["fileSha256"]["firmware.elf"],
+        "bundle":artifact["bundleSha256"],"createdAt":iso_now()
+    });
     if !stale {
+        write_json(&crate::inputs::Inputs::path(project), &json!(inputs))?;
         write_json(
             &current_path,
             &json!({
                 "bundle": artifact["bundleSha256"], "inputDigest": digest_before, "finishedAt": iso_now(),
-                "binaryBytes": artifact["binaryBytes"], "capacity": capacity, "buildId": build_id,
+                "binaryBytes": artifact["binaryBytes"], "capacity": capacity, "buildId": build_id,"receipt":receipt,
             }),
         )?;
     }
@@ -559,7 +601,7 @@ pub fn build(
     let mut result = json!({
         "ok": true, "buildId": build_id, "stale": stale, "diagnostics": diagnostics,
         "errors": 0, "warnings": diagnostics.iter().filter(|d| d["severity"] == "warning").count(),
-        "capacity": capacity, "artifact": artifact, "ms": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "capacity": capacity, "artifact": artifact, "receipt":receipt, "ms": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         "output": process::tail(&output, 16_000), "hooks": hooks, "fonts": fonts, "prepared": skip_prepare,
     });
     let crowded = capacity
@@ -970,16 +1012,14 @@ pub fn current_artifact(
             "要下载的程序不是最近一次编译的结果。重新编译后再下载。",
         ));
     }
-    if current.get("inputDigest").and_then(Value::as_str)
-        != Some(project.input_digest(toolkit).as_str())
-    {
+    if !crate::inputs::fresh(project, &current, &project.input_digest(toolkit)?) {
         return Err(Failure::new(
             "staleBuild",
             "编译之后文件有修改。重新编译后再下载。",
         ));
     }
     let dir = project.state_dir().join("artifacts").join(&current_bundle);
-    let record = read_json(&dir.join("artifact.json"))?;
+    let mut record = read_json(&dir.join("artifact.json"))?;
     let mut hashes = Vec::new();
     for name in FILES {
         let digest =
@@ -997,7 +1037,12 @@ pub fn current_artifact(
         }
         hashes.push((name.to_string(), digest));
     }
-    if bundle_digest(&hashes) != current_bundle {
+    if bundle_digest(&hashes) != current_bundle
+        || current["receipt"]["bundle"] != current_bundle
+        || current["receipt"]["binarySha256"] != record["fileSha256"]["firmware.bin"]
+        || current["receipt"]["elfSha256"] != record["fileSha256"]["firmware.elf"]
+        || current["receipt"]["buildId"] != current["buildId"]
+    {
         return Err(Failure::new(
             "tampered",
             "产物摘要不一致，拒绝下载。重新编译。",
@@ -1014,6 +1059,10 @@ pub fn current_artifact(
         project,
         fs::metadata(dir.join("firmware.bin")).map_or(0, |m| m.len()),
     )?;
+    // A byte-identical cached bundle can have been produced by several distinct builds.
+    record["buildId"] = current["buildId"].clone();
+    record["binarySha256"] = current["receipt"]["binarySha256"].clone();
+    record["bundleSha256"] = current["bundle"].clone();
     Ok((record, dir))
 }
 
@@ -1206,9 +1255,16 @@ mod tests {
             fs::write(directory.join(name), bytes).unwrap();
         }
         write_json(&directory.join("artifact.json"), &json!({"fileSha256": hashes.iter().map(|(name, hash)| (name.clone(), json!(hash))).collect::<serde_json::Map<_, _>>()})).unwrap();
+        let source = project.input_digest(&toolkit).unwrap();
+        let deps = crate::inputs::Inputs::path(&project);
+        write_json(&deps, &json!({"source":source,"files":{}})).unwrap();
+        let digest = crate::inputs::Inputs::read(&project)
+            .unwrap()
+            .digest()
+            .unwrap();
         write_json(
             &project.state_dir().join("current-build.json"),
-            &json!({"bundle": bundle, "inputDigest": project.input_digest(&toolkit)}),
+            &json!({"bundle":bundle, "inputDigest":source,"receipt":{"dependencyDigest":digest,"bundle":bundle,"binarySha256":sha256_hex(bytes),"elfSha256":sha256_hex(bytes)}}),
         )
         .unwrap();
         let output = |base| {

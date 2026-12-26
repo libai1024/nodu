@@ -107,6 +107,8 @@
 .nodu-c-meter-high .nodu-c-meter-bar > span { background: var(--theia-scope-warn); }
 .nodu-c-meter-high { color: var(--theia-scope-warn); }
 
+.nodu-c-build-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 6px 12px; color: var(--theia-descriptionForeground); overflow-wrap: anywhere; }
+.nodu-c-build-summary strong { color: var(--theia-foreground); }
 .nodu-c-problems { list-style: none; margin: 0; padding: 0; }
 .nodu-c-problem { padding: 6px 2px 8px; border-bottom: 1px solid var(--theia-panel-border); font-size: 12px; }
 .nodu-c-problem-head { display: flex; align-items: baseline; gap: 7px; width: 100%; padding: 0; border: 0; background: transparent; color: var(--theia-foreground); font: inherit; text-align: left; cursor: pointer; }

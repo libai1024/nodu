@@ -88,7 +88,10 @@ export class NoduEmbeddedServer implements NoduEmbeddedService, BackendApplicati
 
     onStart(): void { this.stopParentWatch = superviseDesktopParent(); }
 
-    private arduinoLease?: { token: string; port: string; restore: boolean; lost: boolean; onLost?: () => void };
+    /** Only called by the local backend. Never expose unrestricted coordinator RPC over Theia. */
+    async arduinoOperation(method: 'arduinoUpload' | 'arduinoOperation' | 'arduinoStopRestore', args: Record<string, unknown>): Promise<import('../common/nodu-records').DeviceOperation> {
+        return await this.request(method, args, method === 'arduinoUpload' ? 900_000 : 30_000) as import('../common/nodu-records').DeviceOperation;
+    }
 
     addClient(client: EmbeddedClient): () => void {
         this.clients.add(client);
@@ -201,7 +204,6 @@ export class NoduEmbeddedServer implements NoduEmbeddedService, BackendApplicati
         if (this.sidecar !== child) { return; }
         this.sidecar = undefined;
         this.sidecarReady = false;
-        if (this.arduinoLease) { this.arduinoLease.lost = true; this.arduinoLease.restore = false; this.arduinoLease.onLost?.(); }
         for (const item of this.pending.values()) { clearTimeout(item.timer); item.reject(Object.assign(new Error(message), { code: 'service' })); }
         this.pending.clear();
         this.publish('service.state', { running: false, message });
@@ -235,10 +237,6 @@ export class NoduEmbeddedServer implements NoduEmbeddedService, BackendApplicati
         if (!EMBEDDED_METHODS.includes(method)) { return refuse(`不支持的方法 ${String(method)}`); }
         if (!args || typeof args !== 'object' || Array.isArray(args)) { return refuse('参数必须是对象。'); }
         if (JSON.stringify(args).length > MAX_REQUEST) { return refuse('请求太大。'); }
-        if (this.arduinoLease && ['openMonitor', 'closeMonitor', 'writeMonitor'].includes(method)) {
-            if (method === 'closeMonitor') { this.arduinoLease.restore = false; }
-            return { ok: false, error: { code: 'portBusy', message: '串口正在用于 Arduino 上传。' } };
-        }
         for (const key of ['path', 'parent', 'destination']) {
             const value = args[key];
             if (value !== undefined && (typeof value !== 'string' || !isAbsolute(value) || value.includes('\0'))) { return refuse(`${key} 必须是绝对路径。`); }
@@ -403,8 +401,24 @@ export class NoduEmbeddedServer implements NoduEmbeddedService, BackendApplicati
             const abortNative = () => { void this.request('cancel', { queue, path: args.path }).catch(() => undefined); };
             if (cancellable) signal.addEventListener('abort', abortNative, { once: true });
             let result: unknown;
-            try { result = await this.request(method, args, TIMEOUTS[method]); }
+            try {
+                result = await this.request(method, args, TIMEOUTS[method]);
+            } catch (error) {
+                const code = (error as { code?: string }).code;
+                if (method !== 'flash' || !args.operationId || !['timeout', 'service', 'outcomeUnknown'].includes(code ?? '')) throw error;
+                // Read once by the original ID. Never issue a second write after a lost reply.
+                const saved = await this.request('boardStatus', { operationId: args.operationId }).catch(() => undefined) as Record<string, unknown> | undefined;
+                if (!saved || saved.operationId !== args.operationId || saved.state !== 'completed' || saved.ok !== true ||
+                    saved.verification !== 'readbackMatched' || (args.buildId && saved.buildId !== args.buildId)) {
+                    throw Object.assign(new Error('烧录结果尚未确认，请核对实板。没有自动重试。操作编号 ' + args.operationId), { code: 'outcomeUnknown' });
+                }
+                result = { ...saved, operation: { operationId: saved.operationId, buildId: saved.buildId, createdAt: saved.createdAt,
+                    writeOutcome: saved.writeOutcome, verification: saved.verification, monitor: saved.monitor } };
+            }
             finally { if (cancellable) signal.removeEventListener('abort', abortNative); }
+            if (method === 'flash' && args.operationId && (result as { ok?: boolean })?.ok !== true) {
+                throw Object.assign(new Error('烧录记录没有确认完成。请核对实板，操作编号 ' + args.operationId), { code: 'outcomeUnknown' });
+            }
             this.teachingEvidence.result(method, args, result);
             if (method === 'writeMonitor' && typeof args.data === 'string') {
                 return { ok: true, result: { ...(result as { sent: number }), data: args.data } };
@@ -420,55 +434,6 @@ export class NoduEmbeddedServer implements NoduEmbeddedService, BackendApplicati
     }
 
     homeDirectory(): Promise<string> { return Promise.resolve(homedir()); }
-
-    /** Only the Node Arduino service can borrow a port; the methods are absent from the public RPC facade. */
-    async acquireArduinoPort(port: string): Promise<{ release(restore: boolean, canRestore?: () => boolean): Promise<{ restored: boolean; port?: string }>; onLost(callback: () => void): void }> {
-        if (this.arduinoLease) { throw new Error('另一个 Arduino 上传正在使用串口。'); }
-        const lease: NonNullable<NoduEmbeddedServer['arduinoLease']> = { token: randomUUID(), port, restore: true, lost: false }; this.arduinoLease = lease;
-        let status: { wasOpen: boolean; baud: number };
-        let identity: PortInfo | undefined;
-        try {
-            const ports = await this.request('listPorts', {}) as PortInfo[];
-            identity = ports.find(item => item.path === port);
-            if (!identity) { throw new Error('所选串口已断开，请重新选择。'); }
-            status = await this.request('acquireExternalPort', { port, token: lease.token }) as typeof status;
-        } catch (error) {
-            await this.request('releaseExternalPort', { token: lease.token, restore: false }).catch(() => undefined);
-            this.arduinoLease = undefined; throw error;
-        }
-        let released = false;
-        return { onLost: callback => { lease.onLost = callback; if (lease.lost) { callback(); } }, release: async (restore: boolean, canRestore = () => true) => {
-            if (released) { return { restored: false }; } released = true;
-            let target: string | undefined;
-            const allowed = (): boolean => restore && lease.restore && !lease.lost && canRestore();
-            try {
-                if (allowed() && status.wasOpen && identity) {
-                    const deadline = Date.now() + 8000;
-                    do {
-                        const ports = await this.request('listPorts', {}) as PortInfo[];
-                        // Some Windows bridge drivers omit serial numbers. For those,
-                        // restore only the unchanged path and matching VID/PID; never
-                        // infer a new USB path without a unique device serial number.
-                        const matches = identity.serial_number
-                            ? ports.filter(item => item.serial_number === identity!.serial_number && item.vid === identity!.vid)
-                            : identity.vid !== undefined && identity.pid !== undefined
-                                ? ports.filter(item => item.path === identity!.path && item.vid === identity!.vid && item.pid === identity!.pid)
-                                : [];
-                        if (matches.length === 1) { target = matches[0].path; break; }
-                        if (matches.length > 1) { break; }
-                        await new Promise(resolve => setTimeout(resolve, 250));
-                    } while (Date.now() < deadline && allowed());
-                }
-                await this.request('releaseExternalPort', { token: lease.token, restore: !!target && allowed(), port: target });
-                if (target && !allowed()) { await this.request('closeMonitor', {}); }
-                return { restored: !!target && allowed(), port: target };
-            } finally {
-                // Also drop a reservation after failed discovery or a disappearing device.
-                await this.request('releaseExternalPort', { token: lease.token, restore: false }).catch(() => undefined);
-                if (this.arduinoLease === lease) { this.arduinoLease = undefined; }
-            }
-        } };
-    }
 
     async onStop(): Promise<void> {
         for (const pending of this.workbenchPreflights.values()) for (const controller of pending) controller.abort();

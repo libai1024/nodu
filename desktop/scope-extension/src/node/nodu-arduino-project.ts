@@ -62,17 +62,60 @@ export function arduinoBuildPath(home: string, project: string): string {
     return join(home, 'cache', 'sketches', createHash('md5').update(project).digest('hex').toUpperCase());
 }
 
-/** GCC emits original .ino positions after Arduino preprocessing. */
-export function arduinoDiagnostics(output: string, root: string): Diagnostic[] {
-    const diagnostics: Diagnostic[] = [], seen = new Set<string>();
-    for (const line of output.split(/\r?\n/)) {
-        const match = /^(.*?):(\d+)(?::(\d+))?:\s*(fatal error|error|warning):\s*(.+)$/.exec(line.replace(/\u001b\[[0-9;]*m/g, ''));
-        if (!match) { continue; }
-        const [, file, row, col, severity, message] = match;
-        const absolute = isAbsolute(file) ? file : join(root, file);
-        const key = `${absolute}:${row}:${col}:${severity}:${message}`;
-        if (seen.has(key)) { continue; } seen.add(key);
-        diagnostics.push({ source: 'compiler', severity: severity === 'warning' ? 'warning' : 'error', file, absolute, line: Number(row), column: Number(col || 1), message });
+function explanation(rule: string, title: string, explain: string, fix: string): Diagnostic['explanation'] {
+    return { rule, title, explain, fix };
+}
+
+/** Group GNU ld's object-only and source lines, retaining the most precise location. */
+export function arduinoDiagnostics(output: string, root: string, failed = false): Diagnostic[] {
+    const diagnostics = new Map<string, Diagnostic>();
+    for (const raw of output.split(/\r?\n/)) {
+        const line = raw.replace(/\u001b\[[0-9;]*m/g, '').trim().slice(-16384);
+        const match = /^(.+?):(\d+)(?::(\d+))?:\s*(fatal error|error|warning):\s*(.+)$/.exec(line);
+        if (match) {
+            const [, file, row, col, severity, message] = match;
+            const absolute = isAbsolute(file) || /^[A-Z]:[\\/]/i.test(file) ? file : join(root, file);
+            const hint = /No such file or directory|file not found/i.test(message)
+                ? explanation('missing-header', '找不到头文件', '库未安装或文件名不一致。', '检查 include 的大小写，并从项目库安装对应依赖。') : undefined;
+            diagnostics.set([absolute,row,col,severity,message].join(':'), { source: 'compiler', severity: severity === 'warning' ? 'warning' : 'error',
+                file, absolute, line: Number(row), column: Number(col || 1), message, explanation: hint });
+            continue;
+        }
+        const symbol = /(undefined reference to|multiple definition of)\s+(.+?)(?:;\s|$)/.exec(line);
+        if (symbol) {
+            const missing = symbol[1].startsWith('undefined');
+            const name = symbol[2].replace(/^[\x60'"]|['"]$/g, '').replace(/^_Z(\d+)([A-Za-z_]\w*)v$/, (whole, n, fn) => Number(n) === fn.length ? fn + '()' : whole);
+            const key = symbol[1] + name;
+            const pos = /(?:^|:\s+)((?:[a-z]:[\\/]|\/|\.{0,2}\/)?[^:\r\n]+?\.(?:ino|cpp|cxx|cc|c|h|hpp|s)):(\d+):/i.exec(line);
+            if (!pos && diagnostics.has(key)) continue;
+            const file = pos?.[1];
+            diagnostics.set(key, { source: 'linker', severity: 'error', file, absolute: file && (isAbsolute(file) || /^[a-z]:/i.test(file) ? file : join(root,file)),
+                line: pos ? Number(pos[2]) : undefined, column: pos ? 1 : undefined, message: symbol[1] + ' ' + name,
+                explanation: missing ? explanation('undefined-reference', '找不到函数或变量的定义', '声明已找到，但链接时缺少实现。','检查函数签名、源文件和项目库是否参与编译。')
+                    : explanation('multiple-definition','符号重复定义','同一符号被多个文件定义。','头文件只保留声明，将定义移到一个源文件中。') });
+        } else if (/region .+ overflowed by|will not fit in region|sketch too big|text section exceeds|app partition is too small|exceeds available space|too large for partition/i.test(line)) {
+            const memory = /(?:iram|dram|ram0)/i.test(line);
+            diagnostics.set('overflow-' + memory, { source: 'linker', severity: 'error', message: line,
+                explanation: explanation('overflow', memory ? '片上内存不足' : '程序超过应用分区', '链接结果超出可用空间。',
+                    memory ? '减少全局数组和常驻数据，检查内存分布。' : '检查 Flash 容量与分区方案，或移除未使用的资源。') });
+        } else if (/^(?:Error initializing instance:|Error during build:|Library .+ not found|fatal error:)|cannot find -l/i.test(line)) {
+            if (line.startsWith('Error during build:') && [...diagnostics.values()].some(d => d.severity === 'error')) continue;
+            diagnostics.set(line, { source: 'compiler', severity: 'error', message: line, explanation: explanation('dependencies', '检查项目依赖', '工具链或库解析失败。','检查 Core 和项目库版本，重新准备工具。') });
+        }
     }
-    return diagnostics;
+    if (failed && ![...diagnostics.values()].some(d => d.severity === 'error')) {
+        diagnostics.set('build-failed', { source: 'compiler', severity: 'error', message: '编译失败，请查看构建输出。' + output.trim().split(/\r?\n/).at(-1)?.slice(-300) });
+    }
+    return [...diagnostics.values()];
+}
+
+/** Arduino CLI reports the selected application's budget, not total physical flash. */
+export function arduinoCapacity(text: string): import('../common/nodu-embedded-protocol').Capacity | undefined {
+    const entries: import('../common/nodu-embedded-protocol').Capacity = {};
+    for (const [region, pattern] of [['FLASH', /Sketch uses (\d+) bytes.*?Maximum is (\d+) bytes/i],
+        ['RAM', /Global variables use (\d+) bytes.*?Maximum is (\d+) bytes/i]] as const) {
+        const m = pattern.exec(text);
+        if (m && Number(m[2])) entries[region] = { used: Number(m[1]), size: Number(m[2]), percent: Math.round(1000 * Number(m[1]) / Number(m[2])) / 10 };
+    }
+    return entries.FLASH || entries.RAM ? entries : undefined;
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Central [`Coordinator`] server, client session management, and RPC router (`service.cjs` parity).
 
+mod arduino;
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::Write;
@@ -158,6 +159,7 @@ struct CoordinatorState {
     active_device_writes: usize,
     active_serial_writes: usize,
     external_port_token: Option<String>,
+    arduino: Option<(String, String, bool)>,
     draining: bool,
     active_device_owner: Option<String>,
     active_build_owner: Option<String>,
@@ -178,6 +180,7 @@ struct CoordinatorInner {
     drain_cv: Condvar,
     toolkit_switch_cv: Condvar,
     monitor_gate: Mutex<()>,
+    device_admission: Mutex<()>,
     linked_build_gate: Mutex<()>,
     sidecar: Arc<SidecarSupervisor>,
     hardware_auth: HardwareAuthorizer,
@@ -391,6 +394,7 @@ impl Coordinator {
                 active_device_writes: 0,
                 active_serial_writes: 0,
                 external_port_token: None,
+                arduino: None,
                 draining: false,
                 active_device_owner: None,
                 active_build_owner: None,
@@ -403,6 +407,7 @@ impl Coordinator {
             drain_cv: Condvar::new(),
             toolkit_switch_cv: Condvar::new(),
             monitor_gate: Mutex::new(()),
+            device_admission: Mutex::new(()),
             linked_build_gate: Mutex::new(()),
             sidecar,
             hardware_auth: HardwareAuthorizer::default(),
@@ -1341,6 +1346,15 @@ impl CoordinatorInner {
 
         self.check_maintenance_and_switch(method, args)?;
 
+        if matches!(
+            method,
+            "arduinoUpload" | "arduinoOperation" | "arduinoStopRestore"
+        ) {
+            return Ok(DispatchResult {
+                value: self.arduino(ctx, method, args)?,
+                pending_sessions: Vec::new(),
+            });
+        }
         if method == "debugAcquire" {
             let val = self.acquire_debug(ctx, args)?;
             return Ok(DispatchResult {
@@ -1865,6 +1879,19 @@ impl CoordinatorInner {
         }
 
         if method == "acquireExternalPort" {
+            let _admission = self
+                .device_admission
+                .lock()
+                .expect("device admission poisoned");
+            if self
+                .state
+                .lock()
+                .expect("coordinator state poisoned")
+                .arduino
+                .is_some()
+            {
+                return Err(RpcFailure::new("deviceBusy", "Arduino 上传尚未结束。"));
+            }
             let value = self.call_sidecar(method, &forwarded_args)?;
             if let Some(token) = forwarded_args.get("token").and_then(Value::as_str) {
                 self.state
@@ -1916,8 +1943,15 @@ impl CoordinatorInner {
         let ttl_ms = u64::try_from(self.debug_lease_ttl.as_millis()).unwrap_or(20_000);
 
         {
+            // Never admit a halting probe while another client is between the
+            // device preflight and writing its durable operation intent.
+            let _admission = self
+                .device_admission
+                .lock()
+                .expect("device admission poisoned");
             let mut guard = self.state.lock().expect("coordinator state poisoned");
             if guard.debug_lease.is_some()
+                || guard.external_port_token.is_some()
                 || guard.active_devices > 0
                 || guard.active_build_owner.is_some()
                 || !guard.jobs.is_empty()
@@ -2137,6 +2171,7 @@ impl CoordinatorInner {
 
         Ok(json!({
             "sessionId": lease_id,
+            "receipt": current_build_obj.get("receipt"),
             "port": started.gdb_port,
             "identity": identity,
             "toolkit": toolkit_root.to_string_lossy(),
@@ -3158,6 +3193,18 @@ impl CoordinatorInner {
         ctx: &ClientContext,
         args: &Value,
     ) -> Result<Value, RpcFailure> {
+        if self
+            .state
+            .lock()
+            .expect("coordinator state poisoned")
+            .arduino
+            .is_some()
+        {
+            return Err(RpcFailure::new(
+                "deviceBusy",
+                "Arduino 上传期间不能打开新串口。",
+            ));
+        }
         let (port, baud) = validate_serial_open_args(args)?;
         let ports = self.call_sidecar("listPorts", &json!({}))?;
         let exists = ports.as_array().is_some_and(|arr| {
@@ -3387,6 +3434,17 @@ impl CoordinatorInner {
             .get("operationId")
             .and_then(Value::as_str)
             .unwrap_or("");
+        if !is_lower_hex(op_id, 32) && arduino::valid_id(op_id) {
+            let receipt = self
+                .root
+                .join("arduino-operations")
+                .join(format!("{}.json", sha256_hex(op_id.as_bytes())));
+            if receipt.is_file() {
+                let mut record: Value = read_json(&receipt)?;
+                record["kind"] = json!("arduinoUpload");
+                return Ok(record);
+            }
+        }
         if !is_lower_hex(op_id, 32) {
             return Err(RpcFailure::new("badRequest", "操作身份无效。"));
         }
@@ -3494,6 +3552,28 @@ impl CoordinatorInner {
             }
         }
 
+        if let Ok(entries) = fs::read_dir(self.root.join("arduino-operations")) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().is_none_or(|ext| ext != "json") {
+                    continue;
+                }
+                let Ok(mut record) = read_json::<Value>(&path) else {
+                    continue;
+                };
+                let Some(id) = record["operationId"].as_str().map(str::to_owned) else {
+                    continue;
+                };
+                let updated = record["createdAt"].as_u64().unwrap_or(0);
+                if let Some(obj) = record.as_object_mut() {
+                    obj.remove("output");
+                    obj.remove("signature");
+                    obj.insert("updatedAt".into(), json!(updated));
+                    obj.insert("kind".into(), json!("arduinoUpload"));
+                }
+                records.insert(format!("arduino:{id}"), (updated, record));
+            }
+        }
         let mut sorted: Vec<(u64, Value)> = records.into_values().collect();
         sorted.sort_by_key(|a| std::cmp::Reverse(a.0));
         Value::Array(sorted.into_iter().map(|(_, v)| v).collect())
@@ -3517,6 +3597,10 @@ impl CoordinatorInner {
         method: &str,
         args: &Value,
     ) -> Result<PreparedDeviceOp, RpcFailure> {
+        let _admission = self
+            .device_admission
+            .lock()
+            .expect("device admission poisoned");
         {
             let guard = self.state.lock().expect("coordinator state poisoned");
             if guard.debug_lease.is_some() {
@@ -3567,6 +3651,9 @@ impl CoordinatorInner {
         }
 
         let mut effective_args = args.clone();
+        if matches!(method, "flash" | "restore") && effective_args.get("operationId").is_none() {
+            effective_args["operationId"] = json!(uuid_v4().replace('-', ""));
+        }
         let is_uart = effective_args.get("method").and_then(Value::as_str) == Some("uart");
         if is_uart {
             let Some(req_port) = effective_args.get("port").and_then(Value::as_str) else {
@@ -3642,6 +3729,7 @@ impl CoordinatorInner {
                 "uid": effective_args.get("uid"),
                 "kind": method,
                 "state": "dispatching",
+                "writeOutcome": "unknown", "verification": "unconfirmed", "monitor": "notRequested",
                 "signature": signature,
                 "createdAt": now_ms(),
             });
@@ -3657,6 +3745,9 @@ impl CoordinatorInner {
         let is_write = is_device_write_method(method);
         {
             let mut guard = self.state.lock().expect("coordinator state poisoned");
+            if guard.arduino.is_some() {
+                return Err(RpcFailure::new("deviceBusy", "Arduino 上传尚未结束。"));
+            }
             guard.active_devices += 1;
             if is_write {
                 guard.active_device_writes += 1;
@@ -3714,7 +3805,7 @@ impl CoordinatorInner {
                 }
             }
 
-            let result = self.call_sidecar(&prepared.method, &prepared.effective_args)?;
+            let mut result = self.call_sidecar(&prepared.method, &prepared.effective_args)?;
             if let Some((intent_file, base_intent)) = &prepared.intent_record {
                 let mut merged = base_intent.as_object().cloned().unwrap_or_default();
                 if let Some(res_obj) = result.as_object() {
@@ -3722,7 +3813,21 @@ impl CoordinatorInner {
                         merged.insert(k.clone(), v.clone());
                     }
                 }
-                let _ = atomic_write_json(intent_file, &Value::Object(merged));
+                if matches!(prepared.method.as_str(), "flash" | "restore") {
+                    let verified = result["readbackSha256"]
+                        .as_str()
+                        .is_some_and(|v| is_lower_hex(v, 64));
+                    let operation = json!({
+                        "operationId":base_intent["operationId"],"createdAt":base_intent["createdAt"],
+                        "buildId":result.get("buildId").unwrap_or(&base_intent["buildId"]),
+                        "writeOutcome":"toolSucceeded", "monitor":"notRequested",
+                        "verification":if verified {"readbackMatched"} else {"unconfirmed"}
+                    });
+                    merged.insert("state".into(), json!("completed"));
+                    merged.extend(operation.as_object().cloned().unwrap_or_default());
+                    result["operation"] = operation;
+                }
+                atomic_write_json(intent_file, &Value::Object(merged))?;
             }
             Ok(result)
         })();
@@ -3983,6 +4088,9 @@ impl CoordinatorInner {
                 && owner != &ctx.id
             {
                 return Err(RpcFailure::new("deviceBusy", "另一会话正在操作实体设备。"));
+            }
+            if guard.arduino.is_some() {
+                return Err(RpcFailure::new("deviceBusy", "Arduino 上传尚未结束。"));
             }
             guard.active_devices += 1;
             if is_write {

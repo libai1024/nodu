@@ -177,3 +177,34 @@ test('MI child timeout rejects pending commands and exits', { skip: process.plat
     await assert.rejects(mi.command('-list-features', 50), { code: 'debugTimeout' });
     await assert.rejects(mi.command('-list-features'), /关闭/);
 });
+
+test('editor breakpoint replacement, read-only conditions and late actions are scoped to a single pause', { skip: process.platform === 'win32' }, async t => {
+    const f = await fixture(t), controller = new DebugController();
+    t.after(() => controller.dispose());
+    await fs.writeFile(path.join(f.root, 'main.c'), 'int counter;');
+    const { sessionId, pauseId } = await controller.handle('debug.start', {}, f.host);
+    const set = breakpoints => controller.handle('debug.setBreakpoints', { sessionId, pauseId, file: 'main.c', breakpoints }, f.host);
+    const valid = { id: 'p', line: 12, condition: 'counter == 7' };
+    const results = await set([valid, { id: 'q', line: 2, condition: 'counter = 1' }]);
+    assert.equal(results[0].verified, true); assert.equal(results[1].verified, false);
+    assert.deepEqual(await set([valid]), [results[0]]);
+    assert.deepEqual(await set([]), []);
+    await assert.rejects(controller.handle('debug.setBreakpoints', { file: '../other.c', breakpoints: [valid] }, f.host), /当前工程/);
+    await controller.handle('debug.stepOver', { sessionId, pauseId }, f.host);
+    for (let tries = 0; tries < 20 && (await controller.handle('debug.status', {}, f.host)).pauseId === pauseId; tries++) await new Promise(resolve => setTimeout(resolve, 10));
+    await assert.rejects(set([]), /再次暂停/);
+    await assert.rejects(controller.handle('debug.stop', { sessionId: 'old' }, f.host), /会话已切换/);
+    assert.ok(f.events.some(e => e.name === 'debug.state' && e.data.pauseId > pauseId));
+});
+
+test('unexpected probe release closes only the matching session and permits reconnect', { skip: process.platform === 'win32' }, async t => {
+    const f = await fixture(t), controller = new DebugController();
+    t.after(() => controller.dispose());
+    const state = await controller.handle('debug.start', {}, f.host);
+    controller.coordinatorClosed({ sessionId: 'previous' });
+    assert.equal((await controller.handle('debug.status', {}, f.host)).state, 'stopped');
+    controller.coordinatorClosed({ sessionId: state.sessionId, reason: 'probe disconnected' });
+    await waitState(controller, f.host, 'error');
+    assert.equal(f.calls.filter(c => c.method === 'debugRelease').length, 0);
+    assert.equal((await controller.handle('debug.start', {}, f.host)).verified, true);
+});

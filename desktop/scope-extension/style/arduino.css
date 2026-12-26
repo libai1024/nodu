@@ -44,3 +44,15 @@
 .nodu-library-progress > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nodu-arduino-libraries > .nodu-arduino-error { margin: 0 12px 8px; }
 .nodu-library-empty { padding: 28px 12px; color: var(--theia-descriptionForeground); font-size: 12px; text-align: center; }
+.nodu-esp-guide { display:flex; flex-direction:column; gap:6px; font-size:12px; color:var(--theia-descriptionForeground); line-height:1.55; margin-top:12px; overflow-wrap:anywhere; }
+.nodu-esp-guide strong,.nodu-esp-guide summary { color:var(--theia-foreground); }
+.nodu-esp-guide summary { cursor:pointer; }
+.nodu-esp-presets { display:flex; gap:4px; flex-wrap:wrap; }
+.nodu-esp-presets .theia-button { flex:auto; font-size:11px; padding:4px; }
+
+.nodu-esp-inspector { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; line-height: 1.6; }
+.nodu-esp-inspector button { margin: 2px 6px 2px 0; background: var(--theia-button-secondaryBackground); color: var(--theia-button-secondaryForeground); padding: 3px 8px; border: none; }
+.nodu-esp-inspector button:disabled { opacity: .65; }
+.nodu-esp-inspector textarea { display: block; width: 100%; box-sizing: border-box; background: var(--theia-input-background); color: var(--theia-input-foreground); font-family: var(--theia-code-font-family); }
+.nodu-esp-inspector svg { width: 100%; display: block; height: 76px; border-bottom: 1px solid var(--theia-panel-border); }
+.nodu-esp-inspector [role=alert] { color: var(--theia-errorForeground); }

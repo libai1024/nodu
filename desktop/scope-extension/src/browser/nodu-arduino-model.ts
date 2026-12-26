@@ -6,7 +6,7 @@ import { ArduinoBoard, ArduinoBoardOption, ArduinoClient, ArduinoConfigureReques
 import { NoduEmbeddedModel } from './nodu-embedded-model';
 import { preferredArduinoUartPort } from '../common/nodu-arduino-ports';
 
-export type ArduinoOperation = 'build' | 'upload' | 'flash' | 'prepare' | 'libraries' | 'export';
+export type ArduinoOperation = 'build' | 'upload' | 'flash' | 'prepare' | 'libraries' | 'export' | 'source';
 
 /** Per-window Arduino configuration, sharing the existing project, task and serial surfaces. */
 @injectable()
@@ -33,6 +33,20 @@ export class NoduArduinoModel implements ArduinoClient {
     operationLabel = '';
     libraryRevision = 0;
     buildToken?: string;
+    lastOperation?: import('../common/nodu-records').DeviceOperation;
+    private pinned?: ArduinoPort;
+    get selectedIdentity(): ArduinoPort | undefined {
+        return this.pinned?.path === this.selectedPort ? this.pinned : this.ports.find(p => p.path === this.selectedPort);
+    }
+    async refreshOperation(): Promise<void> {
+        const generation = this.generation;
+        try {
+            const record = await this.service.lastUpload(this.path);
+            if (generation === this.generation) { this.lastOperation = record; this.fire(); }
+        } catch {
+            if (generation === this.generation) { this.error = '尚无法查询操作记录。请检查设备状态，不要重复烧录。'; this.fire(); }
+        }
+    }
     simulationReady = false;
     simulationError = '';
     builtRevision = -1;
@@ -62,10 +76,10 @@ export class NoduArduinoModel implements ArduinoClient {
         const scope = `${this.embedded.projectGeneration}:${this.path}`;
         if (scope === this.scope) { return; }
         this.scope = scope; ++this.generation; ++this.refreshSequence; ++this.configureSequence;
-        this.project = undefined; this.boards = []; this.options = []; this.ports = []; this.error = '';
+        this.project = undefined; this.lastOperation = undefined; this.pinned = undefined; this.boards = []; this.options = []; this.ports = []; this.error = '';
         this.loading = false; this.configuring = false; this.buildToken = undefined; this.builtRevision = -1; this.simulationReady = false; this.simulationError = '';
         this.embedded.arduinoMonitorConfig = { baud: 115200, encoding: 'utf-8' };
-        if (this.path) { this.embedded.monitorPort = ''; void this.refresh(); }
+        if (this.path) { this.embedded.monitorPort = ''; void this.refresh(); void this.refreshOperation(); }
         this.fire();
     }
     async refresh(): Promise<void> {
@@ -77,6 +91,7 @@ export class NoduArduinoModel implements ArduinoClient {
             const project = await this.service.inspect(path);
             if (!current()) { return; }
             this.project = project;
+            this.pinned = project.identity ?? this.pinned;
             await this.embedded.applyArduinoMonitorSettings(project.monitor, project.port);
             if (!current()) { return; }
             const results = await Promise.allSettled([this.service.boards(path), this.service.boardOptions(path), this.refreshPorts()]);
@@ -85,7 +100,7 @@ export class NoduArduinoModel implements ArduinoClient {
             if (results[1].status === 'fulfilled') { this.options = results[1].value; }
             for (const result of results) { if (result.status === 'rejected' && project.ready) { this.error = result.reason instanceof Error ? result.reason.message : String(result.reason); break; } }
         } catch (cause) { if (current()) { this.error = cause instanceof Error ? cause.message : String(cause); } }
-        finally { if (current()) { this.loading = false; this.fire(); this.embedded.fire(); await this.selectDefaultUart(); } }
+        finally { if (current()) { this.loading = false; await this.reconcile(this.ports); this.fire(); this.embedded.fire(); await this.selectDefaultUart(); } }
     }
     async refreshPorts(): Promise<void> {
         const generation = this.generation, path = this.path;
@@ -93,9 +108,25 @@ export class NoduArduinoModel implements ArduinoClient {
         const ports = await this.service.ports();
         if (generation !== this.generation || path !== this.path) { return; }
         this.ports = ports;
+        await this.reconcile(ports);
+        if (generation !== this.generation || path !== this.path) return;
         this.embedded.ports = ports.map(port => ({ path: port.path, description: port.label ?? '', vid: port.vid, pid: port.pid, serial_number: port.serialNumber }));
         this.fire();
         await this.selectDefaultUart();
+    }
+    private async reconcile(ports: ArduinoPort[]): Promise<void> {
+        const held = this.pinned;
+        if (held && this.selectedPort === held.path && !this.busy && !this.loading) {
+            const same = ports.filter(p => held.serialNumber ? p.serialNumber === held.serialNumber && p.vid === held.vid
+                : p.path === held.path && p.vid === held.vid && p.pid === held.pid && !p.serialNumber);
+            if (same.length === 1 && same[0].path !== held.path && held.serialNumber) {
+                await this.configure({ port: same[0].path });
+            } else if (same.length > 1 || (!same.length && ports.some(p => p.path === held.path))) {
+                await this.configure({ port: '' });
+                this.error = '串口身份变化或存在多个相同设备，请重新选择。';
+            } else if (same.length === 1) this.pinned = same[0];
+        }
+        this.pinned ??= ports.find(p => p.path === this.selectedPort);
     }
     private async selectDefaultUart(): Promise<void> {
         if (!this.project || this.project.port !== undefined || this.busy || this.loading || this.embedded.monitorBusy) { return; }
@@ -108,10 +139,11 @@ export class NoduArduinoModel implements ArduinoClient {
         const current = (): boolean => path === this.path && generation === this.generation && sequence === this.configureSequence;
         this.configuring = true; this.error = ''; this.fire(); this.embedded.fire();
         try {
-            const project = await this.service.configure({ path, ...change });
+            const project = await this.service.configure({ path, ...change, ...(change.port ? { identity: this.ports.find(p => p.path === change.port) } : {}) });
             if (!current()) { return false; }
             this.project = project;
-            if (change.fqbn || change.options) { this.buildToken = undefined; this.builtRevision = -1; this.simulationReady = false; this.simulationError = ''; this.embedded.sourceChanged(path + '/sketch.yaml', true); }
+            if (change.port !== undefined) this.pinned = this.ports.find(p => p.path === change.port);
+            if (change.fqbn || change.options) { this.embedded.setDiagnostics([]); this.embedded.lastBuild = undefined; this.buildToken = undefined; this.builtRevision = -1; this.simulationReady = false; this.simulationError = ''; this.embedded.sourceChanged(path + '/sketch.yaml', true); }
             await this.embedded.applyArduinoMonitorSettings(project.monitor, project.port);
             if (!current()) { return false; }
             if (change.fqbn || change.options) {

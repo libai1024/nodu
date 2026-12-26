@@ -46,6 +46,7 @@ import { NoduArduinoContribution } from './nodu-arduino-contribution';
 import { NoduArduinoModel } from './nodu-arduino-model';
 import { NoduArduinoLibrariesWidget, NoduArduinoLibrariesContribution } from './nodu-arduino-libraries';
 import { NoduEmbeddedPanel } from './nodu-embedded-panel';
+import { NoduSourceDebug } from './nodu-source-debug';
 import { NoduEmbeddedContribution } from './nodu-embedded-contribution';
 import { NoduFieldContribution } from './nodu-field-contribution';
 import '../../style/field-feedback.css';
@@ -83,6 +84,10 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(NoduBottomPanelContribution).toSelf().inSingletonScope();
     for (const contribution of [FrontendApplicationContribution, CommandContribution, MenuContribution, TerminalCreationHandler]) {
         bind(contribution).toService(NoduBottomPanelContribution);
+    }
+    bind(NoduSourceDebug).toSelf().inSingletonScope();
+    for (const contribution of [FrontendApplicationContribution, CommandContribution, KeybindingContribution]) {
+        bind(contribution).toService(NoduSourceDebug);
     }
     bind(NoduEmbeddedContribution).toSelf().inSingletonScope();
     for (const contribution of [FrontendApplicationContribution, CommandContribution, MenuContribution, KeybindingContribution]) {

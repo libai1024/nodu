@@ -15,6 +15,8 @@ import { C_COMMANDS } from './nodu-embedded-commands';
 import { Diagnostic } from '../common/nodu-embedded-protocol';
 import { NoduEmbeddedModel, PanelTab } from './nodu-embedded-model';
 import { NoduSelect } from './nodu-select';
+import { EspInspector } from './nodu-esp-inspector';
+import { NoduArduinoModel } from './nodu-arduino-model';
 import { SizeSection } from './nodu-size-view';
 
 const LINE_ENDINGS: Record<string, string> = { lf: '\n', cr: '\r', crlf: '\r\n', none: '' };
@@ -29,6 +31,8 @@ export class NoduEmbeddedPanel extends ReactWidget {
     static readonly ID = 'nodu:c-panel';
     static readonly LABEL = '问题与输出';
     @inject(NoduEmbeddedModel) protected readonly model!: NoduEmbeddedModel;
+    @inject(NoduArduinoModel) protected readonly arduino!: NoduArduinoModel;
+    private inspect?: 'plot' | 'crash';
     @inject(EditorManager) protected readonly editors!: EditorManager;
     @inject(ClipboardService) protected readonly clipboard!: ClipboardService;
     @inject(FileDialogService) protected readonly dialogs!: FileDialogService;
@@ -156,6 +160,10 @@ export class NoduEmbeddedPanel extends ReactWidget {
             return <>
                 {this.hosted && <div className="nodu-c-monitor-conn">{this.connection()}</div>}
                 {this.hosted && <span className="nodu-panel-divider" aria-hidden="true"/>}
+                {model.isArduino && (['plot', 'crash'] as const).map(mode => <button key={mode} className="nodu-panel-icon"
+                    aria-pressed={this.inspect === mode} aria-label={mode === 'plot' ? '串口绘图' : '崩溃定位'} title={mode === 'plot' ? '串口绘图与 CSV' : '崩溃定位'}
+                    onClick={() => { this.inspect = this.inspect === mode ? undefined : mode; this.update(); }}>
+                    <i className={'codicon codicon-' + (mode === 'plot' ? 'graph-line' : 'bug')} aria-hidden="true"/></button>)}
                 <button className="nodu-panel-icon" aria-pressed={this.timestamps} aria-label="时间戳" title="时间戳" disabled={this.hex} onClick={() => { this.timestamps = !this.timestamps; this.update(); }}><i className="codicon codicon-history" aria-hidden="true"/></button>
                 <button className="nodu-panel-icon" aria-pressed={!!this.paused} aria-label={this.paused ? '继续显示' : '暂停显示'} title={this.paused ? '继续显示' : '暂停显示，继续接收'} onClick={() => { this.paused = this.paused ? undefined : this.snapshot(); this.follow = !this.paused; this.update(); requestAnimationFrame(() => this.scroll()); }}><i className={`codicon codicon-${this.paused ? 'play' : 'debug-pause'}`} aria-hidden="true"/></button>
                 <button className="nodu-panel-icon" aria-pressed={this.hex} aria-label="十六进制显示" title="十六进制显示" onClick={() => { this.hex = !this.hex; this.update(); }}><i className="codicon codicon-symbol-numeric" aria-hidden="true"/></button>
@@ -181,12 +189,32 @@ export class NoduEmbeddedPanel extends ReactWidget {
         const build = this.model.lastBuild;
         if (!build?.capacity) { return null; }
         const model = this.model;
-        return <SizeSection capacity={build.capacity} report={build.size ?? model.sizeReport} loading={model.sizeLoading} error={model.sizeError || build.sizeError?.message || ''}
-            open={this.sizeOpen} reveal={file => void this.revealSource(file)}
-            toggle={open => {
-                this.sizeOpen = open; this.update();
-                if (open && !build.size && !model.sizeReport && build.ok && !this.model.diagnosticsStale) { void model.loadSizeReport(); }
-            }}/>;
+        const id = build.receipt?.buildId || build.buildId;
+        if (model.isArduino) {
+            return <div className="nodu-c-build-summary" aria-label="Arduino 构建记录">
+                {build.ok && <strong title={id}>Arduino CLI 构建通过 · {id.slice(0, 8)}</strong>}
+                {model.diagnosticsStale && <span>源码已更改</span>}
+                {Object.entries(build.capacity).map(([region, size]) =>
+                    <span key={region}>{region === 'FLASH' ? '应用分区' : '静态 RAM'}　{size.used.toLocaleString()} / {size.size.toLocaleString()} B · {size.percent}%</span>)}
+            </div>;
+        }
+        const keil = build.keil;
+        return <>
+            {build.ok && <div className="nodu-c-build-summary" aria-label="构建记录">
+                <strong title={id}>GCC 构建通过 · {id.slice(0, 8)}</strong>
+                {model.diagnosticsStale && <span>源码已更改</span>}
+                {keil && <span>Keil 兼容检查通过</span>}
+                {keil?.compilation === 'unavailable' && <span>本机未检测到 Keil，未实编</span>}
+                {keil?.compilation === 'passed' && keil.targets.map(target =>
+                    <span key={target.name} title={target.log}>{target.name} 实编通过{target.warnings ? ' · ' + target.warnings + ' 个警告' : ''}</span>)}
+            </div>}
+            <SizeSection capacity={build.capacity} report={build.size ?? model.sizeReport} loading={model.sizeLoading} error={model.sizeError || build.sizeError?.message || ''}
+                open={this.sizeOpen} reveal={file => void this.revealSource(file)}
+                toggle={open => {
+                    this.sizeOpen = open; this.update();
+                    if (open && !build.size && !model.sizeReport && build.ok && !this.model.diagnosticsStale) { void model.loadSizeReport(); }
+                }}/>
+        </>;
     }
 
     private problems(): React.ReactNode {
@@ -237,12 +265,17 @@ export class NoduEmbeddedPanel extends ReactWidget {
             {/* Hosted: shown only when the panel is too narrow for the header row (CSS container query). */}
             <div className={`nodu-c-monitor-bar${this.hosted ? ' nodu-c-monitor-bar-hosted' : ''}`}>{this.connection()}</div>
             {model.monitorError && <div className="nodu-c-monitor-error" role="alert">{model.monitorError}</div>}
-            <pre ref={this.monitorRef} className="nodu-c-log nodu-c-monitor-log" tabIndex={0} aria-label={rtt ? 'RTT 输出' : '串口输出'} aria-live="off" onScroll={this.onScroll}>
+            {model.isArduino && this.inspect ? <EspInspector key={this.arduino.path + this.inspect} mode={this.inspect} snapshot={snapshot} model={this.arduino}
+                reveal={async (file, line) => { await this.editors.open(URI.fromFilePath(model.toLocal(file)), { mode: 'activate', selection: { start: { line: line - 1, character: 0 } } }); }}
+                save={async text => {
+                    const uri = await this.dialogs.showSaveDialog({ title: '导出串口采样', saveLabel: '导出', inputValue: 'samples.csv' });
+                    if (uri) await this.files.writeFile(uri, BinaryBuffer.fromString(text));
+                }}/> : <pre ref={this.monitorRef} className="nodu-c-log nodu-c-monitor-log" tabIndex={0} aria-label={rtt ? 'RTT 输出' : '串口输出'} aria-live="off" onScroll={this.onScroll}>
                 {this.hex ? snapshot.hex : <>
                     {snapshot.lines.map((line, index) => <div key={index} className={`nodu-c-line-${line.kind}`}>{logLine(line, this.timestamps)}</div>)}
                     {snapshot.partial && <div className="nodu-c-line-data">{logLine({ text: snapshot.partial, kind: 'data', at: snapshot.partialAt }, this.timestamps)}</div>}
                 </>}
-            </pre>
+            </pre>}
             <div className="nodu-c-monitor-input">
                 <input aria-label={rtt ? '发送到 RTT' : '发送到串口'} placeholder="发送到开发板" value={this.draft} disabled={!canSend || this.sending}
                     onChange={event => { this.draft = event.currentTarget.value; this.update(); }}

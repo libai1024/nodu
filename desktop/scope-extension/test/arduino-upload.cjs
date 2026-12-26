@@ -39,13 +39,13 @@ test('emulator writes official generated addresses and verifies every segment wi
     assert.deepEqual(f.calls[0].args.slice(-4), ['0x0', path.join(f.build, 'hello.ino.bootloader.bin'), '0x10000', path.join(f.build, 'hello.ino.bin')]);
     assert.equal(f.calls[0].cwd, f.build); assert.ok(f.calls[0].args.includes('--no-stub'));
 });
-test('serial upload delegates the profile, port and build directory to the official CLI recipe', async t => {
+test('the emulator runner cannot bypass coordinator authorization for real serial devices', async t => {
     const f = await fixture(t);
     for (const transport of ['uart', 'hardware-cdc']) {
         f.calls.length = 0;
         const result = await executeArduinoUpload({ ...f.options, target: { kind: 'serial', port: '/dev/cu.usbmodem123', transport } });
-        assert.equal(result.ok, true); assert.equal(f.calls.length, 1);
-        assert.deepEqual(f.calls[0], { exe: '/tools/arduino-cli', cwd: f.source, args: ['--config-file', '/tools/config.yaml', 'upload', '--profile', 'nodu', '--input-dir', f.build, '--port', '/dev/cu.usbmodem123', '--protocol', 'serial', '--discovery-timeout', '10s', '--verify', f.source] });
+        assert.equal(result.ok, false); assert.match(result.error, /协调器/);
+        assert.equal(f.calls.length, 0);
     }
 });
 test('remote endpoints, injection ports and unsupported TinyUSB fail before any process', async t => {

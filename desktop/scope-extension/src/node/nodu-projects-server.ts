@@ -2,6 +2,7 @@
 // Recent projects and examples for the desktop launcher. Nodu keeps its own list next to
 // Theia's recentworkspace.json because Theia drops folders that no longer exist, while the
 // launcher shows them greyed out as 找不到 until the user removes them.
+import { inspectSketch, importSketch } from './nodu-arduino-import';
 import { inspectProject } from './nodu-project-discovery';
 import { constants, promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -75,6 +76,11 @@ export class NoduProjectsServer implements NoduProjectsService {
     @inject(WorkspaceServer) protected readonly workspaces!: WorkspaceServer;
     /** Serializes store writes so two windows recording at once do not drop an entry. */
     private queue: Promise<unknown> = Promise.resolve();
+
+    previewSketch(selected: string) { return inspectSketch(requireAbsolute(selected)); }
+    importSketch(selected: string, parent: string, chip: string) {
+        return importSketch(requireAbsolute(selected), requireAbsolute(parent), chip);
+    }
 
     inspect(fsPath: string) { return inspectProject(requireAbsolute(fsPath)); }
 

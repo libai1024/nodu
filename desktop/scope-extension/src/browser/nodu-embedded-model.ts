@@ -928,10 +928,13 @@ export class NoduEmbeddedModel implements EmbeddedClient {
             this.runCount += 1;
             this.pushMonitor(`── 运行 #${this.runCount}，${new Date().toLocaleTimeString()}，${bundle.slice(0, 7)} ──`, 'separator');
             this.setTask('识别芯片', 'busy', { steps: this.steps(method), target: 'output' });
-            const result = await this.call<FlashResult>('flash', { path: project.path, bundle, compatibleConfirmed, method, probe: probe || undefined, port: port || undefined });
+            const operationId = crypto.randomUUID().replace(/-/g, '');
+            this.appendOutput('烧录操作 ' + operationId);
+            const result = await this.call<FlashResult>('flash', { operationId, buildId: project.currentBuild?.receipt?.buildId, path: project.path, bundle, compatibleConfirmed, method, probe: probe || undefined, port: port || undefined });
             restoreBootOnCancel = result.needsBootRestore;
             if (!this.isDownloadCurrent(project, context)) { return false; }
             this.lastFlash = result;
+            if (result.operation?.verification === 'readbackMatched') this.appendOutput('已读回并核对固件 · 构建 ' + result.operation.buildId);
             this.rememberIdentity({ ...result.identity, matches: null, hasBackup: true });
             if (result.backup) { this.appendOutput(`已保存首次备份：${result.backup.id}（${formatBytes(result.backup.bytes)}）`); }
             if (result.needsBootRestore) {

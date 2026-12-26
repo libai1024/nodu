@@ -33,3 +33,4 @@ pub mod util;
 pub mod exchange;
 
 pub mod auto_boot;
+mod inputs;

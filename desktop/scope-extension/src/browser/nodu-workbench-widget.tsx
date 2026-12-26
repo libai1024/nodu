@@ -16,6 +16,7 @@ import { NoduTutorModel } from './nodu-tutor-model';
 import { TUTOR_COMMANDS } from './nodu-tutor-hints';
 import { NODU_PROJECT_MENU } from './scope-workbench';
 import { WorkbenchPaneProps } from '../common/nodu-workbench';
+import { NoduSourceDebug } from './nodu-source-debug';
 import { DebugPane } from './nodu-debug-pane';
 import { KeilImportPane } from './nodu-keil-import';
 import { PeripheralsPane } from './nodu-peripherals-pane';
@@ -40,6 +41,7 @@ export const WORKBENCH_COMMAND = 'nodu.workbench.open';
 export class NoduWorkbenchWidget extends ReactWidget {
     static readonly ID = 'nodu:embedded-workbench';
     static readonly LABEL = '开发工作台';
+    @inject(NoduSourceDebug) protected readonly source!: NoduSourceDebug;
     @inject(NoduEmbeddedModel) protected readonly model!: NoduEmbeddedModel;
     @inject(EditorManager) protected readonly editors!: EditorManager;
     @inject(WorkspaceService) protected readonly workspace!: WorkspaceService;
@@ -144,8 +146,8 @@ export class NoduWorkbenchWidget extends ReactWidget {
                 }} onClick={() => this.selectPane(id)}>{name}</button>)}</nav>
             <main id="nodu-wb-content" role="tabpanel" aria-labelledby={`nodu-wb-tab-${this.selected}`}>
                 {this.selected === 'observe' ? <ObservePane key={project.path + this.selected} project={project} host={this.observeHost}/>
-                    : this.selected === 'debug' ? <DebugPane key={project.path + this.selected} {...props} releaseObservation={() => this.model.releaseObservation()}/>
-                    : <Pane key={project.path + this.selected} {...props}/>}
+                    : this.selected === 'debug' ? <DebugPane key={project.path + this.selected} {...props} source={this.source} releaseObservation={() => this.model.releaseObservation()}/>
+                    : <Pane key={project.path + this.selected} {...props} source={this.source}/>}
             </main>
         </div>;
     }
@@ -160,6 +162,7 @@ export class NoduWorkbenchContribution extends AbstractViewContribution<NoduWork
         });
     }
     override registerMenus(menus: MenuModelRegistry): void {
+        menus.registerMenuAction([...NODU_PROJECT_MENU, '4_develop'], { commandId: 'nodu.debug.start', label: '开始或继续调试', order: '1' });
         menus.registerMenuAction([...NODU_PROJECT_MENU, '4_develop'], { commandId: WORKBENCH_COMMAND, label: '开发工作台…', order: '0' });
         menus.registerMenuAction(CommonMenus.VIEW_VIEWS, { commandId: WORKBENCH_COMMAND, order: 'nodu_workbench' });
     }

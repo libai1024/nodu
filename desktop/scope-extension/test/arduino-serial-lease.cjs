@@ -6,31 +6,10 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const uploadModule = require('../lib/node/nodu-arduino-upload');
+const { captureBuild, projectRecord, atomicRecord } = require('../lib/node/nodu-arduino-records');
 const { NoduArduinoServer } = require('../lib/node/nodu-arduino-server');
-const { NoduEmbeddedServer } = require('../lib/node/nodu-embedded-server');
 const { arduinoInputDigest } = require('../lib/node/nodu-arduino-project');
 const port = { path: '/dev/cu.nodu-audit-original', vid: 0x303a, pid: 0x1001, serial_number: 'AUDIT-UNIQUE-01' };
-const nextPort = { ...port, path: '/dev/cu.nodu-audit-reenumerated', pid: 0x1002 };
-const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
-const reach = (event, operation) => Promise.race([event, operation.then(result => { throw new Error(`Upload ended before the audited phase: ${JSON.stringify(result)}`); })]);
-
-function embeddedFixture(options = {}) {
-    const embedded = new NoduEmbeddedServer(), calls = []; let inventories = 0;
-    embedded.request = async (method, args) => {
-        calls.push({ method, args: { ...args } });
-        if (method === 'listPorts') { return ++inventories === 1 ? [options.port ?? port] : await (options.inventory?.() ?? [nextPort]); }
-        if (method === 'acquireExternalPort') { return { wasOpen: true, baud: 115200 }; }
-        if (method === 'releaseExternalPort') {
-            await options.release?.(args);
-            return { released: true, restored: !!args.restore };
-        }
-        if (method === 'closeMonitor') { return { open: false, state: 'closed' }; }
-        throw new Error(`Unexpected native request: ${method}`);
-    };
-    return { embedded, calls };
-}
-
 async function arduinoFixture(t, embedded) {
     const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'nodu-lease-audit-')));
     t.after(() => fs.rm(dir, { recursive: true, force: true }));
@@ -48,111 +27,80 @@ async function arduinoFixture(t, embedded) {
     const server = new NoduArduinoServer();
     server.directory = () => path.join(dir, 'home'); server.embedded = embedded;
     server.checkCli = async () => undefined;
-    server.builds.set('audit-build', { path: project, directory: artifacts, digest: await arduinoInputDigest(project),
-        artifacts: await server.artifactDigest(artifacts), fqbn: 'esp32:esp32:esp32c3' });
-    const original = uploadModule.executeArduinoUpload;
-    uploadModule.executeArduinoUpload = async options => { options.onStage?.('upload'); return { ok: true, stage: 'complete' }; };
-    t.after(() => { uploadModule.executeArduinoUpload = original; server.onStop(); });
-    return { server, request: { path: project, operationId: 'audit-upload', port: port.path, buildToken: 'audit-build' } };
+    const digest = await arduinoInputDigest(project), buildToken = require('node:crypto').randomUUID();
+    const fqbn = 'esp32:esp32:esp32c3';
+    const saved = await captureBuild(server.directory(), { path: project, chip: 'esp32c3', coreVersion: '3.3.12', fqbn }, buildToken, artifacts, digest);
+    server.builds.set(buildToken, { path: project, ...saved, digest, fqbn });
+    server.run = () => assert.fail('Desktop must never spawn a serial uploader');
+    t.after(() => server.onStop());
+    return { server, saved, request: { path: project, operationId: 'private-id', journalId: 'audit-upload', port: port.path, buildToken,
+        identity: { path: port.path, vid: port.vid, pid: port.pid, serialNumber: port.serial_number } } };
 }
 
-test('only one lease exists and user close prevents restoration across the complete lease', async () => {
-    const f = embeddedFixture(), lease = await f.embedded.acquireArduinoPort(port.path);
-    await assert.rejects(f.embedded.acquireArduinoPort(port.path), /正在使用/);
-    assert.equal((await f.embedded.call('openMonitor', { port: nextPort.path })).error.code, 'portBusy');
-    assert.equal((await f.embedded.call('writeMonitor', { text: 'never sent' })).error.code, 'portBusy');
-    assert.equal((await f.embedded.call('closeMonitor', {})).error.code, 'portBusy');
-    assert.equal((await lease.release(true, () => true)).restored, false);
-    assert.ok(!f.calls.some(call => call.method === 'releaseExternalPort' && call.args.restore));
-    const count = f.calls.length; await lease.release(true, () => true); assert.equal(f.calls.length, count);
-    assert.equal(f.embedded.arduinoLease, undefined);
+const success = { operationId: 'audit-upload', writeOutcome: 'toolSucceeded', verification: 'toolVerified', monitor: 'restored' };
+test('desktop submits a typed plan with the public ID and looks up the same journal after a lost reply', async t => {
+    const calls = [];
+    const { server, request, saved } = await arduinoFixture(t, { async arduinoOperation(method, args) {
+        calls.push({ method, args });
+        if (method === 'arduinoUpload') {
+            const link = path.join(projectRecord(server.directory(), args.project), 'last-upload.json');
+            await assert.rejects(fs.stat(link), { code: 'ENOENT' });
+            await atomicRecord(link, { operationId: args.operationId, buildId: args.buildId });
+            throw new Error('lost response');
+        }
+        return success;
+    } });
+    const result = await server.upload(request);
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.monitorRestored, true);
+    assert.deepEqual(await server.lastUpload(request.path), success);
+    assert.deepEqual(calls.map(c => c.method), ['arduinoUpload', 'arduinoOperation', 'arduinoOperation']);
+    assert.ok(calls.every(c => c.args.operationId === request.journalId));
+    assert.deepEqual(calls[0].args.port, port);
+    assert.deepEqual(calls[0].args.files, saved.files);
+    assert.equal(calls[0].args.buildId, request.buildToken);
+    assert.ok(!('cliPath' in calls[0].args));
 });
-
-test('a unique serial identity may change USB path/PID, but ambiguous identities are never restored', async () => {
-    const f = embeddedFixture(), lease = await f.embedded.acquireArduinoPort(port.path);
-    assert.deepEqual(await lease.release(true, () => true), { restored: true, port: nextPort.path });
-    assert.ok(f.calls.some(call => call.method === 'releaseExternalPort' && call.args.restore && call.args.port === nextPort.path));
-    const duplicate = embeddedFixture({ inventory: () => [nextPort, { ...nextPort, path: '/dev/cu.nodu-audit-duplicate' }] });
-    assert.equal((await (await duplicate.embedded.acquireArduinoPort(port.path)).release(true, () => true)).restored, false);
-    assert.ok(!duplicate.calls.some(call => call.method === 'releaseExternalPort' && call.args.restore));
+test('ambiguous device outcome never retries the write or reports cancellation', async t => {
+    let calls = 0;
+    const { server, request } = await arduinoFixture(t, { async arduinoOperation() { calls++; throw new Error('connection lost'); } });
+    const result = await server.upload(request);
+    assert.equal(result.operation.writeOutcome, 'unknown');
+    assert.equal(result.ok, false); assert.ok(!result.cancelled); assert.equal(calls, 2);
 });
-
-test('a Windows UART bridge without a serial number restores only its original path and VID/PID', async () => {
-    const bridge = { path: 'COM4', vid: 0x1a86, pid: 0x55d3 };
-    const same = embeddedFixture({ port: bridge, inventory: () => [bridge] });
-    assert.equal((await (await same.embedded.acquireArduinoPort('COM4')).release(true)).restored, true);
-    for (const candidate of [{ ...bridge, path: 'COM5' }, { ...bridge, pid: 0x7523 }, { path: 'COM4' }]) {
-        let f;
-        f = embeddedFixture({ port: bridge, inventory: () => { f.embedded.arduinoLease.restore = false; return [candidate]; } });
-        assert.equal((await (await f.embedded.acquireArduinoPort('COM4')).release(true)).restored, false);
-        assert.ok(!f.calls.some(call => call.method === 'releaseExternalPort' && call.args.restore));
-    }
+test('a busy window cannot replace the upload recorded by the coordinator', async t => {
+    const { server, request } = await arduinoFixture(t, { async arduinoOperation(method, args) {
+        if (method === 'arduinoUpload') throw Object.assign(new Error('busy'), { code: 'deviceBusy' });
+        return { operationId: args.operationId };
+    } });
+    const link = path.join(projectRecord(server.directory(), request.path), 'last-upload.json');
+    await atomicRecord(link, { operationId: 'owner', buildId: 'earlier' });
+    assert.equal((await server.upload(request)).ok, false);
+    assert.equal((await server.lastUpload(request.path)).operationId, 'owner');
 });
-
-test('cancellation while rediscovering a port prevents the restore RPC and marks upload cancelled', async t => {
-    const entered = deferred(), inventory = deferred();
-    const f = embeddedFixture({ inventory: () => { entered.resolve(); return inventory.promise; } });
-    const { server, request } = await arduinoFixture(t, f.embedded);
-    const pending = server.upload(request); await reach(entered.promise, pending);
-    await server.cancel(request.operationId); inventory.resolve([nextPort]);
+test('stop after handoff interrupts monitor restore only', async t => {
+    const entered = Promise.withResolvers(), released = Promise.withResolvers();
+    const { server, request } = await arduinoFixture(t, { async arduinoOperation(method, args) {
+        assert.equal(args.operationId, 'audit-upload');
+        if (method === 'arduinoStopRestore') { released.resolve(); return {}; }
+        entered.resolve(); await released.promise; return { ...success, monitor: 'cancelled' };
+    } });
+    const pending = server.upload(request);
+    await Promise.race([entered.promise, pending.then(r => assert.fail(r.error))]);
+    await server.cancel(request.operationId);
     const result = await pending;
-    assert.equal(result.cancelled, true); assert.equal(result.ok, false); assert.equal(result.monitorRestored, false);
-    assert.ok(!f.calls.some(call => call.method === 'releaseExternalPort' && call.args.restore));
-    assert.equal(f.embedded.arduinoLease, undefined);
+    assert.equal(result.ok, true); assert.equal(result.monitorRestored, false);
+    assert.equal(result.operation.monitor, 'cancelled');
 });
-
-test('cancellation after restore RPC starts closes only the monitor restored by that lease', async t => {
-    const entered = deferred(), completion = deferred();
-    const f = embeddedFixture({ release: async args => { if (args.restore) { entered.resolve(); await completion.promise; } } });
-    const { server, request } = await arduinoFixture(t, f.embedded);
-    const pending = server.upload(request); await reach(entered.promise, pending);
-    await server.cancel(request.operationId); completion.resolve();
-    const result = await pending;
-    assert.equal(result.cancelled, true); assert.equal(result.ok, false); assert.equal(result.monitorRestored, false);
-    const restoreAt = f.calls.findIndex(call => call.method === 'releaseExternalPort' && call.args.restore);
-    const closeAt = f.calls.findIndex(call => call.method === 'closeMonitor');
-    assert.ok(restoreAt >= 0 && closeAt > restoreAt, 'cancellation left the restored monitor running');
-    assert.equal(f.embedded.arduinoLease, undefined);
-});
-
-test('a failed acquisition clears the Node reservation so the next valid request can proceed', async () => {
-    const f = embeddedFixture(), original = f.embedded.request;
-    let first = true;
-    f.embedded.request = async (method, args) => {
-        if (method === 'acquireExternalPort' && first) { first = false; throw new Error('native lock busy'); }
-        if (method === 'listPorts') { return [port]; }
-        return original(method, args);
-    };
-    await assert.rejects(f.embedded.acquireArduinoPort(port.path), /native lock busy/);
-    assert.equal(f.embedded.arduinoLease, undefined);
-    const lease = await f.embedded.acquireArduinoPort(port.path); await lease.release(false, () => true);
-    assert.equal(f.embedded.arduinoLease, undefined);
-});
-
-test('losing the native sidecar cancels an in-flight upload and never restores its monitor', async t => {
-    const entered = deferred(), completion = deferred();
-    const f = embeddedFixture(), { server, request } = await arduinoFixture(t, f.embedded);
-    uploadModule.executeArduinoUpload = async options => {
-        entered.resolve(); await completion.promise;
-        return { ok: !options.isCancelled(), cancelled: options.isCancelled(), stage: 'upload' };
-    };
-    const child = {}; f.embedded.sidecar = child;
-    const pending = server.upload(request); await reach(entered.promise, pending);
-    f.embedded.failSidecar(child, 'audit sidecar exited');
-    assert.equal(server.active.cancelled, true, 'lease loss did not reach the upload cancellation path');
-    completion.resolve();
-    const result = await pending;
-    assert.equal(result.ok, false); assert.equal(result.cancelled, true); assert.equal(result.monitorRestored, false);
-    assert.ok(!f.calls.some(call => call.method === 'releaseExternalPort' && call.args.restore));
-    assert.equal(f.embedded.arduinoLease, undefined);
-});
-
-test('loss occurring before the onLost handler is registered is delivered immediately', async () => {
-    const f = embeddedFixture(), lease = await f.embedded.acquireArduinoPort(port.path);
-    const child = {}; f.embedded.sidecar = child;
-    f.embedded.failSidecar(child, 'audit sidecar exited');
-    let notified = 0; lease.onLost(() => { notified++; });
-    assert.equal(notified, 1);
-    assert.equal((await lease.release(true, () => true)).restored, false);
-    assert.ok(!f.calls.some(call => call.method === 'releaseExternalPort' && call.args.restore));
+test('identity mismatch, source edits and modified snapshots are rejected before the device RPC', async t => {
+    let called = false;
+    const { server, request, saved } = await arduinoFixture(t, { async arduinoOperation() { called = true; } });
+    assert.match((await server.upload({ ...request, port: 'COM12' })).error, /串口/);
+    const sketch = path.join(request.path, 'hello.ino'), code = await fs.readFile(sketch);
+    await fs.appendFile(sketch, '// stale');
+    assert.match((await server.upload(request)).error, /重新编译/);
+    await fs.writeFile(sketch, code);
+    await fs.appendFile(path.join(saved.directory, 'hello.ino.bin'), 'modified');
+    assert.match((await server.upload(request)).error, /重新编译/);
+    assert.ok(!called);
 });

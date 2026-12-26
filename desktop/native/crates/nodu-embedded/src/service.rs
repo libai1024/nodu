@@ -573,10 +573,14 @@ impl Inner {
     fn project_status(&self, project: &Project) -> Value {
         let current = read_json(&project.state_dir().join("current-build.json")).ok();
         let toolkit = self.toolkit();
-        let input_digest = toolkit.as_ref().ok().map(|t| project.input_digest(t));
+        let input_digest = toolkit
+            .as_ref()
+            .ok()
+            .and_then(|t| project.input_digest(t).ok());
         let stale = match (&current, &input_digest) {
             (Some(current), Some(digest)) => {
-                current.get("inputDigest").and_then(Value::as_str) != Some(digest.as_str())
+                !self.trust.is_trusted(&project.root)
+                    || !crate::inputs::fresh(project, current, digest)
             }
             _ => true,
         };
@@ -1772,6 +1776,7 @@ impl Inner {
         project: &Project,
     ) -> Outcome<Value> {
         check_compatible(&project.manifest, args)?;
+        let mut build_id = Value::Null;
         let image = if method == "restore" {
             let (record, file) = self.backups.get(arg_str(args, "backup")?)?;
             Image {
@@ -1786,6 +1791,7 @@ impl Inner {
             self.trusted(project)?;
             let (record, dir) =
                 build::current_artifact(project, toolkit, arg_opt_str(args, "bundle"))?;
+            build_id = record["buildId"].clone();
             Image {
                 file: dir.join("firmware.bin"),
                 bytes: record["binaryBytes"].as_u64().unwrap_or(0),
@@ -1870,6 +1876,7 @@ impl Inner {
             None
         };
         let result = flash::run(&ctx, &target, &image, &run_id).map(|mut value| {
+            value["buildId"] = build_id;
             if restores_reserve {
                 value["reserveRestored"] = json!(true);
                 value["notice"] = json!(RESTORE_RESERVE_NOTICE);

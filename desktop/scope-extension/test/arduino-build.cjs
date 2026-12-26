@@ -61,7 +61,11 @@ test('compile uses profile and isolated config, never a shell or the user Arduin
     assert.equal(calls.length, 2); const compile = calls[1];
     assert.deepEqual(compile.args.slice(2, 5), ['compile', '--profile', 'nodu']);
     assert.equal(compile.args.at(-1), f.root); assert.equal(compile.config.directories.data, path.join(await fs.realpath(f.dir), 'isolated/data'));
-    assert.deepEqual(compile.environment, []); assert.ok(result.buildPath.startsWith(path.join(await fs.realpath(f.dir), 'isolated/cache/sketches')));
+    assert.deepEqual(compile.environment, []); assert.equal(result.buildPath, path.join(await fs.realpath(f.dir), 'isolated/builds', result.buildToken));
+    const receipt = JSON.parse(await fs.readFile(path.join(result.buildPath, 'receipt.json')));
+    assert.equal(receipt.buildId, result.buildToken);
+    assert.equal(receipt.bundle, result.receipt.bundle);
+    assert.match(receipt.binarySha256, /^[a-f0-9]{64}$/);
     assert.equal(compile.args.includes('--build-path'), false, 'a custom build path disables CLI core caching');
     assert.ok(events.some(e => e.line === 'Compiling sketch' && e.operationId === f.request.operationId));
 });

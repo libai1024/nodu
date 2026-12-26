@@ -43,3 +43,4 @@
 .nodu-workbench details { margin: 16px 0; }
 .nodu-workbench summary { cursor: pointer; padding: 6px 0; }
 @media (max-width: 900px) { .nodu-workbench-shell { padding: 16px; } .nodu-workbench-fields, .nodu-workbench fieldset, .nodu-workbench .nodu-cloud-pane .nodu-project-form { grid-template-columns: 1fr; } .nodu-workbench-heading { align-items: flex-start; flex-direction: column; } }
+.monaco-editor .nodu-execution-line { background-color: var(--theia-editor-stackFrameHighlightBackground, rgba(235, 186, 55, .23)); border-inline-start: 3px solid #dba323; }

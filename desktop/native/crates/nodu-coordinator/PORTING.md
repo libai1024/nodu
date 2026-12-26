@@ -60,3 +60,9 @@ Verified offline in `/Users/wangwei/Model/k210-studio/desktop/native`:
 - `cargo clippy --offline -p nodu-coordinator --all-targets -- -D warnings`
 - `cargo doc --offline -p nodu-coordinator --no-deps`
 - `cargo test --offline -p nodu-coordinator`
+
+## 2.1 Arduino serial uploads
+
+The former desktop lease in NoduEmbeddedServer and the physical serial branch in NoduArduinoServer now submit a typed job to coordinator/arduino.rs. Node still prepares sketches, performs Arduino CLI compilation, checks flash layouts and handles emulation. Rust admits one device writer, validates its pinned inputs, reserves the port, runs the CLI, records the outcome and handles monitor restoration. Losing an RPC reply can only trigger a lookup. Once the process starts, Stop cancels automatic monitor restoration.
+
+The unit tests in coordinator/arduino.rs cover duplicate serials, strict no-serial bridge matching and interrupted processes. tests/arduino_upload.rs exercises real IPC with a simulated native service and CLI, including device contention, lease rejection, retry by ID, identity changes, cancellation and client disconnect. The desktop boundary is covered by test/arduino-serial-lease.cjs.

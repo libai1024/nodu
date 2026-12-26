@@ -216,8 +216,10 @@ pub fn build_debug_snapshot(runtime: &SnapshotRuntime<'_>, args: &Value) -> Outc
         match (&current, runtime.toolkit) {
             (None, _) => FreshnessState::NoBuild,
             (Some(cur), Some(tk)) => {
-                let digest = project.input_digest(tk);
-                if cur.get("inputDigest").and_then(Value::as_str) == Some(digest.as_str()) {
+                if project
+                    .input_digest(tk)
+                    .is_ok_and(|digest| crate::inputs::fresh(project, cur, &digest))
+                {
                     FreshnessState::Fresh
                 } else {
                     FreshnessState::StaleInputs

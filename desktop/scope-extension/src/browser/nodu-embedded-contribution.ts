@@ -75,7 +75,7 @@ export class NoduEmbeddedContribution implements FrontendApplicationContribution
             };
             new MutationObserver(makeHelpFocusable).observe(statusNode, { childList: true, subtree: true });
         }
-        // plugin-ext pulls in Debug, but Nodu 0.2.1 has no debug-adapter workflow.
+        // Keep the stock launch.json menu separate from the STM32 project commands.
         this.menus.unregisterMenuAction('6_debug', MAIN_MENU_BAR);
         // The toolbar shows whether the bottom panel is open; Lumino has no visibility event.
         const observer = new MutationObserver(() => this.model.fire());
