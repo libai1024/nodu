@@ -84,7 +84,7 @@ impl fmt::Display for ApplyStrategy {
 )]
 #[serde(rename_all = "kebab-case")]
 pub enum BundleSignatureMode {
-    /// Refresh ad-hoc code signature via `/usr/bin/codesign --force --deep --sign - <bundle_root>`.
+    /// Refresh the outer ad-hoc signature, retain entitlements and verify the entire bundle.
     AdHoc,
     /// Do not invoke `codesign` (non-bundle layout, unsigned Windows/Linux tree, or externally signed).
     #[default]

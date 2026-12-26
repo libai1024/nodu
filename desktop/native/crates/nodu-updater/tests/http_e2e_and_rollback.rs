@@ -1738,13 +1738,23 @@ async fn codesign_rollback_restores_code_signature_and_relaunch_runs_on_rollback
     .await
     .expect("stage 2.0.1");
 
-    // Fake `codesign` script that mutates `<bundle>/Contents/_CodeSignature/CodeResources` before failing!
-    // Command invoked is: `<codesign_bin> --force --deep --sign - <bundle_root>` -> `$5` is `<bundle_root>`.
+    // Model a successful outer re-sign followed by a failed strict verification.
+    write_file_with_mode(&bundle_root, "Contents/MacOS/Nodu", b"original-main", true);
     let fake_codesign = temp.path().join("corrupting-codesign.sh");
     write_file_with_mode(
         temp.path(),
         "corrupting-codesign.sh",
-        b"#!/bin/sh\nmkdir -p \"$5/Contents/_CodeSignature\"\nprintf 'MUTATED_BROKEN_SEAL' > \"$5/Contents/_CodeSignature/CodeResources\"\nexit 1\n",
+        br#"#!/bin/sh
+set -eu
+if [ "$1" = "--verify" ]; then
+    [ "$2" = "--deep" ] && [ "$3" = "--strict" ] && printf verified > "$4/verified"
+    exit 1
+fi
+test "$*" = "--force --sign - --preserve-metadata=identifier,entitlements,flags $5"
+mkdir -p "$5/Contents/_CodeSignature"
+printf 'MUTATED_BROKEN_SEAL' > "$5/Contents/_CodeSignature/CodeResources"
+printf 'changed-main' > "$5/Contents/MacOS/Nodu"
+"#,
         true,
     );
 
@@ -1785,6 +1795,14 @@ async fn codesign_rollback_restores_code_signature_and_relaunch_runs_on_rollback
     assert_eq!(
         fs::read(app_root.join("lib/backend/main.js")).expect("restored payload"),
         b"const v = 200;\n"
+    );
+    assert_eq!(
+        fs::read(bundle_root.join("verified")).expect("strict verification ran"),
+        b"verified"
+    );
+    assert_eq!(
+        fs::read(bundle_root.join("Contents/MacOS/Nodu")).expect("restored main executable"),
+        b"original-main"
     );
     assert_eq!(
         fs::read(&code_sig_file).expect("restored _CodeSignature/CodeResources"),

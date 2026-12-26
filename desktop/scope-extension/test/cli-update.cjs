@@ -791,3 +791,90 @@ test('MCP self-update exclusion contract: zero self-update tools exist or can be
         assert.equal(await mcp.close(), 0);
     }
 });
+
+test('Mac CLI isolates signed app updates, finds plans and retains Electron entitlements', {
+    skip: process.platform !== 'darwin',
+}, async t => {
+    const { root, env } = makeTempSandbox(t);
+    const bin = resolveUpdaterBin();
+    env.NODU_UPDATER_BIN = bin;
+    const key = path.join(root, 'release.key');
+    const { publicKeyHex } = execUpdater(bin, [
+        'keygen', '--out-public', path.join(root, 'release.pub'), '--out-secret', key,
+    ]);
+    const previous = path.join(root, 'previous');
+    const target = path.join(root, 'target');
+    writeAppTree(previous, { version: '2.0.0', buttonLabel: 'Upload' });
+    writeAppTree(target, { version: '2.0.1', packageVersion: '2.0.0', buttonLabel: 'Flash' });
+    const feedDir = path.join(root, 'feed');
+    execUpdater(bin, [
+        'build-release', '--app-root', target, '--version', '2.0.1', '--platform', resolveUpdatePlatform(env),
+        '--prev-app-root', previous, '--prev-version', '2.0.0', '--out-dir', feedDir, '--secret-key-file', key,
+    ]);
+    const feed = await startFeedServer(t, feedDir);
+    const runCli = args => run(['update', ...args, '--trust-key', publicKeyHex, '--json'], { env, cwd: root });
+    const main = path.join(root, 'Nodu');
+    execFileSync('/usr/bin/cc', ['-x', 'c', '-', '-o', main], { input: 'int main(void) { return 0; }\n' });
+    const codesign = (...args) => execFileSync('/usr/bin/codesign', args, {
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const getRights = bundle => codesign('-d', '--entitlements', '-', '--xml', bundle);
+    for (const explicit of [false, true]) {
+        const name = explicit ? '演示 Nodu.app' : 'Nodu.app';
+        const bundle = path.join(root, name);
+        const contents = path.join(bundle, 'Contents');
+        const app = path.join(contents, 'Resources', 'app');
+        fs.cpSync(previous, app, { recursive: true });
+        fs.mkdirSync(path.join(contents, 'MacOS'));
+        fs.copyFileSync(main, path.join(contents, 'MacOS', 'Nodu'));
+        fs.writeFileSync(path.join(contents, 'Info.plist'), [
+            '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>',
+            '<key>CFBundleExecutable</key><string>Nodu</string>',
+            '<key>CFBundleIdentifier</key><string>org.scope.studio</string>',
+            '<key>CFBundlePackageType</key><string>APPL</string></dict></plist>',
+        ].join(''));
+        codesign('--force', '--sign', '-', '--entitlements', path.resolve(__dirname, '../../scripts/package-entitlements.plist'), bundle);
+        const verify = () => codesign('--verify', '--deep', '--strict', bundle);
+        verify();
+        const rights = getRights(bundle);
+        assert.match(rights, /allow-jit/);
+        assert.match(rights, /allow-unsigned-executable-memory/);
+        const state = path.join(root, '.nodu-update', name + '.state');
+        const stage = await runCli(['stage', '--app-root', app, '--feed-url', feed.url]);
+        assert.equal(stage.code, 0, stage.stderr + stage.stdout);
+        const plan = stage.last.result.planPath;
+        assert.equal(plan, path.join(state, 'staging', 'tx-2.0.1', 'stage-plan.json'));
+        assert.equal(fs.existsSync(path.join(app, '.nodu-update')), false);
+        verify();
+        const otherState = path.join(root, '.nodu-update', name + '.other.state');
+        fs.renameSync(state, otherState);
+        fs.symlinkSync(otherState, state);
+        try {
+            const redirected = await runCli(['apply', '--app-root', app, ...(explicit ? ['--plan', plan] : [])]);
+            assert.equal(redirected.last.error.code, 'path_escape');
+        } finally {
+            fs.unlinkSync(state);
+            fs.renameSync(otherState, state);
+        }
+        const applyArgs = ['apply', '--plan', plan, '--app-root', app, '--trust-public-key-hex', publicKeyHex];
+        for (const flags of [['--signature-mode', 'preserve'], ['--bundle-root', root, '--signature-mode', 'ad-hoc']]) {
+            assert.throws(() => execFileSync(bin, [...applyArgs, ...flags, '--json'], { stdio: 'pipe' }));
+            verify();
+            assert.equal(fs.existsSync(plan), true);
+        }
+        const unexpected = path.join(contents, 'Resources', 'unsealed.txt');
+        fs.writeFileSync(unexpected, 'not part of this installation');
+        assert.throws(() => execFileSync(bin, [...applyArgs, '--json'], { stdio: 'pipe' }));
+        fs.unlinkSync(unexpected);
+        verify();
+        assert.equal(fs.existsSync(plan), true);
+        const applied = await runCli(['apply', '--app-root', app, ...(explicit ? ['--plan', plan] : [])]);
+        assert.equal(applied.code, 0, applied.stderr + applied.stdout);
+        assert.equal(applied.last.result.receiptPath, path.join(state, 'last-result.json'));
+        assert.equal(applied.last.result.appliedVersion, '2.0.1');
+        assert.equal(fs.existsSync(plan), false);
+        assert.equal(fs.existsSync(path.join(app, '.nodu-update')), false);
+        assert.equal(getRights(bundle), rights);
+        verify();
+    }
+});

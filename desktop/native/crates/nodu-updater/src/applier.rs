@@ -27,7 +27,7 @@ use crate::paths::{
 use crate::repo::write_file_atomic;
 use crate::stager::{
     MAX_MANIFEST_CAP_BYTES, MAX_SIGNATURE_BYTES, STAGED_MANIFEST_FILE_NAME,
-    STAGED_MANIFEST_SIG_FILE_NAME, StagePlan, apply_executable_mode, ensure_writable_dir,
+    STAGED_MANIFEST_SIG_FILE_NAME, StagePlan, apply_executable_mode,
 };
 
 /// Default timeout (`20s`) when waiting for parent PID exit, external lock release, or `apply.lock`.
@@ -65,7 +65,7 @@ pub struct ApplyOptions {
     pub wait_timeout: Duration,
     /// Optional outer `.app` bundle directory on macOS for ad-hoc re-signing.
     pub bundle_root: Option<PathBuf>,
-    /// Whether to run `codesign --force --deep --sign -` on macOS (`AdHoc`) or skip (`Preserve`).
+    /// Only existing ad-hoc Mac installations allow a local signature refresh.
     pub signature_mode: BundleSignatureMode,
     /// Optional command spawned detached after commit or clean rollback completes.
     pub relaunch: Option<RelaunchCommand>,
@@ -166,9 +166,9 @@ enum JournalOp {
     InstalledTarget {
         dest: PathBuf,
     },
-    SnapshottedCodeSignature {
-        code_sig_dir: PathBuf,
-        snapshot_dir: Option<PathBuf>,
+    SignatureSnapshot {
+        path: PathBuf,
+        backup: Option<PathBuf>,
     },
 }
 
@@ -338,13 +338,17 @@ pub fn apply_plan(options: &ApplyOptions) -> Result<ApplyReport, UpdateError> {
         wait_for_pid_exit(pid, deadline, timeout_ms)?;
     }
 
-    ensure_writable_dir(&plan.app_root)?;
-    let state_dir = plan.app_root.join(UPDATE_STATE_DIR_NAME);
+    let state_dir = crate::installation::writable_state(if cfg!(target_os = "macos") {
+        &canon_app_root
+    } else {
+        &plan.app_root
+    })?;
     let apply_lock_path = state_dir.join("apply.lock");
     let (_apply_lock, lock_contended) =
         acquire_exclusive_lock(&apply_lock_path, deadline, timeout_ms)?;
 
     if waited_on_external || lock_contended {
+        crate::profile::verify_platform(&canon_app_root, &manifest.platform)?;
         if let Err(err) = verify_installed_version(&plan.app_root, &plan, options.version_policy) {
             remove_cleanup_sentinel(options.cleanup_sentinel.as_deref());
             return Err(err);
@@ -363,22 +367,25 @@ pub fn apply_plan(options: &ApplyOptions) -> Result<ApplyReport, UpdateError> {
         };
     }
 
+    let mut transaction = options.clone();
+    if let Err(err) = prepare_bundle(&canon_app_root, &mut transaction) {
+        remove_cleanup_sentinel(options.cleanup_sentinel.as_deref());
+        return Err(err);
+    }
     let tx_nonce = fastrand::u32(..);
     let rollback_dir = state_dir
         .join("rollback")
         .join(format!("tx-{}-{tx_nonce:08x}", plan.target_version));
     let swap_tmp_dir = state_dir.join("swap-tmp");
-    fs::create_dir_all(&rollback_dir).map_err(|err| {
+    crate::installation::ensure_directory(&state_dir.join("rollback"))?;
+    crate::installation::ensure_directory(&swap_tmp_dir)?;
+    fs::create_dir(&rollback_dir).map_err(|err| {
         remove_cleanup_sentinel(options.cleanup_sentinel.as_deref());
         UpdateError::from_io(
             "creating rollback transaction directory",
             &rollback_dir,
             err,
         )
-    })?;
-    fs::create_dir_all(&swap_tmp_dir).map_err(|err| {
-        remove_cleanup_sentinel(options.cleanup_sentinel.as_deref());
-        UpdateError::from_io("creating swap-tmp directory", &swap_tmp_dir, err)
     })?;
 
     let receipt_path = state_dir.join("last-result.json");
@@ -390,7 +397,7 @@ pub fn apply_plan(options: &ApplyOptions) -> Result<ApplyReport, UpdateError> {
         &staged_files_root,
         &rollback_dir,
         &swap_tmp_dir,
-        options,
+        &transaction,
         &mut journal,
     ) {
         let _ = fs::remove_dir_all(&swap_tmp_dir);
@@ -545,7 +552,21 @@ fn validate_plan_location(
     canon_app_root: &Path,
     manifest_version: &SemVer,
 ) -> Result<(), UpdateError> {
-    let state_dir_canon_prefix = canon_app_root.join(UPDATE_STATE_DIR_NAME);
+    if crate::installation::inside_bundle(canon_plan_path) {
+        return Err(UpdateError::PathEscape {
+            path: canon_plan_path.display().to_string(),
+            reason: "stage-plan.json must be outside the signed application".to_owned(),
+        });
+    }
+    // Every `--staging-root` directory must match `tx-<manifest.version>` verified by the signed manifest.
+    let expected_tx_name = format!("tx-{manifest_version}");
+    if canon_staging_tx_dir.file_name().and_then(OsStr::to_str) != Some(expected_tx_name.as_str()) {
+        return Err(UpdateError::PathEscape {
+            path: canon_staging_tx_dir.display().to_string(),
+            reason: format!("staging transaction directory must be named '{expected_tx_name}'"),
+        });
+    }
+    let state_dir_canon_prefix = crate::installation::state_dir(canon_app_root).join("staging");
     if canon_plan_path.starts_with(&state_dir_canon_prefix) {
         return Ok(());
     }
@@ -572,16 +593,6 @@ fn validate_plan_location(
         });
     }
 
-    // External `--staging-root` directory must match `tx-<manifest.version>` verified by the signed manifest.
-    let expected_tx_name = format!("tx-{manifest_version}");
-    if canon_staging_tx_dir.file_name().and_then(OsStr::to_str) != Some(expected_tx_name.as_str()) {
-        return Err(UpdateError::PathEscape {
-            path: canon_staging_tx_dir.display().to_string(),
-            reason: format!(
-                "external staging transaction directory must be named '{expected_tx_name}'"
-            ),
-        });
-    }
     if canon_app_root.starts_with(canon_staging_tx_dir) {
         return Err(UpdateError::PathEscape {
             path: canon_staging_tx_dir.display().to_string(),
@@ -839,6 +850,9 @@ fn remove_cleanup_sentinel(sentinel: Option<&Path>) {
 fn cleanup_stale_staging_transactions(state_dir: &Path, active_tx_dir: &Path) {
     let _ = fs::remove_dir_all(active_tx_dir);
     let staging_dir = state_dir.join("staging");
+    if !fs::symlink_metadata(&staging_dir).is_ok_and(|m| m.is_dir() && !m.is_symlink()) {
+        return;
+    }
     let Ok(entries) = fs::read_dir(&staging_dir) else {
         return;
     };
@@ -894,6 +908,101 @@ fn try_spawn_relaunch(relaunch: Option<&RelaunchCommand>) -> (Option<u32>, Optio
     }
 }
 
+fn prepare_bundle(app_root: &Path, options: &mut ApplyOptions) -> Result<(), UpdateError> {
+    let Some(bundle) = crate::installation::bundle(app_root) else {
+        if cfg!(target_os = "macos")
+            && options.bundle_root.is_some()
+            && options.signature_mode == BundleSignatureMode::AdHoc
+            && options.codesign_bin_override.is_none()
+        {
+            return Err(UpdateError::InvalidArgument {
+                message: "cannot sign a bundle outside the installed application".to_owned(),
+            });
+        }
+        return Ok(());
+    };
+    let executable = bundle.join("Contents/MacOS/Nodu");
+    for path in [bundle, &bundle.join("Contents/Info.plist"), &executable] {
+        if fs::canonicalize(path).as_deref().ok() != Some(path) {
+            return Err(UpdateError::PathEscape {
+                path: path.display().to_string(),
+                reason: "the Mac installation must not be redirected".to_owned(),
+            });
+        }
+    }
+    if let Some(target) = &options.bundle_root
+        && fs::canonicalize(target).as_deref().ok() != Some(bundle)
+    {
+        return Err(UpdateError::PathEscape {
+            path: target.display().to_string(),
+            reason: "bundle-root does not match the installed application".to_owned(),
+        });
+    }
+    let display = Command::new("/usr/bin/codesign")
+        .arg("-dv")
+        .arg(bundle)
+        .output()
+        .map_err(|err| UpdateError::from_io("examining Mac app signature", bundle, err))?;
+    let properties = String::from_utf8_lossy(&display.stderr);
+    let expected = format!("Executable={}", executable.display());
+    if options.signature_mode != BundleSignatureMode::AdHoc
+        || !display.status.success()
+        || !properties.lines().any(|line| line == "Signature=adhoc")
+        || !properties
+            .lines()
+            .any(|line| line == "Identifier=org.scope.studio")
+        || !properties.lines().any(|line| line == expected)
+    {
+        return Err(UpdateError::InvalidArgument {
+            message:
+                "only ad-hoc Nodu bundles can be updated in place; use a full signed installer"
+                    .to_owned(),
+        });
+    }
+    // Never seal a pre-existing local modification into a trusted update.
+    let verified = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg(bundle)
+        .output()
+        .map_err(|err| UpdateError::from_io("verifying installed Mac app", bundle, err))?;
+    if !verified.status.success() {
+        return Err(UpdateError::SignatureInvalid {
+            context: bundle.display().to_string(),
+        });
+    }
+    options.bundle_root = Some(bundle.to_owned());
+    Ok(())
+}
+
+fn sign_and_verify(bin: &Path, bundle: &Path) -> Result<(), String> {
+    // Re-sign only the outer executable. Recursively signing embedded binaries
+    // can discard Electron helper entitlements or replace vendor signatures.
+    let sign: &[&str] = &[
+        "--force",
+        "--sign",
+        "-",
+        "--preserve-metadata=identifier,entitlements,flags",
+    ];
+    let verify: &[&str] = &["--verify", "--deep", "--strict"];
+    for args in [sign, verify] {
+        let output = Command::new(bin)
+            .args(args)
+            .arg(bundle)
+            .output()
+            .map_err(|err| format!("failed invoking '{}': {err}", bin.display()))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "codesign {} exited with {}: {}",
+                args[0],
+                output.status,
+                stderr.trim()
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn execute_swap_transaction(
     plan: &StagePlan,
     removes: &[RemovedEntry],
@@ -918,7 +1027,7 @@ fn execute_swap_transaction(
         }
 
         if fs::symlink_metadata(&dest).is_ok() {
-            let backup = rollback_dir.join(&write_op.path);
+            let backup = rollback_dir.join("payload").join(&write_op.path);
             if let Some(backup_parent) = backup.parent() {
                 fs::create_dir_all(backup_parent).map_err(|err| {
                     format!(
@@ -955,7 +1064,7 @@ fn execute_swap_transaction(
         let dest = resolve_contained_path(&plan.app_root, &remove_op.path)
             .map_err(|err| err.to_string())?;
         if fs::symlink_metadata(&dest).is_ok() {
-            let backup = rollback_dir.join(&remove_op.path);
+            let backup = rollback_dir.join("payload").join(&remove_op.path);
             if let Some(backup_parent) = backup.parent() {
                 fs::create_dir_all(backup_parent).map_err(|err| {
                     format!(
@@ -984,36 +1093,25 @@ fn execute_swap_transaction(
     let should_run_codesign = options.signature_mode == BundleSignatureMode::AdHoc
         && (cfg!(target_os = "macos") || options.codesign_bin_override.is_some());
     if should_run_codesign && let Some(bundle_root) = &options.bundle_root {
-        let code_sig_dir = bundle_root.join("Contents").join("_CodeSignature");
-        let snapshot_dir = if fs::symlink_metadata(&code_sig_dir).is_ok() {
-            let snap = rollback_dir.join("_bundle_CodeSignature");
-            snapshot_path_iterative(&code_sig_dir, &snap)?;
-            Some(snap)
-        } else {
-            None
-        };
-        journal.push(JournalOp::SnapshottedCodeSignature {
-            code_sig_dir,
-            snapshot_dir,
-        });
-
-        let codesign_bin = options
+        // codesign mutates both the resource seal and the Mach-O signature.
+        for item in ["_CodeSignature", "MacOS/Nodu"] {
+            let path = bundle_root.join("Contents").join(item);
+            let backup = match fs::symlink_metadata(&path) {
+                Ok(_) => {
+                    let snap = rollback_dir.join("signature").join(item);
+                    snapshot_path_iterative(&path, &snap)?;
+                    Some(snap)
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+                Err(err) => return Err(format!("could not inspect '{}': {err}", path.display())),
+            };
+            journal.push(JournalOp::SignatureSnapshot { path, backup });
+        }
+        let bin = options
             .codesign_bin_override
             .as_deref()
             .unwrap_or_else(|| Path::new("/usr/bin/codesign"));
-        let output = Command::new(codesign_bin)
-            .args(["--force", "--deep", "--sign", "-"])
-            .arg(bundle_root)
-            .output()
-            .map_err(|err| format!("failed invoking '{}': {err}", codesign_bin.display()))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(format!(
-                "codesign exited with {}: {}",
-                output.status,
-                stderr.trim()
-            ));
-        }
+        sign_and_verify(bin, bundle_root)?;
     }
 
     Ok(())
@@ -1118,7 +1216,7 @@ fn snapshot_path_iterative(src: &Path, dst: &Path) -> Result<(), String> {
     while let Some((cur_src, cur_dst, depth)) = stack.pop() {
         fs::create_dir_all(&cur_dst).map_err(|err| {
             format!(
-                "failed creating _CodeSignature snapshot dir '{}': {err}",
+                "failed creating signature snapshot dir '{}': {err}",
                 cur_dst.display()
             )
         })?;
@@ -1176,26 +1274,23 @@ fn rollback_journal(journal: &[JournalOp]) -> Result<(), String> {
     let mut errors = Vec::new();
     for op in journal.iter().rev() {
         match op {
-            JournalOp::SnapshottedCodeSignature {
-                code_sig_dir,
-                snapshot_dir,
-            } => {
-                if let Ok(meta) = fs::symlink_metadata(code_sig_dir) {
+            JournalOp::SignatureSnapshot { path, backup } => {
+                if let Ok(meta) = fs::symlink_metadata(path) {
                     let remove_res = if meta.is_dir() && !meta.file_type().is_symlink() {
-                        fs::remove_dir_all(code_sig_dir)
+                        fs::remove_dir_all(path)
                     } else {
-                        fs::remove_file(code_sig_dir)
+                        fs::remove_file(path)
                     };
                     if let Err(err) = remove_res {
                         errors.push(format!(
-                            "failed removing mutated _CodeSignature '{}': {err}",
-                            code_sig_dir.display()
+                            "failed removing mutated signature item '{}': {err}",
+                            path.display()
                         ));
                         continue;
                     }
                 }
-                if let Some(snap) = snapshot_dir {
-                    if let Some(parent) = code_sig_dir.parent()
+                if let Some(snap) = backup {
+                    if let Some(parent) = path.parent()
                         && let Err(err) = fs::create_dir_all(parent)
                     {
                         errors.push(format!(
@@ -1204,16 +1299,16 @@ fn rollback_journal(journal: &[JournalOp]) -> Result<(), String> {
                         ));
                         continue;
                     }
-                    if let Err(ren_err) = fs::rename(snap, code_sig_dir) {
+                    if let Err(ren_err) = fs::rename(snap, path) {
                         if is_cross_device_error(&ren_err) {
-                            if let Err(copy_err) = snapshot_path_iterative(snap, code_sig_dir) {
+                            if let Err(copy_err) = snapshot_path_iterative(snap, path) {
                                 errors.push(copy_err);
                             }
                         } else {
                             errors.push(format!(
-                                "failed restoring _CodeSignature snapshot '{}' -> '{}': {ren_err}",
+                                "failed restoring signature snapshot '{}' -> '{}': {ren_err}",
                                 snap.display(),
-                                code_sig_dir.display()
+                                path.display()
                             ));
                         }
                     }
@@ -1381,6 +1476,12 @@ fn acquire_exclusive_lock(
     deadline: Instant,
     timeout_ms: u64,
 ) -> Result<(ExclusiveLockGuard, bool), UpdateError> {
+    if fs::symlink_metadata(lock_path).is_ok_and(|meta| !meta.is_file() || meta.is_symlink()) {
+        return Err(UpdateError::PathEscape {
+            path: lock_path.display().to_string(),
+            reason: "apply.lock must be a regular file".to_owned(),
+        });
+    }
     let file = OpenOptions::new()
         .create(true)
         .read(true)

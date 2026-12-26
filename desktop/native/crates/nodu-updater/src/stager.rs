@@ -22,8 +22,8 @@ use crate::manifest::{
     scan_app_tree, sha256_file, sha256_hex,
 };
 use crate::paths::{
-    ApplyStrategy, ExecutableMode, PayloadLayer, UPDATE_STATE_DIR_NAME, VersionPolicy,
-    resolve_contained_path, validate_relative_path,
+    ApplyStrategy, ExecutableMode, PayloadLayer, VersionPolicy, resolve_contained_path,
+    validate_relative_path,
 };
 use crate::repo::write_file_atomic;
 
@@ -132,7 +132,7 @@ pub struct StageOptions {
     pub platform: String,
     /// Base feed URL (`https://...`, `http://...`, `file://...`, or local directory path).
     pub feed_url: String,
-    /// Optional override for staging directory (defaults to `<app_root>/.nodu-update/staging`).
+    /// Optional staging directory. The default is under the installation's private update state.
     pub staging_root: Option<PathBuf>,
     /// Optional host Electron/runtime SemVer checked against `minRuntimeVersion`.
     pub current_runtime_version: Option<SemVer>,
@@ -361,28 +361,30 @@ pub async fn stage_update(options: &StageOptions) -> Result<StageReport, UpdateE
         return Err(UpdateError::RuntimeIncompatible { current, required });
     }
 
-    // Probe write permission on `app_root` before downloading payloads.
-    ensure_writable_dir(&options.app_root)?;
-
-    let staging_root = options
-        .staging_root
-        .clone()
-        .unwrap_or_else(|| options.app_root.join(UPDATE_STATE_DIR_NAME).join("staging"));
-    fs::create_dir_all(&staging_root).map_err(|err| {
-        UpdateError::from_io("creating staging_root directory", &staging_root, err)
-    })?;
+    // Preserve native Windows paths in returned plans (canonicalize adds a verbatim prefix).
+    let canonical = if cfg!(target_os = "macos") {
+        fs::canonicalize(&options.app_root)
+            .map_err(|err| UpdateError::from_io("resolving application", &options.app_root, err))?
+    } else {
+        options.app_root.clone()
+    };
+    let staging_root =
+        crate::installation::staging_root(&canonical, options.staging_root.as_deref())?;
 
     let tx_dir = staging_root.join(format!("tx-{}", verified.manifest.version));
-    if tx_dir.exists() {
+    if fs::symlink_metadata(&tx_dir).is_ok() {
+        crate::installation::ensure_directory(&tx_dir)?;
         fs::remove_dir_all(&tx_dir)
             .map_err(|err| UpdateError::from_io("cleaning stale staging tx_dir", &tx_dir, err))?;
     }
     let tx_files_dir = tx_dir.join("files");
-    fs::create_dir_all(&tx_files_dir).map_err(|err| {
+    fs::create_dir(&tx_dir)
+        .map_err(|err| UpdateError::from_io("creating staging transaction", &tx_dir, err))?;
+    let mut cleanup_guard = StagingCleanupGuard::new(tx_dir.clone());
+    fs::create_dir(&tx_files_dir).map_err(|err| {
         UpdateError::from_io("creating staging files directory", &tx_files_dir, err)
     })?;
 
-    let mut cleanup_guard = StagingCleanupGuard::new(tx_dir.clone());
     let prepared = PreparedStage {
         verified,
         local,
@@ -721,18 +723,6 @@ pub(crate) fn apply_executable_mode(path: &Path, exec: ExecutableMode) -> Result
     {
         let _ = (path, exec);
     }
-    Ok(())
-}
-
-pub(crate) fn ensure_writable_dir(app_root: &Path) -> Result<(), UpdateError> {
-    let state_dir = app_root.join(UPDATE_STATE_DIR_NAME);
-    fs::create_dir_all(&state_dir).map_err(|err| {
-        UpdateError::from_io("creating .nodu-update state directory", app_root, err)
-    })?;
-    let probe = state_dir.join(format!(".write-probe-{:016x}", fastrand::u64(..)));
-    File::create(&probe)
-        .map_err(|err| UpdateError::from_io("probing write permission", app_root, err))?;
-    let _ = fs::remove_file(&probe);
     Ok(())
 }
 

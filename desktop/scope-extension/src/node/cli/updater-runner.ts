@@ -701,12 +701,35 @@ function sameResolvedAppRoot(planAppRoot: string, resolvedAppRoot: string): bool
     }
 }
 
+// Match nodu-updater's installation::state_dir. Receipts and rollback data
+// must stay outside the resources sealed by macOS.
+function installationStagingRoot(appRoot: string): string {
+    const app = realpathSync(appRoot);
+    const bundle = dirname(dirname(dirname(app)));
+    const isBundle = process.platform === 'darwin'
+        && bundle.toLowerCase().endsWith('.app')
+        && join(bundle, 'Contents', 'Resources', 'app') === app
+        && isFile(join(bundle, 'Contents', 'Info.plist'));
+    let dir = isBundle ? dirname(bundle) : app;
+    const parts = isBundle
+        ? ['.nodu-update', basename(bundle) + '.state', 'staging']
+        : ['.nodu-update', 'staging'];
+    for (const part of parts) {
+        dir = join(dir, part);
+        const stat = lstatSync(dir, { throwIfNoEntry: false });
+        if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) {
+            throw new CliError('path_escape', '更新暂存目录不可重定向。', { appRoot, dir }, EXIT.failure);
+        }
+    }
+    return dir;
+}
+
 function isPlanInsideAppStaging(planPath: string, resolvedAppRoot: string): boolean {
     try {
         if (lstatSync(planPath).isSymbolicLink()) {
             return false;
         }
-        const stagingRoot = join(resolvedAppRoot, '.nodu-update', 'staging');
+        const stagingRoot = installationStagingRoot(resolvedAppRoot);
         if (!isDirectory(stagingRoot) || lstatSync(stagingRoot).isSymbolicLink()) {
             return false;
         }
@@ -790,7 +813,7 @@ function validateStagePlan(planPath: string, resolvedAppRoot: string, currentVer
 }
 
 function discoverStagedPlanPath(appRoot: string, currentVersion: string): string {
-    const stagingDir = join(appRoot, '.nodu-update', 'staging');
+    const stagingDir = installationStagingRoot(appRoot);
     if (!isDirectory(stagingDir)) {
         throw new CliError(
             'noStagedUpdate',

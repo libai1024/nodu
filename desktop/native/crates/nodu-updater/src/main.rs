@@ -841,7 +841,7 @@ fn cmd_apply(args: &[String], format: OutputFormat) -> Result<(), UpdateError> {
     let mut wait_lock_file: Option<PathBuf> = None;
     let mut wait_timeout = DEFAULT_WAIT_TIMEOUT;
     let mut bundle_root: Option<PathBuf> = None;
-    let mut signature_mode = BundleSignatureMode::Preserve;
+    let mut signature_mode = None;
     let mut relaunch_bin: Option<PathBuf> = None;
     let mut relaunch_args: Vec<String> = Vec::new();
     let mut inject_fail_after: Option<usize> = None;
@@ -897,7 +897,7 @@ fn cmd_apply(args: &[String], format: OutputFormat) -> Result<(), UpdateError> {
                 bundle_root = Some(PathBuf::from(next_value(args, &mut idx, "--bundle-root")?));
             }
             "--signature-mode" => {
-                signature_mode = next_value(args, &mut idx, "--signature-mode")?.parse()?;
+                signature_mode = Some(next_value(args, &mut idx, "--signature-mode")?.parse()?);
             }
             "--relaunch-bin" => {
                 relaunch_bin = Some(PathBuf::from(next_value(args, &mut idx, "--relaunch-bin")?));
@@ -935,6 +935,14 @@ fn cmd_apply(args: &[String], format: OutputFormat) -> Result<(), UpdateError> {
         args: relaunch_args,
     });
 
+    // CLI and hot updates can omit the bundle flags. The applier derives the
+    // actual bundle from the verified installation and checks its signature.
+    let signature_mode =
+        signature_mode.unwrap_or(if cfg!(target_os = "macos") && bundle_root.is_none() {
+            BundleSignatureMode::AdHoc
+        } else {
+            BundleSignatureMode::Preserve
+        });
     let opts = ApplyOptions {
         plan_path: required_opt(plan, "--plan")?,
         expected_app_root,

@@ -57,6 +57,7 @@ mod applier;
 mod crypto;
 mod delta;
 mod error;
+mod installation;
 mod manifest;
 mod paths;
 mod profile;
