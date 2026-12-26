@@ -13,10 +13,9 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 }
 $app = Join-Path $Destination 'Nodu.exe'
 $cli = 'Data\arduino\bin\1.5.1\win32-x64\arduino-cli.exe'
-$programs = @($app, (Join-Path $Destination $cli))
+$programs = @($app, (Join-Path $Destination $cli), (Join-Path "$Destination-S3" $cli))
 $arguments = @((Join-Path $PSScriptRoot 'windows-installed-smoke.cjs'), $Report)
 if ($Pack) { $arguments += $Pack }
-else { $programs += Join-Path "$Destination-S3" $cli }
 if ($LanguageReport) {
     $resources = Join-Path $Destination 'resources\app\node_modules\@scope\studio-extension\resources'
     $bin = Join-Path $resources 'bin\win32-x64'

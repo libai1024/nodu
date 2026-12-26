@@ -317,7 +317,11 @@ export class NoduArduinoServer implements NoduArduinoService {
         const manifest = join(root, host, 'manifest.json');
         const identity = !process.env.NODU_ARDUINO_CLI && existsSync(manifest) ? await bundledEnvironmentIdentity(environment.home, root) : undefined;
         const ready = identity ? await arduinoReady(environment.home, identity) : undefined;
-        const bundled = await this.externalBase(root) ? undefined : await seedArduinoOfflineBundle(environment.home, operation.abort!.signal,
+        const external = await this.externalBase(root) ? process.env.NODU_ARDUINO_CLI : undefined;
+        if (external && (!isAbsolute(external) || !(await fs.stat(external).catch(() => undefined))?.isFile())) {
+            throw new Error('外部 Arduino CLI 不可用，请指定程序的绝对路径。');
+        }
+        const bundled = external ? undefined : await seedArduinoOfflineBundle(environment.home, operation.abort!.signal,
             text => this.output(request, text, 'preparing'), root, host, async bundle => {
                 if (!identity) { return 'stage'; }
                 const project = await readArduinoProject(request.path);

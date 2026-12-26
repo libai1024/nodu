@@ -40,8 +40,8 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
     assert.equal(size(data), 0);
     const cli = execFileSync(process.execPath, [path.join(resources, 'cli/nodu-cli.cjs'), 'version', '--json'], { encoding: 'utf8' });
     assert.equal(JSON.parse(cli.trim().split(/\r?\n/).at(-1)).result.version, version);
-    const { NoduArduinoServer, NoduArduinoLanguageServer, createSourceProject, parseProjectRequest } = require('./packaged-arduino-acceptance-loader.cjs')(app);
-    const manifest = JSON.parse(fs.readFileSync(path.join(process.env.NODU_ARDUINO_OFFLINE_BUNDLES, 'win32-x64/manifest.json'), 'utf8'));
+    const { NoduArduinoServer, NoduArduinoLanguageServer, createSourceProject, parseProjectRequest, arduinoConnection } = require('./packaged-arduino-acceptance-loader.cjs')(app);
+    const manifest = readJson(path.join(resources, 'arduino/offline/win32-x64/manifest.json'));
     const home = process.env.NODU_ARDUINO_HOME;
     assert.equal(home, path.join(data, 'arduino'));
     const archives = require('./arduino-archive-check.cjs')(home, manifest);
@@ -80,11 +80,17 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
             await assert.rejects(service.maintain({ kind: 'prepare', chip: first, operationId: 'missing' }),
                 error => error.message.includes(before.pack.name));
             assert.equal(archives.report.samples.length, 0, 'Cannot run CLI without a pack');
-            await service.maintain({ kind: 'import', operationId: 'local-zip', file: packFile });
+            const pin = require('./k210-offline-smoke.cjs').verifyBase(app, 'win32-x64');
+            if (first === 'esp32s3') {
+                report.download = await require('./esp32-download-smoke.cjs')({
+                    connect: arduinoConnection, server: service, file: packFile, home, pin
+                });
+            } else {
+                await service.maintain({ kind: 'import', operationId: 'local-zip', file: packFile });
+            }
             const after = await service.storage();
             assert.equal(after.bundle, 'available');
             assert.equal(after.pack.installed, true);
-            const pin = require('./k210-offline-smoke.cjs').verifyBase(app, 'win32-x64');
             const expected = archives.report.bytes + pin.data.size + pin.editor.reduce((n, item) => n + item.size, 0) + 64;
             assert.equal(after.pack.bytes, expected);
             assert.equal(after.pack.installedSize, expected);
@@ -133,7 +139,7 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
             else stages.push(stage);
         } finally { await service.onStop(); }
     }
-    if (packFile) report.external = await exerciseExternal(home, projects.get(first));
+    if (packFile && first === 'esp32c3') report.external = await exerciseExternal(home, projects.get(first));
     return report;
 }
 
@@ -147,11 +153,30 @@ async function exerciseExternal(home, project) {
     const pin = require('./k210-offline-smoke.cjs').verifyBase(app, 'win32-x64');
     const dir = path.join(home, 'offline-packs', pin.sha256), editor = path.join(dir, 'editor');
     const config = {
+        NODU_ARDUINO_HOME: home,
         NODU_ARDUINO_CLI: path.join(home, 'bin/1.5.1/win32-x64/arduino-cli.exe'),
         NODU_ARDUINO_LANGUAGE_SERVER: path.join(editor, 'arduino-language-server.exe'),
         NODU_ARDUINO_CLANGD: path.join(editor, 'arduino-clangd/bin/clangd.exe'),
         NODU_ARDUINO_CLANGD_LAUNCHER: path.join(editor, 'arduino-clangd-launcher.exe'),
     };
+    // A second portable launch must keep this explicitly selected environment
+    // while placing all other writable directories beside the second app.
+    const { configurePortableProfile } = require(path.join(app, 'scripts/portable-profile.cjs'));
+    const scratch = fs.mkdtempSync(path.join(root, 'External-'));
+    try {
+        fs.copyFileSync(path.join(root, 'NoduPortable.json'), path.join(scratch, 'NoduPortable.json'));
+        const data = configurePortableProfile({ executable: path.join(scratch, 'Nodu.exe'), env: config,
+            app: { isPackaged: true, setPath() {} } });
+        assert.equal(config.NODU_ARDUINO_HOME, home);
+        assert.equal(config.NODU_PROJECTS_DIR, path.join(data, 'Projects'));
+        assert.equal(fs.existsSync(path.join(data, 'arduino')), false);
+        return await compileExternal(NoduArduinoServer, NoduArduinoLanguageServer, dir, config, project);
+    } finally {
+        fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+    }
+}
+
+async function compileExternal(NoduArduinoServer, NoduArduinoLanguageServer, dir, config, project) {
     const before = Object.fromEntries(Object.keys(config).map(key => [key, process.env[key]]));
     const receipt = path.join(dir, '.verified'), backup = path.join(dir, '.external-test');
     assert.equal(fs.existsSync(backup), false);
@@ -172,7 +197,7 @@ async function exerciseExternal(home, project) {
         assert.equal(real(spec.args[spec.args.indexOf('-clangd') + 1]), real(config.NODU_ARDUINO_CLANGD_LAUNCHER));
         assert.equal(real(spec.environment.NODU_ARDUINO_CLANGD_REAL), real(config.NODU_ARDUINO_CLANGD));
         assert.equal(fs.existsSync(receipt), false);
-        return { compiled: true, elfSha256: built.receipt.elfSha256, editor: true, managedPackRequired: false };
+        return { compiled: true, elfSha256: built.receipt.elfSha256, editor: true, managedPackRequired: false, portableHomePreserved: true };
     } finally {
         for (const [key, value] of Object.entries(before)) {
             if (value === undefined) delete process.env[key];
@@ -232,18 +257,14 @@ async function main() {
     assert.equal(Object.values(installation).reduce((sum, n) => sum + n, 0), installedBytes);
     const initial = { version, profile: info.profile, commit: info.sourceCommit, installedBytes, installation, languageTools };
     console.log('Installed bytes', JSON.stringify(installation));
-    process.env.NODU_ARDUINO_RESOURCES = path.join(resources, 'arduino');
-    process.env.NODU_ARDUINO_OFFLINE_BUNDLES = path.join(resources, 'arduino/offline');
+    // Resolve resources just like a normal installed launch, without development overrides.
+    delete process.env.NODU_ARDUINO_RESOURCES;
+    delete process.env.NODU_ARDUINO_OFFLINE_BUNDLES;
     if (packFile) {
         assert.ok(path.isAbsolute(packFile));
         require('./k210-offline-smoke.cjs').verifyBase(app, 'win32-x64');
         await exerciseArm(initial);
-        const forward = await exercise(root, 'esp32c3', installedBytes, packFile);
         assert.equal(installation.esp32Archives, 0);
-        const report = { ...initial, ...forward };
-        fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n');
-        console.log('Base import, offline C3/S3 and reopen passed.');
-        return;
     }
     // Run S3-first in a separate, disposable profile so no existing user data needs to be cleared.
     // The test host blocks the CLI at both of these exact paths before launch.
@@ -252,15 +273,20 @@ async function main() {
     let reverse;
     try {
         fs.copyFileSync(path.join(root, 'NoduPortable.json'), path.join(scratch, 'NoduPortable.json'));
-        reverse = await exercise(scratch, 'esp32s3', installedBytes);
+        reverse = await exercise(scratch, 'esp32s3', installedBytes, packFile);
     } finally {
         delete process.env.NODU_PROFILE_DIR;
         fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
     }
-    const forward = await exercise(root, 'esp32c3', installedBytes);
-    assert.equal(installation.esp32Archives, forward.offlineArchives.bytes);
+    const forward = await exercise(root, 'esp32c3', installedBytes, packFile);
     const report = { ...initial, ...forward, reverse };
-    await exerciseArm(report);
+    if (packFile) {
+        assert.deepEqual(forward.imported, reverse.imported);
+        assert.deepEqual(forward.languageTools, reverse.languageTools);
+    } else {
+        assert.equal(installation.esp32Archives, forward.offlineArchives.bytes);
+        await exerciseArm(report);
+    }
     fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n');
     console.log('Both cold orders and reopen passed.');
 }

@@ -647,6 +647,23 @@ async function compressedPack(t) {
 }
 const packTest = ['win32-x64', 'darwin-arm64'].includes(host) ? test : test.skip;
 
+packTest('release download acceptance streams the matching file through the real RPC and restores transport', async t => {
+    const f = await compressedPack(t), server = f.start(), original = globalThis.fetch;
+    const connect = require('../lib/node/nodu-arduino-server').arduinoConnection;
+    const exercise = require('../../scripts/esp32-download-smoke.cjs');
+    await fs.mkdir(f.home, { recursive: true });
+    await fs.writeFile(join(f.home, 'notes.txt'), 'private');
+    const options = { server, connect, file: f.file, home: f.home, pin: f.pack };
+    const report = await exercise(options);
+    assert.equal(report.sha256, f.pack.sha256);
+    assert.equal(report.successfulProgressEvents, 101);
+    assert.equal(globalThis.fetch, original);
+    assert.equal(f.seen.length, 0);
+    assert.equal(await fs.readFile(join(f.home, 'notes.txt'), 'utf8'), 'private');
+    await assert.rejects(exercise(options), /import/);
+    assert.equal(globalThis.fetch, original);
+});
+
 packTest('compressed ESP32 data seeds both targets, detects damage and verifies editor binaries before launch', async t => {
     const { verifiedPackEditor } = require('../lib/node/nodu-arduino-pack');
     const { readArduinoOfflineManifest } = require('../lib/node/nodu-arduino-offline');
@@ -801,6 +818,20 @@ packTest('explicit CLI on a base install uses a separately prepared profile and 
     await assert.rejects(server.maintain({ kind: 'download', operationId: 'not-managed' }), /无需导入|外部/);
     server.run = async () => ({ code: 0, output: '{"VersionString":"1.0.9"}' });
     assert.match((await server.compile(f.c3)).error, /指定的 Arduino CLI 无效/);
+});
+
+packTest('base builds reject absent and relative external CLI paths before starting a process', async t => {
+    const f = await compressedPack(t), server = f.start();
+    await externalSetup(t, f);
+    for (const cli of ['arduino-cli' + suffix, join(f.dir, 'does-not-exist'), f.dir]) {
+        process.env.NODU_ARDUINO_CLI = cli;
+        const result = await server.compile(f.c3);
+        assert.equal(result.ok, false);
+        assert.match(result.error, /外部 Arduino CLI.*绝对路径/);
+        assert.equal(f.seen.length, 0);
+        assert.equal(f.staged.length, 0);
+        assert.equal(existsSync(join(f.home, 'offline-packs')), false);
+    }
 });
 
 packTest('reimport repairs only changed files and does not replace an in-use language server', async t => {

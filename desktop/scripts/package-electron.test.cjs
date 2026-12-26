@@ -305,6 +305,31 @@ test('marked Windows portable app keeps writable paths beside its executable', (
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('portable base preserves only a paired absolute external Arduino home and CLI', t => {
+    const { configurePortableProfile } = require('./portable-profile.cjs');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-portable-tools-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const home = path.join(root, '独立 工作目录'), cli = path.join(root, 'tools', 'arduino-cli.exe');
+    for (const [profile, tool, directory, preserve] of [
+        ['base', cli, home, true], ['base', undefined, home, false], ['base', cli, undefined, false],
+        ['base', cli, '../outside', false], ['base', 'arduino-cli.exe', home, false],
+        ['full', cli, home, false], ['stm32', cli, home, false]
+    ]) {
+        const install = fs.mkdtempSync(path.join(root, 'app-'));
+        fs.writeFileSync(path.join(install, 'NoduPortable.json'), JSON.stringify({ schema: 1, dataDirectory: 'Data', profile }));
+        const env = { NODU_ARDUINO_HOME: directory, NODU_ARDUINO_CLI: tool };
+        const data = configurePortableProfile({ executable: path.join(install, 'Nodu.exe'), platform: 'win32', env,
+            app: { isPackaged: true, setPath() {} } });
+        assert.equal(env.NODU_ARDUINO_CLI, tool);
+        assert.equal(env.NODU_ARDUINO_HOME, preserve ? home : path.join(data, 'arduino'));
+        assert.equal(fs.existsSync(path.join(data, 'arduino')), !preserve);
+        assert.equal(fs.existsSync(home), false, 'startup must not initialize an external directory');
+        for (const [key, value] of Object.entries(env)) {
+            if (!key.startsWith('NODU_ARDUINO_')) assert.ok(value.startsWith(data + path.sep) && fs.statSync(value).isDirectory());
+        }
+    }
+});
+
 test('portable profile respects explicit isolation and rejects an escaping data directory', () => {
     const { configurePortableProfile } = require('./portable-profile.cjs');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-portable-'));

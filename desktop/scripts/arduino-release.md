@@ -62,6 +62,8 @@ resources/arduino/offline/
 
 普通安装无需设置环境变量。已独立准备开发环境的用户可设置 `NODU_ARDUINO_HOME` 和 `NODU_ARDUINO_CLI`。在基础版使用这个模式时，应自行提供与工程相符的 Core、索引、编译器及依赖。仅打开工程时不会自动运行外部 CLI，执行构建会检查其版本为 1.5.1。受管的下载、导入和工具修复入口会停用。完整离线版仍保留原有归档准备方式。
 
+Windows 基础版默认使用安装目录内的 `Data/arduino`。若需沿用独立环境，请在启动前同时提供两个绝对路径。将 `NODU_ARDUINO_CLI` 指向可执行文件，将 `NODU_ARDUINO_HOME` 指向为 Nodu 准备的独立工作目录。运行时会在其中写入配置和缓存，请勿指向其他软件的配置目录。只设置工作目录时保持默认便携位置。其他工程、K210 和 STM32 数据仍放在安装目录下的 `Data`。
+
 若没有安装可选包，外部补全需同时指定 `NODU_ARDUINO_LANGUAGE_SERVER` 和 `NODU_ARDUINO_CLANGD`，Windows 还需指定同版本 Nodu 的 `NODU_ARDUINO_CLANGD_LAUNCHER`。请使用自己信任的程序的绝对路径。已有可选包时，未另行指定的编辑工具沿用经过校验的受管版本。切回默认流程时清除外部程序设置并重启应用。
 
 重新导入时会先验证所选 ZIP，逐项比对已安装内容。正常文件不会因其他文件损坏而被替换，新增的用户内容保留。若需要替换的程序本身仍在运行，请关闭使用该程序的窗口后重试。
@@ -100,9 +102,11 @@ node desktop/scripts/arduino-offline.e2e.cjs --bundles desktop/.tools/arduino-re
 
 使用 GitHub 的 `Nodu Windows x64 offline release` 手动工作流。版本应等于仓库 `VERSION`。工作流提供以下选项。
 
-- `verify-only` 在干净的 Windows 环境安装两种版本、导入本地资源并编译，只保留七天的 JSON 验收报告。以 `ci/nodu-verify-` 开头的验证分支始终走此流程。
+- `verify-only` 在全新的 Windows 环境安装并验证两种版本，只保留七天的 JSON 验收报告。以 `ci/nodu-verify-` 开头的验证分支始终走此流程。
 - `full` 在主分支生成完整安装器、对应源码和校验信息，供同一提交的草稿使用。
 - `full-and-base` 为默认值。在主分支生成完整安装器、基础安装器、同版 ESP32 可选 ZIP 和对应源码。仅当两个安装验收都通过，文件摘要、版本、配置和提交一致，并且已有匹配提交的草稿时才附加文件。不会发布草稿或替换同名附件。
+
+基础版先验证 K210 和 STM32，再分别从两个空目录开始使用 ESP32。首先通过受控下载测试先安装 S3，再添加 C3。下载响应使用同次构建的真实 ZIP，测试发行附件缺失、中途停止、重试、进度和校验。此项不访问 GitHub 发行页，正式提供下载后仍需核对线上附件。随后从本地 ZIP 先安装 C3，再添加 S3。报告中的 `reverse` 记录先用 S3 的测量，`stages` 记录先用 C3 的测量。最后验证在便携入口指定外部工具和独立工作目录的行为。
 
 从同一次干净、已通过发行校验的完整版便携目录生成本地配套文件时，在 Windows 的 `desktop` 目录执行以下命令。需要设置 `NODU_NSIS`，并为生成结果准备空目录。
 
