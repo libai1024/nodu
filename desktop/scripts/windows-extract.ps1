@@ -12,7 +12,10 @@ try {
     $root = [IO.Path]::GetFullPath($Destination).TrimEnd('\') + '\'
     $stream = [IO.File]::OpenRead($Archive)
     try {
-        if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $ExpectedHash) {
+        $hash = [Security.Cryptography.SHA256]::Create()
+        try { $digest = [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-', '') }
+        finally { $hash.Dispose() }
+        if ($digest -ne $ExpectedHash) {
             throw 'Embedded archive checksum mismatch'
         }
         $stream.Position = 0

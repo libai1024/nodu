@@ -187,13 +187,21 @@ function assemblyScriptFor(parts, archiveSha256) {
     const encoded = Buffer.from(JSON.stringify(parts)).toString('base64');
     return `param([Parameter(Mandatory=$true)][string]$SourceDirectory, [Parameter(Mandatory=$true)][string]$Destination)
 $ErrorActionPreference = 'Stop'
+function Get-PayloadDigest([string]$Path) {
+    $fileStream = [IO.File]::OpenRead($Path)
+    try {
+        $algorithm = [Security.Cryptography.SHA256]::Create()
+        try { return [BitConverter]::ToString($algorithm.ComputeHash($fileStream)).Replace('-', '') }
+        finally { $algorithm.Dispose() }
+    } finally { $fileStream.Dispose() }
+}
 $parts = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}')) | ConvertFrom-Json
 $created = $false
 try {
     foreach ($part in $parts) {
         $file = Join-Path $SourceDirectory $part.name
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing part: $($part.name)" }
-        if ((Get-Item -LiteralPath $file).Length -ne $part.size -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $part.sha256) { throw "Corrupt part: $($part.name)" }
+        if ((Get-Item -LiteralPath $file).Length -ne $part.size -or (Get-PayloadDigest $file) -ne $part.sha256) { throw "Corrupt part: $($part.name)" }
     }
     $output = [IO.File]::Open($Destination, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     $created = $true
@@ -203,7 +211,7 @@ try {
             try { $inputFile.CopyTo($output) } finally { $inputFile.Dispose() }
         }
     } finally { $output.Dispose() }
-    if ((Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash -ne '${archiveSha256}') { throw 'Assembled archive digest mismatch' }
+    if ((Get-PayloadDigest $Destination) -ne '${archiveSha256}') { throw 'Assembled archive digest mismatch' }
     exit 0
 } catch {
     if ($created) { Remove-Item -LiteralPath $Destination -Force -ErrorAction SilentlyContinue }
