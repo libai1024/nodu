@@ -2,18 +2,24 @@ name: Nodu Windows x64 offline release
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, matching VERSION
+        required: true
+        default: '2.1.0'
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
   group: nodu-windows-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   windows:
     if: github.ref == 'refs/heads/main'
-    runs-on: windows-2025
+    runs-on: windows-latest
     timeout-minutes: 100
     defaults:
       run:
@@ -23,6 +29,7 @@ jobs:
       NODU_DACIR_HOME: D:\nodu-ci\shared
       NODU_EMBEDDED_HOME: D:\nodu-ci\embedded
       NODU_ARDUINO_HOME: D:\nodu-ci\arduino
+      EXPECTED_VERSION: ${{ inputs.version }}
       CARGO_NET_RETRY: 5
       PYTHONUTF8: 1
       NODE_OPTIONS: --max-old-space-size=6144
@@ -43,8 +50,13 @@ jobs:
       - name: Start the locked Rust release build
         run: |
           $version = (Get-Content ../VERSION -Raw).Trim()
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
+          if ($version -ne $env:EXPECTED_VERSION -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
           "VERSION=$version" >> $env:GITHUB_ENV
+          if (!(Test-Path D:\)) {
+            New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\nodu-drive" | Out-Null
+            subst D: "$env:RUNNER_TEMP\nodu-drive"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           Get-PSDrive -PSProvider FileSystem
           rustup toolchain install 1.98.1 --profile minimal --no-self-update
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -95,6 +107,7 @@ jobs:
           if (Test-Path D:\NoduTest) { throw 'Test path already exists' }
           $proc = Start-Process "$base.exe" -ArgumentList '/S','/NO_DRIVERS','/D=D:\NoduTest' -Wait -PassThru
           if ($proc.ExitCode -or !(Test-Path D:\NoduTest\Nodu.exe)) { throw "Installation failed ($($proc.ExitCode))" }
+          Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue
           $env:ELECTRON_RUN_AS_NODE = '1'
           $smoke = (Resolve-Path scripts/windows-installed-smoke.cjs).Path
           $report = "$PWD\dist\Nodu-$env:VERSION-win32-x64-space.json"
