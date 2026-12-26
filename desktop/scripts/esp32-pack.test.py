@@ -6,10 +6,12 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 import zlib
 
 api = runpy.run_path(str(Path(__file__).with_name("esp32-pack.py")))
+windows = runpy.run_path(str(Path(__file__).with_name("windows-esp32-pack.py")))
 sha = api["sha256"]
 
 
@@ -78,6 +80,59 @@ class PackTests(unittest.TestCase):
                     original = (tools / item["path"]).read_bytes()
                     self.assertEqual(zlib.decompress(raw[start:start + size], -15), original)
                 self.assertEqual(pin, api["write_package"](bundle, path.parent / "retry" / path.name, "2.1.0", tools))
+
+    def test_optional_checksum_uses_lf_even_when_built_on_windows(self):
+        bundle, tools, path = self.source("win32-x64")
+        pin = api["write_package"](bundle, path, "2.1.0", tools)
+        info = {"version": pin["version"], "sourceCommit": "c" * 40, "sourceDirty": False}
+        record = api["manifest_for"](path, info, "esp32")
+        self.assertEqual(record["sha256"], pin["sha256"])
+        self.assertEqual(path.with_suffix(".sha256").read_bytes(), f"{pin['sha256']}  {path.name}\n".encode("ascii"))
+
+    def test_windows_rebuild_compares_launcher_and_whole_pack_in_private_directory(self):
+        bundle, tools, output = self.source("win32-x64")
+        name = "arduino-clangd-launcher.exe"
+        binary = tools / name
+        sample = bytearray(256)
+        sample[:2] = b"MZ"
+        sample[60] = 128
+        sample[128:134] = b"PE\x00\x00\x64\x86"
+        binary.write_bytes(sample)
+        catalog = tools / "ARDUINO-LANGUAGE-TOOLS.json"
+        info = json.loads(catalog.read_bytes())
+        info["launcher"]["binarySha256"] = sha(binary)
+        catalog.write_text(json.dumps(info))
+        pin = api["write_package"](bundle, output, "2.1.0", tools)
+        before = set(output.parent.iterdir())
+
+        def compile_again(args, check):
+            directory = Path(args[-1])
+            self.assertTrue(check)
+            self.assertNotEqual(directory, tools)
+            self.assertFalse((directory / name).exists())
+            (directory / name).write_bytes(sample)
+
+        with patch("subprocess.run", side_effect=compile_again) as compile_job:
+            repeat = windows["verify_rebuild"]
+            result = repeat(bundle, tools, output, pin)
+            self.assertEqual(result["launcherSha256"], result["rebuiltLauncherSha256"])
+            self.assertEqual(result["sha256"], result["rebuiltSha256"])
+            self.assertEqual(result["sha256"], sha(output))
+            self.assertEqual(result["timestamp"], 0)
+            changed = dict(pin, entries=pin["entries"][:-1])
+            with self.assertRaisesRegex(ValueError, "package"):
+                repeat(bundle, tools, output, changed)
+            sample[136] = 1
+            with self.assertRaisesRegex(ValueError, "timestamp"):
+                repeat(bundle, tools, output, pin)
+            sample[136] = 0
+            sample[-1] = 3
+            with self.assertRaisesRegex(ValueError, "launcher"):
+                repeat(bundle, tools, output, pin)
+            self.assertEqual(compile_job.call_count, 4)
+        self.assertEqual(set(output.parent.iterdir()), before)
+        self.assertEqual(sha(output), pin["sha256"])
+        self.assertEqual(sha(binary), info["launcher"]["binarySha256"])
 
     def test_unchanged_previous_output_and_inputs_on_failure(self):
         bundle, tools, output = self.source("win32-x64")

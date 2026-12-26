@@ -172,7 +172,8 @@ def manifest_for(artifact, info, profile, host="win32-x64"):
     record.update(profile=profile, targetPlatform=host, artifact=artifact.name,
                   sha256=sha256(artifact), size=artifact.stat().st_size)
     artifact.with_suffix(".manifest.json").write_bytes(json_bytes(record))
-    artifact.with_suffix(".sha256").write_text(f"{record['sha256']}  {artifact.name}\n", encoding="ascii")
+    # Keep the filename portable to checksum readers that treat CR as a literal.
+    artifact.with_suffix(".sha256").write_bytes(f"{record['sha256']}  {artifact.name}\n".encode("ascii"))
     return record
 
 

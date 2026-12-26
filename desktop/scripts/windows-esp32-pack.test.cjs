@@ -40,6 +40,33 @@ function root(t) {
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     return dir;
 }
+test('Windows clang pins the linker timestamp and keeps explicit compiler overrides', () => {
+    const { launcherArgs } = require('./windows-arduino-launcher.cjs');
+    const flags = ['-O2', '-fuse-ld=lld', '-Wl,/timestamp:0', 'source.c', '-o', 'launcher.exe'];
+    for (const cc of ['clang', 'C:\\Program Files\\LLVM\\bin\\CLANG.EXE']) {
+        assert.deepEqual(launcherArgs(cc, 'source.c', 'launcher.exe', 'obj'), flags);
+    }
+    assert.deepEqual(launcherArgs('cl', 'source.c', 'launcher.exe', 'obj'),
+        ['/nologo', '/O2', 'source.c', '/Fo:obj\\', '/Fe:launcher.exe']);
+    assert.deepEqual(launcherArgs('custom-cc', 'source.c', 'launcher.exe', 'obj'),
+        ['-O2', 'source.c', '-o', 'launcher.exe']);
+});
+
+test('obsolete launcher caches and changed binaries cannot replace a fresh clang build', t => {
+    const { launcherMetadata, launcherCurrent } = require('./windows-arduino-launcher.cjs');
+    const file = path.join(root(t), 'launcher.exe');
+    fs.writeFileSync(file, 'compiler output');
+    const current = launcherMetadata(file, 'clang');
+    assert.ok(launcherCurrent(file, current, 'clang'));
+    assert.equal(launcherCurrent(file, undefined, 'clang'), false);
+    const legacy = { sha256: current.sha256, binarySha256: current.binarySha256 };
+    assert.equal(launcherCurrent(file, legacy, 'clang'), false);
+    assert.equal(launcherCurrent(file, current, 'cl'), false);
+    assert.equal(launcherCurrent(file, { ...current, sha256: 'outdated' }, 'clang'), false);
+    fs.appendFileSync(file, 'changed');
+    assert.equal(launcherCurrent(file, current, 'clang'), false);
+});
+
 function makePack(t) {
     const dir = root(t), offline = path.join(dir, 'offline'), release = path.join(offline, host);
     const files = Array.from({ length: 14 }, (_, i) => {
