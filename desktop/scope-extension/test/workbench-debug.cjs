@@ -25,7 +25,7 @@ test('MI parser handles nested stack, value arrays, octal UTF8 and malformed rec
 
 test('Watch expressions allow side-effect-free inspection and reject calls and assignment', () => {
     for (const expression of ['sensor.value', 'values[2]', 'ptr->value', '$pc', '*ptr', '(temperature + 4) / 2']) assert.equal(watchExpression(expression), expression);
-    for (const expression of ['reboot()', 'x=1', 'x++', 'x--', 'system("x")', 'a;quit', '(*fn)()', 'arr[2]()']) assert.throws(() => watchExpression(expression));
+    for (const expression of ['reboot()', 'reboot2()', 'call/**/()', 'x=1', 'x++', 'x--', 'system("x")', 'a;quit', '(*fn)()', 'arr[2]()']) assert.throws(() => watchExpression(expression));
 });
 
 test('SVD handles inheritance, register arrays, fields and read side effects', () => {
@@ -76,9 +76,13 @@ const m=/^(\\d+)(.*)$/.exec(line),n=m[1],c=m[2];
 if(c.startsWith('-file-exec-and-symbols'))elf=JSON.parse(c.slice('-file-exec-and-symbols '.length));
 if(c==='-gdb-exit'){send(n+'^exit');process.exit();}
 if(c.startsWith('-data-read-memory-bytes')){let[a,l]=c.split(' ').slice(1).map(Number);let b=Buffer.alloc(l);if(a>=0x08000000&&a<0x08010000)fs.readFileSync('fixture-flash.bin').copy(b,0,a-0x08000000,a-0x08000000+l);if(a===0xe000ed28){b.writeUInt32LE(0x02000000,0);b.writeUInt32LE(0x40000000,4);}if(a===0x20000000&&l===32){b.writeUInt32LE(0x08000010,24);b.writeUInt32LE(0x01000000,28);}send(n+'^done,memory=[{begin="'+a+'",contents="'+b.toString('hex')+'"}]');return;}
+if(c==='-thread-info'){send(n+'^done,current-thread-id="17"');return;}
+if(c.startsWith('-stack-list-variables')&&!c.includes('--thread 17 --frame ')){send(n+'^error,msg="missing thread"');return;}
+if(c.startsWith('-data-list-register-names')){send(n+'^done,register-names=["sp","f0","pc","xPSR","r0","UNSAFE","lr","r1"]');return;}
+if(c==='-data-list-register-values --thread 17 --frame 0 x 4 7 0 6 2 3'){send(n+'^done,register-values=[{number="2",value="0x08000020"},{number="7",value="<unavailable>"},{number="4",value="0x0"}]');return;}
 if(c.startsWith('-stack-list-frames')){send(n+'^done,stack=[frame={level="0",func="main",file="main.c",line="12"}]');return;}
 if(c.startsWith('-stack-list-variables')){send(n+'^done,variables=[{name="counter",value="7",type="int"}]');return;}
-if(c.startsWith('-data-evaluate-expression')){let v=c.includes('$msp')?0x20000000:c.includes('$psp')?0x20001000:c.includes('$lr')?0xfffffff9:c.includes('$xpsr')?3:c.includes('$pc')?0x08000020:7;send(n+'^done,value="'+v+'"');return;}
+if(c.startsWith('-data-evaluate-expression')){let v=c.includes('--thread 17 --frame 1')?42:c.includes('$msp')?0x20000000:c.includes('$psp')?0x20001000:c.includes('$lr')?0xfffffff9:c.includes('$xpsr')?3:c.includes('$pc')?0x08000020:7;send(n+'^done,value="'+v+'"');return;}
 if(c==='-break-list'){send(n+'^done,BreakpointTable={body=[bkpt={number="1",file="main.c",line="12"}]}');return;}
 if(c.startsWith('-break-insert')){send(n+'^done,bkpt={number="1"}');return;}
 if(c==='-exec-continue'){send(n+'^running');send('*running,thread-id="all"');return;}
@@ -103,6 +107,11 @@ test('real MI child transport and controller exercise attach, memory, stack, wat
     assert.equal((await controller.handle('debug.stack', {}, f.host))[0].func, 'main');
     assert.equal((await controller.handle('debug.locals', { frame: 0 }, f.host))[0].value, '7');
     assert.equal((await controller.handle('debug.watch', { expression: 'counter' }, f.host)).value, '7');
+    assert.equal((await controller.handle('debug.watch', { expression: 'counter', frame: 1 }, f.host)).value, '42');
+    await assert.rejects(controller.handle('debug.watch', { expression: 'counter', frame: 64 }, f.host), /栈帧/);
+    const cpu = await controller.handle('debug.cpuRegisters', {}, f.host);
+    assert.deepEqual(cpu.map(r => r.name), ['r0', 'r1', 'sp', 'lr', 'pc', 'xpsr']);
+    assert.equal(cpu[0].value, 0); assert.equal(cpu[1].error, '不可用'); assert.equal(cpu[4].value, 0x08000020);
     assert.equal((await controller.handle('debug.memory', { address: '0x08000000', count: 16 }, f.host)).data, '00100020090000080000000000000000');
     await controller.handle('debug.addBreakpoint', { file: 'main.c', line: 12 }, f.host);
     assert.equal((await controller.handle('debug.breakpoints', {}, f.host))[0].number, '1');
@@ -112,7 +121,14 @@ test('real MI child transport and controller exercise attach, memory, stack, wat
     assert.equal((await controller.handle('debug.status', {}, f.host)).state, 'running');
     await assert.rejects(controller.handle('debug.memory', { address: 0, count: 16 }, f.host), /暂停/);
     await controller.handle('debug.pause', {}, f.host); await waitState(controller, f.host, 'stopped');
-    await controller.handle('debug.stepOver', {}, f.host); await waitState(controller, f.host, 'stopped');
+    const prior = await controller.handle('debug.status', {}, f.host);
+    const stepping = controller.handle('debug.stepOver', {}, f.host);
+    await assert.rejects(controller.handle('debug.stepIn', {}, f.host), /暂停/);
+    await assert.rejects(controller.handle('debug.locals', {}, f.host), /暂停/);
+    await stepping;
+    await waitState(controller, f.host, 'stopped');
+    assert.equal((await controller.handle('debug.status', {}, f.host)).pauseId, prior.pauseId + 1);
+    await assert.rejects(controller.handle('debug.cpuRegisters', { pauseId: prior.pauseId }, f.host), /再次暂停/);
     const fault = await controller.handle('debug.fault', {}, f.host);
     assert.equal(fault.stacked.pc, 0x08000010);
     assert.equal(fault.stackAvailable, true);
@@ -207,4 +223,39 @@ test('unexpected probe release closes only the matching session and permits reco
     await waitState(controller, f.host, 'error');
     assert.equal(f.calls.filter(c => c.method === 'debugRelease').length, 0);
     assert.equal((await controller.handle('debug.start', {}, f.host)).verified, true);
+});
+
+test('an inspection binds its MI commands to one pause, rejects stale results and declines malformed thread IDs', async () => {
+    const { DebugInspection } = require('../lib/node/nodu-debug-inspection');
+    let current = true, finish, count = 0;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const read = new DebugInspection({ command: async () => { ++count; return pending; } }, () => current);
+    const result = Promise.all([read.context(0), read.context(1)]);
+    current = false;
+    finish({ results: { 'current-thread-id': '17' } });
+    await assert.rejects(result, /现场已变化/);
+    await assert.rejects(read.command('-thread-info'), /现场已变化/);
+    assert.equal(count, 1);
+    for (const id of ['0', '17 --frame 1', 'all', undefined]) {
+        const invalid = new DebugInspection({ command: async () => ({ results: { 'current-thread-id': id } }) }, () => true);
+        await assert.rejects(invalid.context(0), /暂停线程/);
+    }
+});
+
+test('a partially readable CPU still shows valid registers, and a disconnect never retries', async () => {
+    const { DebugInspection } = require('../lib/node/nodu-debug-inspection');
+    const values = [], failure = Object.assign(new Error('unavailable'), { code: 'debugCommand' });
+    const transport = { async command(command) {
+        if (command === '-thread-info') return { results: { 'current-thread-id': '1' } };
+        if (command === '-data-list-register-names') return { results: { 'register-names': ['pc', 'msp'] } };
+        values.push(command);
+        if (!command.endsWith(' x 0')) throw failure;
+        return { results: { 'register-values': [{ number: '0', value: '0x08000100' }] } };
+    } };
+    assert.deepEqual(await new DebugInspection(transport, () => true).cpu(),
+        [{ name: 'pc', value: 0x08000100 }, { name: 'msp', error: '不可用' }]);
+    assert.equal(values.length, 3);
+    failure.code = 'debugTimeout';
+    await assert.rejects(new DebugInspection(transport, () => true).cpu(), /unavailable/);
+    assert.equal(values.length, 4);
 });

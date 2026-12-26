@@ -15,7 +15,7 @@ function fixture(){
  const registry={registerCommand(command,handler){commands.set(command.id,{command,handler});return{dispose:()=>commands.delete(command.id)}},registerHandler(){}};
  const menus={registerMenuAction(menu,action){const key=menu.join('/')+'/'+action.commandId;actions.set(key,action);return{dispose:()=>actions.delete(key)}},registerSubmenu(menu,title){submenus.push({menu,title})}};
  subject.main={openProject:async(...args)=>opened.push(args),showLauncher:async()=>{}};
- subject.projects={inspect:async()=>({folder:'/parent',candidates:[{path:'/parent/firmware',name:'firmware'}]}),touch:async p=>touched.push(p),recent:async()=>[]};
+ subject.projects={previewSketch:async()=>undefined,inspect:async()=>({folder:'/parent',candidates:[{path:'/parent/firmware',name:'firmware'}]}),touch:async p=>touched.push(p),recent:async()=>[]};
  subject.messages={error:async e=>errors.push(e)};subject.quickPick={show:async()=>undefined};
  subject.openFolder=async()=>{};subject.registerCommands(registry);subject.registerMenus(menus);
  return {subject,commands,actions,submenus,opened,touched,errors};
@@ -39,4 +39,27 @@ test('missing recents stay disabled, refresh removes stale commands and asynchro
  let first;f.subject.projects.recent=()=>new Promise(r=>first=r);const pending=f.subject.refreshRecent();
  f.subject.projects.recent=async()=>[];await f.subject.refreshRecent();first([{path:'/stale',name:'stale',missing:false}]);await pending;
  assert.equal(f.commands.has('nodu.project.recent.0'),false);assert(f.commands.has('nodu.project.noRecents'));
+});
+
+test('opening an Arduino sketch preserves its original and only adds a confirmed copy to recents', async () => {
+    const f = fixture(), imports = [], preview = { name: 'Blink', chip: 'esp32s3', fqbn: 'esp32:esp32:esp32s3', note: '离线工程' };
+    const original = '/input/Blink/Blink.ino', copy = '/new/Blink';
+    f.subject.projects.previewSketch = async () => preview;
+    f.subject.projects.importSketch = async (...args) => { imports.push(args); return copy; };
+    f.subject.projects.inspect = async path => ({ folder: path, candidates: [{ name: 'Blink', path }] });
+    await f.subject.openSelected(original);
+    assert.equal(imports.length, 0);
+    f.subject.quickPick.show = async choices => {
+        assert.equal(choices[0].chip, 'esp32s3');
+        return choices[1];
+    };
+    f.subject.dialogs = { showOpenDialog: async () => undefined };
+    await f.subject.openSelected(original);
+    assert.equal(imports.length, 0); assert.deepEqual(f.touched, []);
+    f.subject.dialogs.showOpenDialog = async () => [{ path: { fsPath: () => '/new' } }];
+    await f.subject.openSelected(original, true);
+    assert.deepEqual(imports, [[original, '/new', 'esp32c3']]);
+    assert.deepEqual(f.touched, [copy]); assert.equal(f.opened.length, 1);
+    assert.equal(f.opened[0][0], copy); assert.equal(f.opened[0][1].keepLauncher, true);
+    assert.deepEqual(f.errors, []);
 });

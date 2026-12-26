@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants, promises as fs, type Stats } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { checkedArduinoFile, digest, relative, repair } from './nodu-arduino-files';
-import { ArduinoPack, installedArduinoPack, optionalArduinoPack, PackSource } from './nodu-arduino-pack';
+import { ArduinoPack, installedArduinoPack, MissingArduinoPack, optionalArduinoPack, PackSource } from './nodu-arduino-pack';
 import { arduinoResources } from './nodu-arduino-paths';
 
 export interface ArduinoOfflineFile {
@@ -151,7 +151,7 @@ async function seed(home: string, signal: AbortSignal, progress: (text: string) 
     const { manifest, contents, directory, pack } = bundle;
     const packSource = pack && await installedArduinoPack(packHome, pack);
     if (pack && !packSource) {
-        throw new Error('请在设置的 Arduino 存储中导入 ' + pack.name + '，再准备 ESP32 工具。');
+        throw new MissingArduinoPack(pack.name);
     }
     const staging = typeof policy === 'function' ? await policy({ root, manifest, packSource }) : policy;
     const projection = typeof staging === 'object' ? staging.profile : undefined;

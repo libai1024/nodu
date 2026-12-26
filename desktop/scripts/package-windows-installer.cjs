@@ -43,7 +43,7 @@ function scriptFor({ archive, output, inventory = 'Nodu-contents.gz', inventoryS
   Delete "$INSTDIR\\.nodu-assemble.ps1"
   \${If} $0 != 0
     MessageBox MB_ICONSTOP "离线安装文件缺失或校验失败。请将全部分卷与安装器放在同一目录，再次运行安装器。" /SD IDOK
-    SetErrorLevel 1
+    SetErrorLevel 10
     Quit
   \${EndIf}` : `File /oname=.nodu-payload.zip "${quote(archive)}"`;
     return `Unicode true
@@ -100,24 +100,35 @@ Function .onVerifyInstDir
 FunctionEnd
 Section "Nodu 与 ${label} 开发工具（必需）" AppSection
   SectionIn RO
-  GetFullPathName $INSTDIR "$INSTDIR"
   StrLen $1 $INSTDIR
   StrCpy $2 $INSTDIR 1 1
   \${If} $1 <= 3
   \${OrIf} $2 != ":"
     MessageBox MB_ICONSTOP "请选择有效的安装子目录。" /SD IDOK
-    SetErrorLevel 1
+    SetErrorLevel 11
     Quit
   \${EndIf}
   StrCpy $0 $INSTDIR 3
   \${If} $0 == "C:\\"
     MessageBox MB_ICONSTOP "请选择 D 盘或其他非 C 盘目录。" /SD IDOK
-    SetErrorLevel 1
+    SetErrorLevel 12
     Quit
   \${EndIf}
-  SetOutPath "$INSTDIR"
+  ; GetFullPathName may fail for a new directory. Resolve into another
+  ; register only after creation, before writing any installation files.
+  ClearErrors
+  CreateDirectory "$INSTDIR"
+  GetFullPathName $3 "$INSTDIR"
+  StrLen $1 $3
+  \${If} \${Errors}
+  \${OrIf} $1 <= 3
+    SetErrorLevel 13
+    Quit
+  \${EndIf}
+  StrCpy $INSTDIR $3
   InitPluginsDir
   File /oname=$PLUGINSDIR\\Nodu-contents.gz "${quote(inventory)}"
+  SetOutPath "$INSTDIR"
   ${payload}
   File /oname=$PLUGINSDIR\\nodu-extract.ps1 "${quote(path.join(__dirname, 'windows-extract.ps1'))}"
   ClearErrors
@@ -128,14 +139,14 @@ Section "Nodu 与 ${label} 开发工具（必需）" AppSection
   \${If} $0 != 0
     Delete "$INSTDIR\\.nodu-payload.zip"
     MessageBox MB_ICONSTOP "解压失败（$0），请查看安装目录的 install-error.log 并检查剩余磁盘空间。" /SD IDOK
-    SetErrorLevel 1
+    SetErrorLevel 14
     Quit
   \${EndIf}
   Delete "$INSTDIR\\.nodu-payload.zip"
   ClearErrors
   CopyFiles /SILENT "$PLUGINSDIR\\Nodu-contents.gz" "$INSTDIR"
   \${If} \${Errors}
-    SetErrorLevel 1
+    SetErrorLevel 15
     Quit
   \${EndIf}
   File /oname=NSIS-LICENSE.txt "\${NSISDIR}\\COPYING"
@@ -181,7 +192,7 @@ Section "Uninstall"
   \${EndIf}
   \${If} $0 != 0
     MessageBox MB_ICONSTOP "未能核对或移除应用文件。请关闭应用并检查安装目录，再重新卸载。" /SD IDOK
-    SetErrorLevel 1
+    SetErrorLevel 16
     Quit
   \${EndIf}
   Delete "$INSTDIR\\Nodu-contents.gz"

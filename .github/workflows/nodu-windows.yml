@@ -64,9 +64,17 @@ jobs:
           "NATIVE_PID=$($proc.Id)" >> $env:GITHUB_ENV
       - name: Test Unicode ZIP extraction and offline installer checks
         run: node --test scripts/package-windows-installer.test.cjs scripts/windows-esp32-pack.test.cjs scripts/arduino-space.test.cjs
+      - name: Exercise fresh Windows install and uninstall with a tiny portable fixture
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (!(Test-Path $nsis)) { choco install nsis --no-progress -y }
+          if (!(Test-Path $nsis)) { throw 'NSIS missing' }
+          "NODU_NSIS=$nsis" >> $env:GITHUB_ENV
+          $env:NODU_NSIS = $nsis
+          node scripts/windows-installer-smoke.cjs
       - name: Restore verified SDKs, drivers, media and source distributions
         run: python scripts/windows-release-inputs.py
-      - name: Check Windows C++ prerequisites and NSIS
+      - name: Check Windows C++ prerequisites
         run: |
           $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
           $vs = & "$installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -76,10 +84,6 @@ jobs:
             $p = Start-Process "$installer\setup.exe" -ArgumentList "modify --installPath `"$vs`" --add $spectre --quiet --norestart --nocache" -PassThru -Wait
             if ($p.ExitCode -notin 0,3010) { throw "Spectre libraries installation failed ($($p.ExitCode))" }
           }
-          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
-          if (!(Test-Path $nsis)) { choco install nsis --no-progress -y }
-          if (!(Test-Path $nsis)) { throw 'NSIS missing' }
-          "NODU_NSIS=$nsis" >> $env:GITHUB_ENV
       - name: Compile desktop sources and CLI
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
@@ -109,6 +113,7 @@ jobs:
           if (Test-Path D:\NoduTest) { throw 'Test path already exists' }
           $proc = Start-Process "$base.exe" -ArgumentList '/S','/NO_DRIVERS','/D=D:\NoduTest' -Wait -PassThru
           if ($proc.ExitCode -or !(Test-Path D:\NoduTest\Nodu.exe)) {
+            Get-ChildItem D:\NoduTest -ErrorAction SilentlyContinue
             Get-Content D:\NoduTest\install-error.log -ErrorAction SilentlyContinue
             Get-PSDrive -PSProvider FileSystem
             throw "Installation failed ($($proc.ExitCode))"
@@ -143,6 +148,7 @@ jobs:
           if (Test-Path D:\NoduBaseTest) { throw 'Base test path already exists' }
           $proc = Start-Process "$base.exe" -ArgumentList '/S','/NO_DRIVERS','/D=D:\NoduBaseTest' -Wait -PassThru
           if ($proc.ExitCode -or !(Test-Path D:\NoduBaseTest\Nodu.exe)) {
+            Get-ChildItem D:\NoduBaseTest -ErrorAction SilentlyContinue
             Get-Content D:\NoduBaseTest\install-error.log -ErrorAction SilentlyContinue
             Get-PSDrive -PSProvider FileSystem
             throw "Base installation failed ($($proc.ExitCode))"

@@ -462,6 +462,10 @@ test('base installation blocks silent downloads, imports from disk and can resta
     const before = await server.storage();
     assert.equal(before.bundle, 'import'); assert.equal(before.pack.name, f.pack.name);
     assert.equal(before.pack.installed, false);
+    const unprepared = await server.inspect(f.c3.path);
+    assert.equal(unprepared.ready, false); assert.equal(unprepared.missingPack, f.pack.name);
+    assert.equal(unprepared.boardName, 'C3'); assert.equal(unprepared.monitor.baud, 115200);
+    assert.equal(f.seen.length, 0);
     const rejected = await server.prepare(f.c3);
     assert.equal(rejected.ok, false); assert.ok(rejected.error.includes(f.pack.name)); assert.equal(f.seen.length, 0);
     await server.maintain(f.action);

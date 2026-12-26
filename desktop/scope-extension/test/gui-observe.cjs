@@ -274,7 +274,9 @@ test('the halting debugger offers to close observation when the service reports 
     };
     const props = { project: project({ chip: { id: 'STM32F103C8Tx' } }), source, reveal: async () => {}, explain: async () => {},
         releaseObservation: async () => { released++; } };
-    const c = component('browser/nodu-debug-pane.js', 'DebugPane', props, {});
+    const c = component('browser/nodu-debug-pane.js', 'DebugPane', props, {
+        './nodu-debug-view': require('../lib/browser/nodu-debug-view'),
+    });
     c.render(); await c.flush(2);
     c.button('连接并暂停').props.onClick(); await c.flush();
     assert.ok(c.find(n => n.props?.role === 'alert' && c.text(n).includes('请先关闭实时观测')));

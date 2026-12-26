@@ -4,7 +4,7 @@ import type { ArduinoMaintenance, ArduinoStorage, ArduinoStorageChip } from '../
 import type { NoduArduinoModel } from './nodu-arduino-model';
 import '../../style/arduino-storage.css';
 
-interface Props { model: Pick<NoduArduinoModel, 'service' | 'onDidOutput'>; visible: boolean; choosePack(): Promise<string | undefined> }
+interface Props { model: Pick<NoduArduinoModel, 'service' | 'onDidOutput' | 'maintenanceCompleted'>; visible: boolean; choosePack(): Promise<string | undefined> }
 const chipNames = { esp32c3: 'ESP32-C3', esp32s3: 'ESP32-S3' };
 const stateNames = { ready: '已就绪', unverified: '待校验', absent: '未安装' };
 const resources = {
@@ -48,6 +48,7 @@ export function ArduinoStoragePanel({ model, visible, choosePack }: Props): Reac
             active.current = action.operationId;
             try {
                 const result = await model.service.maintain(action);
+                if (owner.current === token) { await model.maintenanceCompleted(action); }
                 summary = action.kind === 'import' ? '离线包已导入，可以准备所需芯片。'
                     : action.kind === 'clean' ? '已清理 ' + storageBytes(result.removed) + ' 编译缓存。'
                     : chipNames[action.chip] + ' 已就绪。' + (result.repaired ? '已修复 ' + result.repaired + ' 个文件。' : '');

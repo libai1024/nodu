@@ -12,7 +12,8 @@ async function panel(t, visible = true) {
     const service = { storage: async () => { ++reads; return data; },
         maintain: async action => { actions.push(action); return { removed: 4096, repaired: 0 }; },
         cancel: async id => { cancellations.push(id); } };
-    const model = { service, onDidOutput(fn) { output = fn; return { dispose() { disposed = true; } }; } };
+    const completed = [];
+    const model = { service, async maintenanceCompleted(action) { completed.push(action); }, onDidOutput(fn) { output = fn; return { dispose() { disposed = true; } }; } };
     const props = { model, visible };
     const c = component('browser/nodu-arduino-storage.js', 'ArduinoStoragePanel', props, stubs);
     c.render(); await c.flush(2);
@@ -21,7 +22,7 @@ async function panel(t, visible = true) {
         node.props.onClick({ currentTarget: { focus() {} } }); c.render();
     };
     t.after(() => { if (!disposed) c.unmount(); });
-    return { c, click, props, actions, cancellations, data, service, output, get reads() { return reads; }, get disposed() { return disposed; } };
+    return { c, click, props, actions, completed, cancellations, data, service, output, get reads() { return reads; }, get disposed() { return disposed; } };
 }
 
 test('storage is lazy and only the confirmed preview can remove files', async t => {
@@ -90,6 +91,7 @@ test('only the base package offers local import, requires confirmation and refre
     p.data.bundle = 'available'; p.data.pack.installed = true;
     p.click('确认导入 ESP32 离线包'); await p.c.flush();
     assert.equal(p.actions[0].kind, 'import'); assert.equal(p.actions[0].file, '/user/离线文档/ESP32.zip');
+    assert.deepEqual(p.completed, p.actions);
     assert.match(p.c.text(), /离线包已导入/); assert.ok(p.c.button('重新导入…'));
     assert.equal(p.c.button('准备 ESP32-C3').props.disabled, false);
 });

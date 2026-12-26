@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import * as React from '@theia/core/shared/react';
 import { NoduArduinoModel } from './nodu-arduino-model';
+import { ARDUINO_COMMANDS } from '../common/nodu-arduino-protocol';
 import { espRuntime } from '../common/nodu-serial-samples';
 import { NoduSelect } from './nodu-select';
 import { FrameworkMark } from './nodu-project-icon';
@@ -8,7 +9,9 @@ import { ARDUINO_SIMULATION_PROFILES, arduinoSimulationConfigurationError } from
 import '../../style/arduino.css';
 
 /** Arduino uses the same device popover and compact rows as the other targets. */
-export function NoduArduinoDevicePanel({ model, open }: { model: NoduArduinoModel; open: boolean; exec(id: string): void }): React.ReactElement {
+export function NoduArduinoDevicePanel({ model, open, exec, storage }: {
+    model: NoduArduinoModel; open: boolean; exec(id: string): void; storage(anchor: HTMLElement): void;
+}): React.ReactElement {
     const path = model.path, project = model.project;
     React.useEffect(() => {
         if (!open || !path) { return; }
@@ -25,13 +28,20 @@ export function NoduArduinoDevicePanel({ model, open }: { model: NoduArduinoMode
     const options = Object.fromEntries(model.options.map(o => [o.id, o.value]));
     const c3 = project?.chip === 'esp32c3', op = model.lastOperation;
     const build = model.embedded.lastBuild?.receipt;
-    const runtime = build?.elfSha256 && op?.buildId === build.buildId && op.writeOutcome === 'toolSucceeded' &&
+    const runtime = build?.buildId && build.elfSha256 && op?.buildId === build.buildId && op.writeOutcome === 'toolSucceeded' &&
         model.embedded.monitor.open && model.embedded.monitor.state === 'open' && model.embedded.monitor.port === (op.port || op.uploadPort)
         ? espRuntime(model.embedded.monitorLines, op.createdAt, build.elfSha256) : undefined;
     const ports = model.ports.map(port => ({ value: port.path, label: port.path.replace(/^\/dev\//, ''), detail: port.label }));
     if (model.selectedPort && !ports.some(port => port.value === model.selectedPort)) { ports.unshift({ value: model.selectedPort, label: `${model.selectedPort.replace(/^\/dev\//, '')}（未连接）`, detail: '' }); }
     return <div className="nodu-c-device-compact nodu-arduino-device">
         <div className="nodu-c-compact-heading"><strong className="nodu-arduino-framework"><FrameworkMark framework="arduino"/>Arduino</strong><button className="scope-action scope-toolbar-icon" aria-label="刷新开发板与串口" title="刷新" disabled={locked} onClick={() => void model.refresh()}><i className={`codicon codicon-${model.loading ? 'loading codicon-modifier-spin' : 'refresh'}`} aria-hidden="true"/></button></div>
+        {project && !project.ready && !model.loading && <div className="nodu-arduino-setup" role="status">
+            {project.missingPack ? <>
+                <span>编译与补全需要离线包 <code>{project.missingPack}</code></span>
+                <button className="theia-button secondary" disabled={locked} onClick={event => storage(event.currentTarget)}>打开 Arduino 存储</button>
+            </> : <button className="theia-button secondary" disabled={locked} onClick={() => exec(ARDUINO_COMMANDS.prepare)}>
+                准备 {c3 ? 'ESP32-C3' : 'ESP32-S3'} 工具链</button>}
+        </div>}
         <div className="nodu-c-compact-row"><label htmlFor="nodu-arduino-board">开发板</label><NoduSelect id="nodu-arduino-board" aria-label="开发板" value={fqbn} options={boards} disabled={locked || !project} onChange={value => void model.configure({ fqbn: value })}/></div>
         <div className="nodu-c-compact-row"><label htmlFor="nodu-arduino-port">串口</label><NoduSelect id="nodu-arduino-port" aria-label="烧录串口" value={model.selectedPort} options={[{ value: '', label: '选择串口' }, ...ports]} disabled={locked} onChange={value => void model.configure({ port: value })}/></div>
         {project && <div className="nodu-c-compact-row"><label htmlFor="nodu-log-port">日志串口</label>
@@ -51,7 +61,8 @@ export function NoduArduinoDevicePanel({ model, open }: { model: NoduArduinoMode
             </details>
             {model.embedded.lastBuild?.capacity && Object.entries(model.embedded.lastBuild.capacity).map(([key, v]) =>
                 <span key={key}>{key === 'FLASH' ? '应用分区' : '静态 RAM'}　{v.used.toLocaleString()} / {v.size.toLocaleString()} B · {v.percent}% · 剩余 {(v.size - v.used).toLocaleString()} B</span>)}
-            {build && <span title={build.elfSha256}>本次构建 {build.buildId.slice(0, 8)} · {build.configuration.split(':')[2]}</span>}
+            {build?.buildId && <span title={build.elfSha256}>本次构建 {build.buildId.slice(0, 8)}
+                {build.configuration?.split(':')[2] && ' · ' + build.configuration.split(':')[2]}</span>}
             {runtime && <strong>{runtime.matches ? '串口固件标记与本次构建一致' : '串口固件标记不符，请核对端口和目标板'}</strong>}
             {runtime?.matches && runtime.memory && <span>运行时 Flash {runtime.memory.flash.toLocaleString()} B · PSRAM {runtime.memory.psram.toLocaleString()} B · 空闲堆 {runtime.memory.heap.toLocaleString()} B</span>}
             <button className="theia-button secondary" disabled={locked} onClick={() => void model.refreshOperation()}>查询最近烧录</button>

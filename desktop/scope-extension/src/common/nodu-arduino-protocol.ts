@@ -8,7 +8,7 @@ export const ARDUINO_COMMANDS = { build: 'nodu.arduino.build', upload: 'nodu.ard
 export interface ArduinoMonitorConfig { baud: number; encoding: 'utf-8' | 'gbk'; port?: string }
 export interface ArduinoProjectInfo {
     path: string; profile: string; fqbn: string; boardName: string; chip: string; coreVersion: string;
-    monitor: ArduinoMonitorConfig; port?: string; identity?: ArduinoPort; ready: boolean;
+    monitor: ArduinoMonitorConfig; port?: string; identity?: ArduinoPort; ready: boolean; missingPack?: string;
 }
 export interface ArduinoBoard { fqbn: string; name: string; chip: string }
 export interface ArduinoBoardOption { id: string; label: string; value: string; values: { value: string; label: string }[] }

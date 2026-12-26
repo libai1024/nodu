@@ -3,6 +3,7 @@ import { inject, injectable, postConstruct } from '@theia/core/shared/inversify'
 import { Emitter } from '@theia/core/lib/common';
 import { WebSocketConnectionProvider } from '@theia/core/lib/browser/messaging/ws-connection-provider';
 import { ArduinoBoard, ArduinoBoardOption, ArduinoClient, ArduinoConfigureRequest, ArduinoEvent, ArduinoPort, ArduinoProjectInfo, NODU_ARDUINO_PATH, NoduArduinoService } from '../common/nodu-arduino-protocol';
+import type { ArduinoMaintenance } from '../common/nodu-arduino-storage-protocol';
 import { NoduEmbeddedModel } from './nodu-embedded-model';
 import { preferredArduinoUartPort } from '../common/nodu-arduino-ports';
 
@@ -102,6 +103,20 @@ export class NoduArduinoModel implements ArduinoClient {
         } catch (cause) { if (current()) { this.error = cause instanceof Error ? cause.message : String(cause); } }
         finally { if (current()) { this.loading = false; await this.reconcile(this.ports); this.fire(); this.embedded.fire(); await this.selectDefaultUart(); } }
     }
+    async maintenanceCompleted(action: ArduinoMaintenance): Promise<void> {
+        if (!this.path || !this.project || this.project.path !== this.path || action.kind === 'clean') { return; }
+        if (action.kind === 'import') {
+            if (this.project.missingPack) {
+                this.project = { ...this.project, ready: false, missingPack: undefined };
+                this.error = ''; this.fire();
+            }
+            return; // Only explicit preparation or a build may expand an imported compiler.
+        }
+        if (this.project.chip === action.chip && !this.busy) {
+            ++this.libraryRevision;
+            await this.refresh();
+        }
+    }
     async refreshPorts(): Promise<void> {
         const generation = this.generation, path = this.path;
         if (!path) { return; }
@@ -141,7 +156,8 @@ export class NoduArduinoModel implements ArduinoClient {
         try {
             const project = await this.service.configure({ path, ...change, ...(change.port ? { identity: this.ports.find(p => p.path === change.port) } : {}) });
             if (!current()) { return false; }
-            this.project = project;
+            this.project = this.project?.missingPack
+                ? { ...project, ready: false, missingPack: this.project.missingPack } : project;
             if (change.port !== undefined) this.pinned = this.ports.find(p => p.path === change.port);
             if (change.fqbn || change.options) { this.embedded.setDiagnostics([]); this.embedded.lastBuild = undefined; this.buildToken = undefined; this.builtRevision = -1; this.simulationReady = false; this.simulationError = ''; this.embedded.sourceChanged(path + '/sketch.yaml', true); }
             await this.embedded.applyArduinoMonitorSettings(project.monitor, project.port);

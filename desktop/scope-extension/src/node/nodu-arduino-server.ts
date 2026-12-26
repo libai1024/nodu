@@ -18,7 +18,7 @@ import { arduinoResources } from './nodu-arduino-paths';
 import { bundledEnvironmentIdentity, arduinoEnvironmentScope, arduinoReady, ArduinoEnvironmentScope, rememberArduinoEnvironment } from './nodu-arduino-environment-cache';
 import { ArduinoTarget, isArduinoTarget, planArduinoTarget } from './nodu-arduino-target';
 import type { ArduinoMaintenance, ArduinoMaintenanceResult, ArduinoStorage } from '../common/nodu-arduino-storage-protocol';
-import { importArduinoPack } from './nodu-arduino-pack';
+import { importArduinoPack, MissingArduinoPack } from './nodu-arduino-pack';
 import { arduinoStorage, clearArduinoCache } from './nodu-arduino-storage';
 import { changedArduinoTools, damagedArduinoTools, restoreArduinoTools } from './nodu-arduino-repair';
 import { lockArduinoHome } from './nodu-arduino-lock';
@@ -143,7 +143,13 @@ export class NoduArduinoServer implements NoduArduinoService {
         signal?.throwIfAborted();
         const project = await readArduinoProject(path);
         signal?.throwIfAborted();
-        await this.initializeBundledEnvironment(path, operationId, project.chip, signal);
+        try { await this.initializeBundledEnvironment(path, operationId, project.chip, signal); }
+        catch (error) {
+            signal?.throwIfAborted();
+            if (!(error instanceof MissingArduinoPack)) { throw error; }
+            // Board metadata and the user's settings are available without the optional compilers.
+            return { ...await inspectArduinoProject(this.directory(), path), ready: false, missingPack: error.filename };
+        }
         signal?.throwIfAborted();
         return inspectArduinoProject(this.directory(), path);
     }

@@ -6,6 +6,12 @@ import { isAbsolute, join } from 'node:path';
 import { checkedArduinoFile, digest, repair } from './nodu-arduino-files';
 import type { ArduinoOfflineFile, ArduinoOfflineManifest } from './nodu-arduino-offline';
 
+export class MissingArduinoPack extends Error {
+    constructor(readonly filename: string) {
+        super('请在设置的 Arduino 存储中导入 ' + filename + '，再准备 ESP32 工具。');
+    }
+}
+
 interface PackIndex {
     schema: 1; version: string; host: string; name: string; size: number; sha256: string; manifestSha256: string;
     entries: { path: string; start: number }[];

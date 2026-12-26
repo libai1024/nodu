@@ -56,3 +56,6 @@
 .nodu-esp-inspector textarea { display: block; width: 100%; box-sizing: border-box; background: var(--theia-input-background); color: var(--theia-input-foreground); font-family: var(--theia-code-font-family); }
 .nodu-esp-inspector svg { width: 100%; display: block; height: 76px; border-bottom: 1px solid var(--theia-panel-border); }
 .nodu-esp-inspector [role=alert] { color: var(--theia-errorForeground); }
+.nodu-arduino-setup { display: grid; gap: 6px; margin-block: 8px; line-height: 1.5; color: var(--theia-descriptionForeground); }
+.nodu-arduino-setup code { overflow-wrap: anywhere; color: var(--theia-foreground); }
+.nodu-arduino-setup button { justify-self: start; }

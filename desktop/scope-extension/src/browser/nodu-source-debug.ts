@@ -139,7 +139,8 @@ export class NoduSourceDebug {
         const { sessionId, pauseId } = this.state;
         const result = await this.model.call<T>('workbench', { ...args, path, action, sessionId,
             pauseId: this.paused && action !== 'debug.stop' ? pauseId : undefined });
-        if (this.model.project?.path !== path || (['debug.stack', 'debug.locals', 'debug.watch', 'debug.memory', 'debug.fault', 'debug.registers', 'debug.setBreakpoints'].includes(action)
+        if (this.model.project?.path !== path || (action === 'debug.peripherals' && sessionId !== this.state.sessionId)
+            || (['debug.stack', 'debug.cpuRegisters', 'debug.locals', 'debug.watch', 'debug.memory', 'debug.fault', 'debug.registers', 'debug.setBreakpoints'].includes(action)
             && sessionId && (sessionId !== this.state.sessionId || (pauseId !== this.state.pauseId || !this.paused)))) {
             throw new Error('调试现场已变化。');
         }
