@@ -17,8 +17,8 @@ interface Package { name: string; platforms: Platform[]; tools: (Tool & { system
 export interface ArduinoTargetPlan extends ArduinoStaging { targets: ArduinoTarget[] }
 
 // CLI 1.5.1 merges tools by packager/name/version and keeps the *first*
-// archive for each host. Its signed default index already lists both full
-// Windows compilers. A pruned archive must have its own profile version.
+// archive for each host. Pruned compilers need a distinct profile version
+// so the CLI cannot select the original archives in its default index.
 export const slimCompilerVersion = '2601.0.0-nodu.1';
 export function arduinoProfileToolVersion(manifest: ArduinoOfflineManifest, name: string, version: string): string {
     const id = 'esp32:' + name + '@' + version;
@@ -26,7 +26,7 @@ export function arduinoProfileToolVersion(manifest: ArduinoOfflineManifest, name
     if (!slim) { return version; }
     const archive = manifest.components?.find(item => item.id === id)?.archive;
     const file = manifest.files.find(item => item.kind === 'package' && item.path === archive);
-    if (manifest.host !== 'win32-x64' || version !== '2601' || !['esp-rv32', 'esp-x32'].includes(name)
+    if (!['win32-x64', 'darwin-arm64'].includes(manifest.host) || version !== '2601' || !['esp-rv32', 'esp-x32'].includes(name)
         || !file || slim.slimmedSha256 !== file.sha256 || slim.slimmedSize !== file.size) {
         throw new Error('Arduino 裁剪工具与离线清单不匹配，请修复 Nodu 安装（' + id + '）。');
     }

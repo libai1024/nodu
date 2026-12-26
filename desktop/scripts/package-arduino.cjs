@@ -83,6 +83,15 @@ function planPackages(indices, host) {
 function verifyPlan(plan, host, slimmedPackages = {}) {
     const locked = require('./arduino-release.lock.json').hosts[host];
     if (!locked) { throw new Error('Arduino 官方资源锁与依赖闭包不一致'); }
+    const scope = require('./arduino-compiler-scope.json');
+    if (!slimmedPackages || typeof slimmedPackages !== 'object' || Array.isArray(slimmedPackages)) {
+        throw new Error('Arduino 裁剪记录无效');
+    }
+    const ids = Object.keys(slimmedPackages);
+    if (ids.length && (ids.length !== Object.keys(scope).length
+        || ids.some(id => !Object.hasOwn(scope, id) || !plan.records.some(item => item.id === id)))) {
+        throw new Error('Arduino 裁剪范围与当前主机不匹配');
+    }
     const activeLockedCount = Object.keys(locked).filter(id => !UNOPENED_ESP32_TOOLS.has(id.split('@')[0])).length;
     if (activeLockedCount !== plan.records.length || new Set(plan.records.map(item => item.id)).size !== plan.records.length) {
         throw new Error('Arduino 官方资源锁与依赖闭包不一致');
@@ -94,15 +103,36 @@ function verifyPlan(plan, host, slimmedPackages = {}) {
         }
         const assetSha = asset.checksum.replace(/^SHA-256:/, '').toLowerCase();
         const assetSize = Number(asset.size);
-        const slim = slimmedPackages?.[asset.id];
         const exactMatch = record.size === assetSize && record.sha256 === assetSha;
-        const slimMatch = slim && slim.upstreamSha256 === record.sha256 && slim.upstreamSize === record.size
-            && slim.slimmedSha256 === assetSha && slim.slimmedSize === assetSize
-            && Array.isArray(slim.prunedPrefixes) && slim.prunedPrefixes.length > 0;
-        if (!exactMatch && !slimMatch) {
+        if (Object.hasOwn(slimmedPackages, asset.id)) {
+            const slim = slimmedPackages[asset.id], approved = scope[asset.id][host];
+            // The existing Windows distribution also updates its Espressif index.
+            // On Apple Silicon the original index stays intact.
+            if (!approved || slim?.upstreamSha256 !== record.sha256 || slim.upstreamSize !== record.size
+                || slim.slimmedSha256 !== approved.sha256 || slim.slimmedSize !== approved.size
+                || JSON.stringify(slim.prunedPrefixes) !== JSON.stringify(scope[asset.id].prunedPrefixes)
+                || (host === 'win32-x64' ? assetSha !== approved.sha256 || assetSize !== approved.size : !exactMatch)) {
+                throw new Error(`Arduino 裁剪归档与已核对内容不符：${asset.id}`);
+            }
+        } else if (!exactMatch) {
             throw new Error(`Arduino 官方资源锁不匹配：${asset.id}`);
         }
     }
+}
+
+function installProfile(plan, slimmedPackages = {}) {
+    const pkg = { ...plan.packager, platforms: [plan.platform] };
+    if (Object.keys(slimmedPackages).length) {
+        pkg.tools = pkg.tools.map(tool => {
+            const id = `${pkg.name}:${tool.name}@${tool.version}`;
+            const slim = slimmedPackages[id];
+            if (!slim) return tool;
+            const archive = plan.records.find(item => item.id === id).archiveFileName;
+            return { ...tool, systems: tool.systems.map(system => system.archiveFileName !== archive ? system
+                : { ...system, size: String(slim.slimmedSize), checksum: 'SHA-256:' + slim.slimmedSha256 }) };
+        });
+    }
+    return { packages: [pkg], IsTrusted: false, version: 2 };
 }
 
 const OFFER_PATH = 'sources/CORRESPONDING-SOURCES.json';
@@ -200,11 +230,13 @@ function validateBundle(root, expectedHost, { allowUnreleased = false } = {}) {
         return JSON.parse(fs.readFileSync(path.join(root, record.path), 'utf8'));
     };
     const plan = planPackages({ esp32: readIndex('package_esp32_index.json'), arduino: readIndex('package_index.json') }, expectedHost);
-    verifyPlan(plan, expectedHost, manifest.slimmedPackages || {});
+    verifyPlan(plan, expectedHost, manifest.slimmedPackages);
     readIndex('library_index.json');
     for (const asset of plan.records) {
         const record = byTarget(`downloads/packages/${asset.archiveFileName}`);
-        if (!record || record.sha256 !== asset.checksum.replace(/^SHA-256:/, '').toLowerCase() || record.size !== Number(asset.size)) {
+        const slim = manifest.slimmedPackages?.[asset.id];
+        if (!record || record.sha256 !== (slim?.slimmedSha256 ?? asset.checksum.replace(/^SHA-256:/, '').toLowerCase())
+            || record.size !== (slim?.slimmedSize ?? Number(asset.size))) {
             throw new Error(`Arduino 离线资源缺少或不匹配 ${asset.id}`);
         }
     }
@@ -218,6 +250,12 @@ function validateBundle(root, expectedHost, { allowUnreleased = false } = {}) {
     if (!cli || cli.kind !== 'cli' || cli.sha256 !== cliAsset.sha256) { throw new Error('Arduino 离线资源缺少固定版本 CLI'); }
     for (const file of ['boards.txt', 'platform.txt', 'installed.json']) {
         if (!byTarget(`data/internal/${PROFILE_ID}/${file}`)) { throw new Error(`Arduino 离线资源缺少 profile Core ${file}`); }
+    }
+    if (manifest.slimmedPackages) {
+        const installed = readIndex(`internal/${PROFILE_ID}/installed.json`);
+        if (JSON.stringify(installed) !== JSON.stringify(installProfile(plan, manifest.slimmedPackages))) {
+            throw new Error('Arduino 裁剪编译器与 installed.json 不匹配');
+        }
     }
     const externalOffer = manifest.sourceDelivery === 'external-offer';
     const sourcePool = new Map(manifest.files.filter(r => ['source', 'license'].includes(r.kind)).map(r => [r.path, r]));
@@ -363,4 +401,4 @@ function refreshManifests(appPath) {
     }
     visit(appPath);
 }
-module.exports = { CORE_VERSION, CLI_VERSION, INDEX_URL, CORRESPONDING_SOURCES_URL, PROFILE_ID, NATIVE_CTAGS_OVERRIDE, BUILTINS, UNOPENED_ESP32_TOOLS, HOSTS, sha256File, relativePath, verifyFile, planPackages, verifyPlan, validateBundle, bundleSource, copyBundle, refreshManifests };
+module.exports = { CORE_VERSION, CLI_VERSION, INDEX_URL, CORRESPONDING_SOURCES_URL, PROFILE_ID, NATIVE_CTAGS_OVERRIDE, BUILTINS, UNOPENED_ESP32_TOOLS, HOSTS, sha256File, relativePath, verifyFile, planPackages, verifyPlan, installProfile, validateBundle, bundleSource, copyBundle, refreshManifests };

@@ -269,6 +269,10 @@ async function worker() {
         const compiler = currentChip === 'esp32c3' ? 'riscv32-esp-elf-g++' : 'xtensa-esp32s3-elf-g++';
         const folders = (await fs.readdir(internal)).filter(name => name.startsWith(prefix));
         assert.equal(folders.length, 1);
+        if (manifest.slimmedPackages) {
+            assert.match(folders[0], /_2601[.]0[.]0-nodu[.]1_/);
+            assert.equal(await fs.lstat(path.join(internal, folders[0], 'picolibc')).catch(e => e.code), 'ENOENT');
+        }
         const binary = path.join(internal, folders[0], 'bin', compiler);
         const digest = sha(await fs.readFile(binary));
         await fs.rename(binary, path.join(root, 'removed-g++'));

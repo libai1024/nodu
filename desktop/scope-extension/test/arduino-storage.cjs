@@ -122,15 +122,18 @@ async function fixture(t, grouped = false) {
     return { dir, home, source, request, compiler, seen, staged, start, offline: { root, manifest }, copies: () => [existsSync(archive), existsSync(cliCopy)] };
 }
 
-test('slim Windows compilers cannot collide with the upstream 2601 archives in the signed default index', async t => {
+for (const platform of ['win32-x64', 'darwin-arm64']) {
+    test(`slim ${platform} compilers cannot collide with upstream 2601 in the default index`, t => checkSlim(t, platform));
+}
+
+async function checkSlim(t, platform) {
     const { planArduinoTarget } = require('../lib/node/nodu-arduino-target');
     const { damagedArduinoTools } = require('../lib/node/nodu-arduino-repair');
     const { home, offline } = await fixture(t, true), { manifest, root } = offline;
-    const windows = 'win32-x64';
-    if (host !== windows) await fs.rename(join(root, host), join(root, windows));
-    manifest.host = windows;
+    if (host !== platform) await fs.rename(join(root, host), join(root, platform));
+    manifest.host = platform;
     const record = manifest.files.find(f => f.path.endsWith('/installed.json'));
-    const source = join(root, windows, record.path), json = JSON.parse(await fs.readFile(source, 'utf8'));
+    const source = join(root, platform, record.path), json = JSON.parse(await fs.readFile(source, 'utf8'));
     const pack = json.packages[0], compilers = ['esp-rv32', 'esp-x32'];
     for (const entry of [...pack.tools, ...pack.platforms[0].toolsDependencies]) {
         if (compilers.includes(entry.name)) entry.version = '2601';
@@ -145,6 +148,8 @@ test('slim Windows compilers cannot collide with the upstream 2601 archives in t
         const file = manifest.files.find(f => f.path === component.archive);
         manifest.slimmedPackages[component.id] = { slimmedSize: file.size, slimmedSha256: file.sha256 };
     }
+    const { arduinoProfileToolVersion } = require('../lib/node/nodu-arduino-target');
+    assert.throws(() => arduinoProfileToolVersion({ ...manifest, host: 'linux-arm64' }, compilers[0], '2601'), /裁剪工具/);
     const inputs = structuredClone(manifest);
     for (const [chip, other] of [['esp32c3', 'esp32s3'], ['esp32s3', 'esp32c3']]) {
         const plan = await planArduinoTarget(offline, chip, [other]);
@@ -170,7 +175,7 @@ test('slim Windows compilers cannot collide with the upstream 2601 archives in t
     delete manifest.slimmedPackages;
     const plain = await planArduinoTarget(offline, 'esp32c3', []);
     assert.equal(JSON.parse(plain.profile.bytes).packages[0].tools.find(t => t.name === 'esp-rv32').version, '2601');
-});
+}
 
 test('direct compile reclaims downloads, restart and bootstrap reuse tools, removing a compiler triggers offline repair', async t => {
     const f = await fixture(t), first = f.start();

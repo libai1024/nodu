@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 const packaging = require('./package-arduino.cjs');
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
-function fixture(t) {
+function fixture(t, compilerScope) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-arduino-package-')); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const cli = Buffer.from('fixture CLI'), filename = 'arduino-cli_1.5.1_macOS_ARM64.tar.gz';
     // Use the production validator with a fixture of the official asset table.
@@ -23,6 +23,7 @@ function fixture(t) {
     } };
     vm.runInNewContext(code, { module, exports: module.exports, __dirname, process, Buffer, require: id => {
         if (id === 'node:fs') return wrappedFs;
+        if (id === './arduino-compiler-scope.json' && compilerScope) return compilerScope;
         if (id === './arduino-release.lock.json') return assetLock;
         if (id === './arduino-release-sources.lock.json') return sourceLock;
         return require(id);
@@ -210,6 +211,55 @@ test('component selection cannot silently repeat one package or swap two archive
     [a.archive, b.archive] = [b.archive, a.archive];
     f.save();
     assert.throws(() => f.api.validateBundle(f.root, 'darwin-arm64'), /组件/);
+});
+test('resource preparation never consumes its input or replaces an unrelated directory', async t => {
+    const { bundleDestination, prepareBundle } = require('./prepare-arduino-release.cjs');
+    const f = fixture(t), host = 'darwin-arm64';
+    assert.throws(() => bundleDestination(f.root, host, [f.root]), /覆盖输入/);
+    assert.throws(() => bundleDestination(f.root, host, [path.join(f.root, 'data')]), /覆盖输入/);
+    assert.throws(() => bundleDestination(path.join(f.root, 'data'), host, []), /已有其他文件/);
+    assert.throws(() => bundleDestination(f.root, 'win32-x64', []), /已有其他文件/);
+    assert.equal(bundleDestination(f.root, host, []), f.root);
+    await assert.rejects(prepareBundle({ host: 'win32-x64', cacheHomes: [f.root], slimCompilers: true }), /仅支持/);
+});
+test('only the approved compiler derives a different profile, with the original index unchanged', t => {
+    const host = 'darwin-arm64', id = 'esp32:compiler@1', prefixes = ['compiler/unused/'];
+    const pin = { sha256: hash('thin'), size: 4 };
+    const f = fixture(t, { [id]: { prunedPrefixes: prefixes, [host]: pin } });
+    const change = { upstreamSize: 8, upstreamSha256: hash('compiler'), slimmedSize: 4, slimmedSha256: pin.sha256, prunedPrefixes: prefixes };
+    const index = JSON.stringify(f.indices);
+    f.manifest.slimmedPackages = { [id]: change };
+    function replace(target, bytes) {
+        const file = f.manifest.files.find(r => r.target === target);
+        fs.writeFileSync(path.join(f.root, file.path), bytes);
+        Object.assign(file, { size: Buffer.byteLength(bytes), sha256: hash(bytes) });
+        f.save();
+    }
+    const profile = f.api.installProfile(f.plan, f.manifest.slimmedPackages);
+    assert.equal(JSON.stringify(f.indices), index);
+    assert.equal(profile.packages[0].tools[0].systems[0].checksum, 'SHA-256:' + pin.sha256);
+    replace('downloads/packages/compiler.zip', 'thin');
+    const pathToProfile = 'data/internal/' + packaging.PROFILE_ID + '/installed.json';
+    replace(pathToProfile, JSON.stringify(profile));
+    assert.equal(f.api.validateBundle(f.root, host).releaseReady, true);
+    replace(pathToProfile, JSON.stringify(f.api.installProfile(f.plan)));
+    assert.throws(() => f.api.validateBundle(f.root, host), /installed.json/);
+    replace(pathToProfile, JSON.stringify(profile));
+    for (const delta of [{ slimmedSize: 8 }, { upstreamSha256: hash('foreign') }, { prunedPrefixes: ['compiler/'] }]) {
+        f.manifest.slimmedPackages = { [id]: { ...change, ...delta } }; f.save();
+        assert.throws(() => f.api.validateBundle(f.root, host), /裁剪/);
+    }
+    f.manifest.slimmedPackages = { [id]: { ...change, slimmedSha256: hash('evil') } };
+    replace('downloads/packages/compiler.zip', 'evil');
+    assert.throws(() => f.api.validateBundle(f.root, host), /裁剪/);
+});
+test('no self-declared or partial compiler scopes even when the original archives are intact', t => {
+    const f = fixture(t);
+    for (const invalid of [[], 'x', { 'esp32:esp-rv32@2601': {} }, { 'esp32:esp32@3.3.12': {} }]) {
+        f.manifest.slimmedPackages = invalid;
+        f.save();
+        assert.throws(() => f.api.validateBundle(f.root, 'darwin-arm64'), /裁剪/);
+    }
 });
 test('corrupt payload, wrong host, duplicate targets and path traversal are rejected', t => {
     const f = fixture(t); assert.throws(() => f.api.validateBundle(f.root, 'darwin-x64'), /主机不匹配/);

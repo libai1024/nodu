@@ -19,6 +19,7 @@ import io
 import json
 from pathlib import Path
 import shutil
+import tempfile
 import zipfile
 
 BUNDLE_PREFIX_IN_FULL_ZIP = "Nodu-win32-x64/resources/app/node_modules/@scope/studio-extension/resources/arduino/offline/win32-x64/"
@@ -40,26 +41,9 @@ UNOPENED_TOOLS = {
     ("arduino", "dfu-util"),
 }
 
-SLIM_COMPILER_RULES = {
-    "esp32:esp-rv32@2601": {
-        "file": "riscv32-esp-elf-14.2.0_20260121-x86_64-w64-mingw32.zip",
-        "pruned_prefixes": [
-            "riscv32-esp-elf/picolibc/",
-            "riscv32-esp-elf/riscv32-esp-elf/lib/rv32i_zicsr_zifencei/",
-            "riscv32-esp-elf/riscv32-esp-elf/lib/rv32imac_zicsr_zifencei/",
-            "riscv32-esp-elf/riscv32-esp-elf/lib/rv32imafc_zicsr_zifencei/",
-            "riscv32-esp-elf/riscv32-esp-elf/lib/rv32imafc_zicsr_zifencei_zba_zbb_zbc_zbs/",
-        ],
-    },
-    "esp32:esp-x32@2601": {
-        "file": "xtensa-esp-elf-14.2.0_20260121-x86_64-w64-mingw32.zip",
-        "pruned_prefixes": [
-            "xtensa-esp-elf/picolibc/",
-            "xtensa-esp-elf/xtensa-esp-elf/lib/esp32/",
-            "xtensa-esp-elf/xtensa-esp-elf/lib/esp32s2/",
-        ],
-    },
-}
+HERE = Path(__file__).resolve().parent
+UPSTREAM = json.loads((HERE / "arduino-release.lock.json").read_bytes())["hosts"]["win32-x64"]
+SCOPE = json.loads((HERE / "arduino-compiler-scope.json").read_bytes())
 
 
 def sha256_file(path: Path) -> str:
@@ -102,10 +86,17 @@ def main() -> None:
 
     full_zip = Path(args.full_zip)
     out_dir = Path(args.output)
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    if out_dir.is_symlink() or out_dir.exists():
+        parser.error("Use a new output directory for the Windows bundle")
+    out_dir.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out_dir.parent, prefix=".esp32-") as stage:
+        prepared = Path(stage) / "bundle"
+        prepared.mkdir()
+        prepare(full_zip, prepared)
+        prepared.rename(out_dir)
 
+
+def prepare(full_zip, out_dir):
     with zipfile.ZipFile(full_zip, "r") as outer:
         manifest = json.loads(outer.read(BUNDLE_PREFIX_IN_FULL_ZIP + "manifest.json").decode("utf-8"))
         esp_index_rec = next(f for f in manifest["files"] if f.get("target") == "data/package_esp32_index.json")
@@ -142,18 +133,24 @@ def main() -> None:
                 (s for host in ("x86_64-mingw32", "i686-mingw32") for s in tool["systems"] if s["host"] == host),
                 None,
             )
-            assert sys_entry is not None, f"Missing win32-x64 system entry for {packager_name}:{tool_name}@{ver}"
+            if sys_entry is None:
+                raise ValueError(f"Missing win32-x64 system entry for {packager_name}:{tool_name}@{ver}")
             active_archive_names.add(sys_entry["archiveFileName"])
 
         slimmed_packages = {}
-        slim_by_filename = {v["file"]: (k, v["pruned_prefixes"]) for k, v in SLIM_COMPILER_RULES.items()}
+        slim_by_filename = {UPSTREAM[k]["file"]: (k, v["prunedPrefixes"]) for k, v in SCOPE.items()}
 
         external_sources = []
         kept_files = []
 
+        seen = {"manifest.json"}
         for rec in manifest["files"]:
             kind = rec["kind"]
             rel_path = rec["path"]
+            if (any(token in ("", ".", "..") for token in rel_path.split("/"))
+                    or ":" in rel_path or "\\" in rel_path or rel_path.casefold() in seen):
+                raise ValueError(f"Invalid release file: {rel_path}")
+            seen.add(rel_path.casefold())
 
             if kind == "source":
                 external_sources.append(
@@ -177,10 +174,17 @@ def main() -> None:
                 if archive_name in slim_by_filename:
                     comp_id, pruned_prefixes = slim_by_filename[archive_name]
                     print(f"Slimming {archive_name} ({rec['size'] / 1048576:.1f} MiB)...", flush=True)
-                    raw_bytes = outer.read(BUNDLE_PREFIX_IN_FULL_ZIP + rel_path)
-                    assert len(raw_bytes) == rec["size"] and sha256_bytes(raw_bytes) == rec["sha256"]
+                    pin = UPSTREAM[comp_id]
+                    original = outer.getinfo(BUNDLE_PREFIX_IN_FULL_ZIP + rel_path)
+                    if original.file_size != pin["size"] or any(rec[k] != pin[k] for k in ("size", "sha256")):
+                        raise ValueError(f"Unexpected upstream compiler: {comp_id}")
+                    raw_bytes = outer.read(original)
+                    if sha256_bytes(raw_bytes) != pin["sha256"]:
+                        raise ValueError(f"Upstream checksum mismatch: {comp_id}")
                     dest_file = out_dir / rel_path
                     new_size, new_sha = slim_compiler_zip(raw_bytes, pruned_prefixes, dest_file)
+                    if SCOPE[comp_id]["win32-x64"] != {"sha256": new_sha, "size": new_size}:
+                        raise ValueError(f"Derived compiler differs from reviewed archive: {comp_id}")
                     print(f"  -> {new_size / 1048576:.1f} MiB (saved {(rec['size'] - new_size) / 1048576:.1f} MiB)", flush=True)
                     slimmed_packages[comp_id] = {
                         "upstreamSize": rec["size"],
@@ -208,8 +212,12 @@ def main() -> None:
             dest_file.parent.mkdir(parents=True, exist_ok=True)
             with outer.open(BUNDLE_PREFIX_IN_FULL_ZIP + rel_path) as src_s, dest_file.open("wb") as dst_s:
                 shutil.copyfileobj(src_s, dst_s, length=1024 * 1024)
-            assert dest_file.stat().st_size == rec["size"]
+            if dest_file.stat().st_size != rec["size"]:
+                raise ValueError(f"Unexpected bundle file length: {rel_path}")
             kept_files.append(dict(rec))
+
+    if slimmed_packages.keys() != SCOPE.keys():
+        raise ValueError("Incomplete compiler set")
 
     # Write updated package_esp32_index.json
     esp_index_bytes = (json.dumps(esp_index, indent=2) + "\n").encode("utf-8")

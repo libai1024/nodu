@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 const { pipeline } = require('node:stream/promises');
 const { parseArgs } = require('node:util');
 const yauzl = require('yauzl');
@@ -92,16 +93,45 @@ function walkFiles(root) {
     }
     walk(root); return result;
 }
-async function prepareBundle({ host = `${process.platform}-${process.arch}`, cacheHomes = [], indexHome, output, download: allowDownload = false, sourcesDir, nativeDir }) {
+function slimCompiler(file, component) {
+    const output = file + '.slim';
+    const report = JSON.parse(execFileSync('python3', ['-I', path.join(__dirname, 'slim-arduino-compilers.py'),
+        '--component', component, '--input', file, '--output', output], { encoding: 'utf8', timeout: 600_000 }));
+    fs.chmodSync(output, 0o644);
+    fs.renameSync(output, file);
+    return report;
+}
+function bundleDestination(output, host, inputs) {
+    const destination = path.resolve(output || path.join(desktop, '.tools/arduino-release', host));
+    if (fs.existsSync(destination)) {
+        if (!fs.lstatSync(destination).isDirectory()) throw new Error('Arduino 输出必须为独立目录');
+        const root = fs.realpathSync(destination);
+        for (const input of inputs.filter(Boolean)) {
+            if (!fs.existsSync(input)) continue;
+            const source = fs.realpathSync(input);
+            if (source === root || source.startsWith(root + path.sep)) throw new Error('Arduino 输出目录不能覆盖输入');
+        }
+        if (fs.readdirSync(destination).length) {
+            const previous = path.join(destination, 'manifest.json');
+            if (!fs.lstatSync(previous, { throwIfNoEntry: false })?.isFile()
+                || JSON.parse(fs.readFileSync(previous, 'utf8')).host !== host) {
+                throw new Error('Arduino 输出位置已有其他文件，请指定空目录');
+            }
+        }
+    }
+    return destination;
+}
+async function prepareBundle({ host = `${process.platform}-${process.arch}`, cacheHomes = [], indexHome, output, download: allowDownload = false, sourcesDir, nativeDir, slimCompilers = false }) {
     if (!cacheHomes.length) { throw new Error('请通过 --cache-home 提供已下载的官方索引和归档缓存'); }
+    if (slimCompilers && host !== 'darwin-arm64') { throw new Error('--slim-compilers 仅支持 darwin-arm64'); }
     const indexDir = path.join(indexHome || cacheHomes[0], 'data');
     const indices = { arduino: JSON.parse(fs.readFileSync(path.join(indexDir, 'package_index.json'), 'utf8')),
         esp32: JSON.parse(fs.readFileSync(path.join(indexDir, 'package_esp32_index.json'), 'utf8')) };
     const plan = planPackages(indices, host);
     verifyPlan(plan, host);
-    const destination = path.resolve(output || path.join(desktop, '.tools/arduino-release', host));
+    const destination = bundleDestination(output, host, [...cacheHomes, indexHome, sourcesDir, nativeDir]);
     const staging = `${destination}.${crypto.randomUUID()}.tmp`; fs.mkdirSync(staging, { recursive: true });
-    const files = [], components = [], sourceCoverage = [];
+    const files = [], components = [], sourceCoverage = [], slimmedPackages = {};
     try {
         for (const name of INDEX_FILES) {
             const target = `data/${name}`, file = path.join(staging, target); copyFile(path.join(indexDir, name), file);
@@ -120,6 +150,9 @@ async function prepareBundle({ host = `${process.platform}-${process.arch}`, cac
             if (!relativePath(asset.archiveFileName) || asset.archiveFileName.includes('/')) { throw new Error('索引归档文件名无效'); }
             const target = `downloads/packages/${asset.archiveFileName}`, file = path.join(staging, target);
             await getAsset({ url: asset.url, sha256: asset.checksum.replace(/^SHA-256:/, '').toLowerCase(), size: Number(asset.size) }, [path.join(destination, target), ...cacheHomes.map(home => path.join(home, target))], file, allowDownload);
+            if (slimCompilers && Object.hasOwn(require('./arduino-compiler-scope.json'), asset.id)) {
+                slimmedPackages[asset.id] = slimCompiler(file, asset.id);
+            }
             files.push(fileRecord(staging, file, { kind: 'package', target, url: asset.url })); components.push({ id: asset.id, archive: target, url: asset.url });
         }
         // Profile installation always redownloads indices in CLI 1.5.1 unless
@@ -127,7 +160,8 @@ async function prepareBundle({ host = `${process.platform}-${process.arch}`, cac
         // profile reference only; no producer paths or build caches enter it.
         const coreDir = path.join(staging, 'data/internal', PROFILE_ID);
         await extractCore(path.join(staging, 'downloads/packages', plan.platform.archiveFileName), coreDir);
-        fs.writeFileSync(path.join(coreDir, 'installed.json'), JSON.stringify({ packages: [{ ...plan.packager, platforms: [plan.platform] }], IsTrusted: false, version: 2 }, null, 2) + '\n');
+        verifyPlan(plan, host, slimmedPackages);
+        fs.writeFileSync(path.join(coreDir, 'installed.json'), JSON.stringify(packaging.installProfile(plan, slimmedPackages), null, 2) + '\n');
         for (const file of walkFiles(coreDir)) {
             files.push(fileRecord(staging, file, { kind: 'profile', target: path.relative(staging, file).split(path.sep).join('/'), mode: fs.statSync(file).mode & 0o111 ? 0o755 : 0o644 }));
         }
@@ -165,6 +199,7 @@ async function prepareBundle({ host = `${process.platform}-${process.arch}`, cac
         const manifest = { schemaVersion: 1, id: `arduino-esp32-${CORE_VERSION}-cli-${CLI_VERSION}-${host}`, host, cliVersion: CLI_VERSION, coreVersion: CORE_VERSION,
             profileId: PROFILE_ID, profileIdentity: `esp32:esp32@${CORE_VERSION} (${INDEX_URL})`,
             releaseReady: missingSources.length === 0 && !missingNative, missingSources, missingNative, components, sourceCoverage,
+            ...(slimCompilers ? { slimmedPackages } : {}),
             totalBytes: files.reduce((sum, file) => sum + file.size, 0), files: files.sort((a, b) => a.path.localeCompare(b.path)) };
         fs.writeFileSync(path.join(staging, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
         // Do not replace a valid local bundle with an unaudited release candidate.
@@ -177,8 +212,8 @@ async function prepareBundle({ host = `${process.platform}-${process.arch}`, cac
     } finally { fs.rmSync(staging, { recursive: true, force: true }); }
 }
 if (require.main === module) {
-    const { values } = parseArgs({ options: { host: { type: 'string' }, 'cache-home': { type: 'string', multiple: true }, 'index-home': { type: 'string' }, output: { type: 'string' }, download: { type: 'boolean' }, 'sources-dir': { type: 'string' }, 'native-dir': { type: 'string' }, help: { type: 'boolean' } } });
-    if (values.help) { console.log('prepare-arduino-release --cache-home <official-cache-home> [--index-home <home>] [--host darwin-arm64] [--download] [--sources-dir <dir>] [--native-dir <host-dir>] [--output <bundle>]'); }
-    else { prepareBundle({ host: values.host, cacheHomes: values['cache-home'] || [], indexHome: values['index-home'], output: values.output, download: values.download, sourcesDir: values['sources-dir'], nativeDir: values['native-dir'] }).then(result => console.log(JSON.stringify(result, null, 2))).catch(error => { console.error(error.message); process.exitCode = 1; }); }
+    const { values } = parseArgs({ options: { host: { type: 'string' }, 'cache-home': { type: 'string', multiple: true }, 'index-home': { type: 'string' }, output: { type: 'string' }, download: { type: 'boolean' }, 'sources-dir': { type: 'string' }, 'native-dir': { type: 'string' }, 'slim-compilers': { type: 'boolean' }, help: { type: 'boolean' } } });
+    if (values.help) { console.log('prepare-arduino-release --cache-home <official-cache-home> [--index-home <home>] [--host darwin-arm64] [--slim-compilers] [--download] [--sources-dir <dir>] [--native-dir <host-dir>] [--output <bundle>]'); }
+    else { prepareBundle({ host: values.host, cacheHomes: values['cache-home'] || [], indexHome: values['index-home'], output: values.output, download: values.download, sourcesDir: values['sources-dir'], nativeDir: values['native-dir'], slimCompilers: values['slim-compilers'] }).then(result => console.log(JSON.stringify(result, null, 2))).catch(error => { console.error(error.message); process.exitCode = 1; }); }
 }
-module.exports = { prepareBundle, extractCore, fileRecord, walkFiles, getAsset };
+module.exports = { bundleDestination, prepareBundle, extractCore, fileRecord, walkFiles, getAsset };
