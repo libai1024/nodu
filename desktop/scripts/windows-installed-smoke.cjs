@@ -150,6 +150,12 @@ async function exerciseArm(report) {
     arm.matchesReference = true;
     arm.projects = await inspectProjects(NoduEmbeddedServer, process.env.NODU_PROJECTS_DIR, toolkit);
     arm.sharedToolkitBytes = size(path.join(process.env.NODU_DACIR_HOME, 'toolkits'));
+    assert.equal(arm.projects.inPlace, true, 'Use the installed STM32 toolchain');
+    assert.equal(arm.sharedToolkitBytes, 0, 'No second copy of the toolkit after STM32 builds');
+    const checked = require('./package-stm32.cjs').validateToolkit(toolkit);
+    assert.equal(checked.builtinStorage, 'in-place');
+    assert.equal(digest(path.join(toolkit, 'toolkit.json')), arm.projects.digest);
+    assert.equal(size(toolkit), checked.totalBytes + fs.statSync(path.join(toolkit, 'toolkit.json')).size);
     arm.dataBytes = size(data);
     arm.totalBytes = report.installedBytes + arm.dataBytes;
     report.arm = arm;

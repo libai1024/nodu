@@ -13,6 +13,15 @@ function unusedWindowsLibrary(name) {
     return name.startsWith('arm-gnu/') && exclusions.some(prefix => name.startsWith(prefix));
 }
 
+// Called for directories as well as for files. Keep all parents of a selected
+// ABI without retaining the other variants below the same CPU directory.
+function skipDarwinLibrary(relative) {
+    if (/^(?:libstdc\+\+|libsupc\+\+|libgfortran|libcaf_single|finclude)/.test(relative.split('/').at(-1))) return true;
+    if (/^(?:arm|plugin|install-tools)(?:\/|$)/.test(relative)) return true;
+    if (!relative.startsWith('thumb/')) return false;
+    return !cortexM.some(dir => relative === dir || relative.startsWith(dir + '/') || dir.startsWith(relative + '/'));
+}
+
 function checkArmLibraries(manifest) {
     const windows = manifest.platform === 'win32';
     if (!windows && manifest.platform !== 'darwin') return;
@@ -43,4 +52,4 @@ function checkArmLibraries(manifest) {
         }
     }
 }
-module.exports = { checkArmLibraries, unusedWindowsLibrary };
+module.exports = { checkArmLibraries, unusedWindowsLibrary, skipDarwinLibrary };

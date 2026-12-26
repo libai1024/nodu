@@ -215,7 +215,7 @@ export class NoduEmbeddedServer implements NoduEmbeddedService, BackendApplicati
             if (hostPath !== undefined) { args = { ...args, hostPath }; }
         }
         const child = this.ensureSidecar();
-        // First use copies and verifies the bundled toolkit in the shared service.
+        // First use verifies all toolkit members, including any selected repair.
         // Keep ordinary port/monitor deadlines short once that startup has completed.
         if (!this.sidecarReady) { timeout = Math.max(timeout, 180_000); }
         const id = ++this.sequence;

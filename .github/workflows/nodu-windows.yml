@@ -71,8 +71,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $proc = Start-Process pwsh -ArgumentList '-NoProfile','-File','scripts/windows-native-build.ps1' -PassThru -WindowStyle Hidden
           "NATIVE_PID=$($proc.Id)" >> $env:GITHUB_ENV
-      - name: Test Unicode ZIP extraction and offline installer checks
-        run: node --test scripts/package-windows-installer.test.cjs scripts/windows-esp32-pack.test.cjs scripts/arduino-space.test.cjs
+      - name: Test Unicode extraction, offline installers and STM32 runtime selection
+        run: >-
+          node --test scripts/package-windows-installer.test.cjs scripts/windows-esp32-pack.test.cjs
+          scripts/arduino-space.test.cjs scripts/package-stm32.test.cjs scripts/stm32-arm-multilib.test.cjs
       - name: Exercise fresh Windows install and uninstall with a tiny portable fixture
         run: |
           $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Toolkit digest caching, integrity verification, project selection, and maintenance leases.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -11,7 +11,8 @@ use serde_json::Value;
 
 use crate::config::CoordinatorConfig;
 use crate::digest::{
-    SymlinkPolicy, copy_tree, core_digest, file_hash, is_lower_hex, read_json, tree_hash, uuid_v4,
+    SymlinkPolicy, copy_tree, core_digest, file_hash, is_lower_hex, read_json, sha256_hex,
+    tree_hash,
 };
 use crate::error::{CoordinatorError, RpcFailure};
 
@@ -69,15 +70,175 @@ impl FileStamp {
 }
 
 #[derive(Debug, Deserialize)]
-struct SeedToolkitManifest {
-    files: Vec<SeedToolkitFile>,
+#[serde(rename_all = "camelCase")]
+struct ToolkitManifest {
+    schema: Option<u64>,
+    id: Option<String>,
+    version: Option<String>,
+    profile: Option<String>,
+    platform: Option<String>,
+    host_arch: Option<String>,
+    builtin_storage: Option<String>,
+    source_delivery: Option<String>,
+    files: Vec<ToolkitFile>,
+    #[serde(skip)]
+    directories: Vec<PathBuf>,
 }
 
 #[derive(Debug, Deserialize)]
-struct SeedToolkitFile {
+struct ToolkitFile {
     path: String,
     size: u64,
     sha256: String,
+    #[serde(skip)]
+    stamp: Option<FileStamp>,
+}
+
+fn damaged_toolkit() -> RpcFailure {
+    RpcFailure::new("toolkitDigest", "工具包文件校验失败，请修复工具包后重试。")
+}
+
+fn invalid_manifest() -> RpcFailure {
+    RpcFailure::new("toolkitManifest", "所选工具包清单格式或平台无效。")
+}
+
+fn reject_links(meta: fs::Metadata) -> Result<fs::Metadata, RpcFailure> {
+    #[cfg(windows)]
+    let linked = {
+        use std::os::windows::fs::MetadataExt as _;
+        // Include junctions, which need not have the symlink file type.
+        meta.file_attributes() & 0x400 != 0
+    };
+    #[cfg(not(windows))]
+    let linked = meta.file_type().is_symlink();
+    if linked {
+        return Err(RpcFailure::new("toolkitPath", "工具包路径不能包含链接。"));
+    }
+    Ok(meta)
+}
+
+fn checked_metadata(path: &Path) -> Result<fs::Metadata, RpcFailure> {
+    reject_links(fs::symlink_metadata(path).map_err(|_| damaged_toolkit())?)
+}
+
+fn manifest_bytes(folder: &Path, digest: &str) -> Result<Vec<u8>, RpcFailure> {
+    let path = folder.join("toolkit.json");
+    if !checked_metadata(folder)?.is_dir() {
+        return Err(invalid_manifest());
+    }
+    let metadata = checked_metadata(&path)?;
+    if !metadata.is_file() || metadata.len() > 16 * 1024 * 1024 {
+        return Err(invalid_manifest());
+    }
+    let bytes = fs::read(&path).map_err(|_| damaged_toolkit())?;
+    if sha256_hex(&bytes) != digest {
+        return Err(RpcFailure::new("toolkitDigest", "工具包清单摘要不匹配。"));
+    }
+    Ok(bytes)
+}
+
+impl ToolkitManifest {
+    fn read(folder: &Path, digest: &str) -> Result<Self, RpcFailure> {
+        let bytes = manifest_bytes(folder, digest)?;
+        serde_json::from_slice(&bytes).map_err(|_| invalid_manifest())
+    }
+
+    fn packaged(&self) -> bool {
+        self.builtin_storage.as_deref() == Some("in-place")
+            && self.profile.as_deref() == Some("release")
+            && self.source_delivery.as_deref() == Some("external-offer")
+    }
+
+    fn validate_host(&self) -> Result<(), RpcFailure> {
+        let platform = host_node_platform();
+        let arch = host_node_arch();
+        let combined = format!("{platform}-{arch}");
+        let arch_ok = match self.host_arch.as_deref() {
+            None | Some("") => !self.packaged(),
+            Some("universal") => platform == "darwin" && matches!(arch, "arm64" | "x64"),
+            Some(value) => value == arch,
+        };
+        if self.schema != Some(1)
+            || self.id.as_deref() != Some("nodu-stm32-toolkit")
+            || self
+                .version
+                .as_deref()
+                .is_none_or(|s| s.trim().is_empty() || s.len() > 100)
+            || !self
+                .platform
+                .as_deref()
+                .is_some_and(|p| p == platform || p == combined)
+            || !arch_ok
+            || self.files.is_empty()
+        {
+            return Err(invalid_manifest());
+        }
+        Ok(())
+    }
+
+    /// Check names once, then keep the directory list for link checks on every request.
+    fn prepare(&mut self, origin: ToolkitOrigin) -> Result<(), RpcFailure> {
+        if origin == ToolkitOrigin::Selected || self.packaged() {
+            self.validate_host()?;
+        }
+        if self.files.len() > MAX_TOOLKIT_FILES {
+            return Err(invalid_manifest());
+        }
+        let mut names = HashSet::with_capacity(self.files.len());
+        let mut parents = HashSet::new();
+        let mut total = 0_u64;
+        for item in &self.files {
+            let name = &item.path;
+            if name.is_empty()
+                || name.contains(['\\', '\0', ':'])
+                || name
+                    .split('/')
+                    .any(|s| s.is_empty() || s == "." || s == "..")
+                || name.eq_ignore_ascii_case("toolkit.json")
+                || item.size > MAX_SAFE_JS_INTEGER
+                || !is_lower_hex(&item.sha256, 64)
+                || !names.insert(name.to_lowercase())
+            {
+                return Err(invalid_manifest());
+            }
+            total = total.saturating_add(item.size);
+            for parent in Path::new(name).ancestors().skip(1) {
+                if parent.as_os_str().is_empty() || !parents.insert(parent) {
+                    break;
+                }
+            }
+        }
+        if total > MAX_TOOLKIT_TOTAL_BYTES {
+            return Err(RpcFailure::new("toolkitManifest", "工具包超过大小限制。"));
+        }
+        // A parent must be checked before any of its descendants.
+        self.directories = parents.into_iter().map(Path::to_owned).collect();
+        self.directories.sort_unstable();
+        Ok(())
+    }
+
+    fn check_members(&mut self, folder: &Path) -> Result<(), RpcFailure> {
+        for dir in &self.directories {
+            if !checked_metadata(&folder.join(dir))?.is_dir() {
+                return Err(damaged_toolkit());
+            }
+        }
+        for item in &mut self.files {
+            let path = folder.join(&item.path);
+            let meta = checked_metadata(&path)?;
+            if !meta.is_file() || meta.len() != item.size {
+                return Err(damaged_toolkit());
+            }
+            let stamp = FileStamp::from_metadata(&meta);
+            if stamp.mtime_nanos == 0 || item.stamp.as_ref() != Some(&stamp) {
+                if file_hash(&path).map_err(RpcFailure::from)? != item.sha256 {
+                    return Err(damaged_toolkit());
+                }
+                item.stamp = Some(stamp);
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -94,14 +255,15 @@ pub(crate) struct ToolkitMaintenanceLease {
     pub(crate) expires_at: u64,
 }
 
-/// Active toolkit cache and integrity verification state (`service.cjs:22-44`).
+/// The digest remains the cross-client identity, even when the same files are
+/// read from an application installation or a previously repaired snapshot.
 #[derive(Debug)]
 pub(crate) struct ToolkitRuntime {
-    pub(crate) builtin_toolkit: PathBuf,
+    builtin_toolkit: PathBuf,
     pub(crate) current_toolkit: PathBuf,
     pub(crate) active_digest: String,
-    pub(crate) ready: bool,
-    checked: HashMap<String, FileStamp>,
+    origin: ToolkitOrigin,
+    checked: Option<ToolkitManifest>,
 }
 
 impl ToolkitRuntime {
@@ -110,101 +272,106 @@ impl ToolkitRuntime {
             builtin_toolkit: seed_toolkit.clone(),
             current_toolkit: seed_toolkit,
             active_digest: seed_digest,
-            ready: false,
-            checked: HashMap::new(),
+            origin: ToolkitOrigin::Builtin,
+            checked: None,
+        }
+    }
+
+    /// Prepare the replacement independently. A failure must not invalidate
+    /// the old toolkit, its running sidecar or the initial client handshake.
+    pub(crate) fn candidate(&self, digest: String, origin: ToolkitOrigin) -> Self {
+        Self {
+            origin,
+            ..Self::new(self.builtin_toolkit.clone(), digest)
         }
     }
 
     pub(crate) fn invalidate_ready(&mut self) {
-        self.ready = false;
-        self.checked.clear();
+        self.checked = None;
     }
 
-    /// Populates `<root>/toolkits/<digest>` on first use and verifies member stamps (`service.cjs:28-44`).
     pub(crate) fn ensure_shared_toolkit(&mut self, root: &Path) -> Result<(), RpcFailure> {
-        if self.ready {
-            return self.verify_ready_stamps();
-        }
-        let manifest_path = self.current_toolkit.join("toolkit.json");
-        let manifest: SeedToolkitManifest = read_json(&manifest_path).map_err(RpcFailure::from)?;
-        let digest = file_hash(&manifest_path).map_err(RpcFailure::from)?;
-        if digest != self.active_digest {
-            return Err(RpcFailure::internal("工具包版本已变化。"));
-        }
-        let cache = root.join("toolkits").join(&digest);
-        if !cache.join("toolkit.json").exists() {
-            let toolkits_dir = root.join("toolkits");
-            fs::create_dir_all(&toolkits_dir).map_err(|e| RpcFailure::internal(e.to_string()))?;
-            let staging = toolkits_dir.join(format!("{digest}.{}.tmp", uuid_v4()));
-            if let Err(err) = copy_tree(&self.current_toolkit, &staging, SymlinkPolicy::Dereference)
-                .and_then(|()| {
-                    fs::rename(&staging, &cache)
-                        .map_err(|e| CoordinatorError::io("rename toolkit cache", e))
-                })
-            {
-                let _ = fs::remove_dir_all(&staging);
-                if !cache.join("toolkit.json").exists() {
-                    return Err(RpcFailure::from(err));
-                }
-            }
-        }
-        for item in &manifest.files {
-            if is_unsafe_seed_member_path(&item.path) {
-                return Err(RpcFailure::internal(
-                    "共同工具包校验失败；请修复资源后继续。",
-                ));
-            }
-            let file = cache.join(&item.path);
-            let Ok(meta) = fs::metadata(&file) else {
-                return Err(RpcFailure::internal(
-                    "共同工具包校验失败；请修复资源后继续。",
-                ));
-            };
-            let Ok(actual_hash) = file_hash(&file) else {
-                return Err(RpcFailure::internal(
-                    "共同工具包校验失败；请修复资源后继续。",
-                ));
-            };
-            if meta.len() != item.size || actual_hash != item.sha256 {
-                return Err(RpcFailure::internal(
-                    "共同工具包校验失败；请修复资源后继续。",
-                ));
-            }
-        }
-        self.current_toolkit = cache;
-        self.ready = true;
-        self.verify_ready_stamps()
+        // The legacy service reports builtin seed failures as a plain Error.
+        // Keep the more specific codes for explicit project selections.
+        self.verify(root).map_err(|error| match self.origin {
+            ToolkitOrigin::Builtin => RpcFailure::internal(error.message()),
+            ToolkitOrigin::Selected => error,
+        })
     }
 
-    fn verify_ready_stamps(&mut self) -> Result<(), RpcFailure> {
-        let manifest_path = self.current_toolkit.join("toolkit.json");
-        let manifest: SeedToolkitManifest = read_json(&manifest_path).map_err(RpcFailure::from)?;
-        let current_digest = file_hash(&manifest_path).map_err(RpcFailure::from)?;
-        if current_digest != self.active_digest {
-            return Err(RpcFailure::internal("工具包锁已改变，请重新连接匹配版本。"));
-        }
-        for item in manifest.files {
-            let file = self.current_toolkit.join(&item.path);
-            let meta = fs::metadata(&file)
-                .map_err(|_| RpcFailure::internal("共同工具包已被修改，操作停止。"))?;
-            let stamp = FileStamp::from_metadata(&meta);
-            if self.checked.get(&item.path) != Some(&stamp) {
-                let actual_hash = file_hash(&file).map_err(RpcFailure::from)?;
-                if meta.len() != item.size || actual_hash != item.sha256 {
-                    return Err(RpcFailure::internal("共同工具包已被修改，操作停止。"));
+    fn verify(&mut self, root: &Path) -> Result<(), RpcFailure> {
+        let digest = &self.active_digest;
+        let snapshots = root.join("toolkits");
+        match snapshots.symlink_metadata() {
+            Ok(meta) => {
+                if !reject_links(meta)?.is_dir() {
+                    return Err(damaged_toolkit());
                 }
-                self.checked.insert(item.path, stamp);
             }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(CoordinatorError::io("stat toolkit snapshots", e).into()),
         }
+        if let Some(checked) = &mut self.checked {
+            manifest_bytes(&self.current_toolkit, digest)?;
+            return checked.check_members(&self.current_toolkit);
+        }
+        let cache = snapshots.join(digest);
+        let cached = match fs::symlink_metadata(&cache) {
+            Ok(_) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(CoordinatorError::io("stat toolkit snapshot", e).into()),
+        };
+        let (location, manifest) = if cached || self.origin == ToolkitOrigin::Selected {
+            if self.origin == ToolkitOrigin::Builtin {
+                manifest_bytes(&self.builtin_toolkit, digest)?;
+            }
+            let mut manifest = ToolkitManifest::read(&cache, digest)?;
+            manifest.prepare(self.origin)?;
+            manifest.check_members(&cache)?;
+            (cache, manifest)
+        } else {
+            let mut manifest = ToolkitManifest::read(&self.builtin_toolkit, digest)?;
+            manifest.prepare(self.origin)?;
+            if manifest.packaged() {
+                manifest.check_members(&self.builtin_toolkit)?;
+                (self.builtin_toolkit.clone(), manifest)
+            } else {
+                self.snapshot(&snapshots, &cache, &mut manifest)?;
+                (cache, manifest)
+            }
+        };
+        self.current_toolkit = location;
+        self.checked = Some(manifest);
         Ok(())
     }
-}
 
-fn is_unsafe_seed_member_path(path: &str) -> bool {
-    Path::new(path).is_absolute()
-        || path.starts_with('/')
-        || path.starts_with('\\')
-        || path.split(['/', '\\']).any(|seg| seg == "..")
+    /// Older distributions and mutable development seeds keep their private
+    /// snapshot. Only publish a fully verified directory on the same volume.
+    fn snapshot(
+        &self,
+        snapshots: &Path,
+        cache: &Path,
+        manifest: &mut ToolkitManifest,
+    ) -> Result<(), RpcFailure> {
+        fs::create_dir_all(snapshots)
+            .map_err(|e| CoordinatorError::io("create toolkit snapshots", e))?;
+        let staging = tempfile::Builder::new()
+            .prefix("toolkit-")
+            .tempdir_in(snapshots)
+            .map_err(|e| CoordinatorError::io("stage toolkit snapshot", e))?;
+        copy_tree(
+            &self.builtin_toolkit,
+            staging.path(),
+            SymlinkPolicy::Dereference,
+        )?;
+        manifest_bytes(staging.path(), &self.active_digest)?;
+        manifest.check_members(staging.path())?;
+        fs::rename(staging.path(), cache)
+            .map_err(|e| CoordinatorError::io("publish toolkit snapshot", e))?;
+        // The name no longer belongs to this operation after the rename.
+        let _ = staging.keep();
+        Ok(())
+    }
 }
 
 /// Maps the current Rust target OS to Node.js `process.platform`.
@@ -233,123 +400,6 @@ pub(crate) const fn host_node_arch() -> &'static str {
     } else {
         std::env::consts::ARCH
     }
-}
-
-/// Strictly validates a cached external toolkit directory (`service.cjs:74-95` `validateSelectedToolkit`).
-pub(crate) fn validate_selected_toolkit(
-    folder: &Path,
-    expected_digest: &str,
-) -> Result<(), RpcFailure> {
-    let manifest_file = folder.join("toolkit.json");
-    let folder_lstat = fs::symlink_metadata(folder)
-        .map_err(|e| RpcFailure::internal(format!("读取工具包目录失败：{e}")))?;
-    let manifest_lstat = fs::symlink_metadata(&manifest_file)
-        .map_err(|e| RpcFailure::internal(format!("读取工具包清单失败：{e}")))?;
-    if folder_lstat.file_type().is_symlink() || manifest_lstat.file_type().is_symlink() {
-        return Err(RpcFailure::new(
-            "toolkitPath",
-            "工具包目录和清单不能为符号链接。",
-        ));
-    }
-    let actual_manifest_digest = file_hash(&manifest_file).map_err(RpcFailure::from)?;
-    if actual_manifest_digest != expected_digest {
-        return Err(RpcFailure::new("toolkitDigest", "工具包清单摘要不匹配。"));
-    }
-    let manifest: Value = read_json(&manifest_file).map_err(RpcFailure::from)?;
-    let schema_ok = manifest.get("schema").and_then(Value::as_u64) == Some(1);
-    let id_ok = manifest.get("id").and_then(Value::as_str) == Some("nodu-stm32-toolkit");
-    let version_ok = manifest.get("version").and_then(Value::as_str).is_some();
-    let node_platform = host_node_platform();
-    let node_arch = host_node_arch();
-    let combined_platform = format!("{node_platform}-{node_arch}");
-    let platform_ok = manifest
-        .get("platform")
-        .and_then(Value::as_str)
-        .is_some_and(|p| p == node_platform || p == combined_platform);
-    let arch_ok = match manifest.get("hostArch") {
-        None | Some(Value::Null) => true,
-        Some(Value::String(s)) if s.is_empty() => true,
-        Some(Value::String(s)) => s == node_arch,
-        Some(_) => false,
-    };
-    let Some(files) = manifest.get("files").and_then(Value::as_array) else {
-        return Err(RpcFailure::new(
-            "toolkitManifest",
-            "所选工具包清单格式或平台无效。",
-        ));
-    };
-    if !schema_ok
-        || !id_ok
-        || !version_ok
-        || !platform_ok
-        || !arch_ok
-        || files.is_empty()
-        || files.len() > MAX_TOOLKIT_FILES
-    {
-        return Err(RpcFailure::new(
-            "toolkitManifest",
-            "所选工具包清单格式或平台无效。",
-        ));
-    }
-
-    let base = fs::canonicalize(folder)
-        .map_err(|e| RpcFailure::internal(format!("解析工具包路径失败：{e}")))?;
-    let mut names = HashSet::with_capacity(files.len());
-    let mut total_size: u64 = 0;
-
-    for item in files {
-        let Some(rel_path) = item.get("path").and_then(Value::as_str) else {
-            return Err(RpcFailure::new("toolkitManifest", "工具包文件清单无效。"));
-        };
-        let Some(item_size) = item.get("size").and_then(Value::as_u64) else {
-            return Err(RpcFailure::new("toolkitManifest", "工具包文件清单无效。"));
-        };
-        let Some(item_sha) = item.get("sha256").and_then(Value::as_str) else {
-            return Err(RpcFailure::new("toolkitManifest", "工具包文件清单无效。"));
-        };
-        if rel_path.is_empty()
-            || rel_path.contains(['\\', '\0', ':'])
-            || Path::new(rel_path).is_absolute()
-            || rel_path.starts_with('/')
-            || rel_path
-                .split('/')
-                .any(|part| part.is_empty() || part == "." || part == "..")
-            || rel_path == "toolkit.json"
-            || item_size > MAX_SAFE_JS_INTEGER
-            || !is_lower_hex(item_sha, 64)
-            || !names.insert(rel_path.to_lowercase())
-        {
-            return Err(RpcFailure::new("toolkitManifest", "工具包文件清单无效。"));
-        }
-        total_size = total_size.saturating_add(item_size);
-
-        let mut cursor = base.clone();
-        for part in rel_path.split('/') {
-            cursor.push(part);
-            let lstat = fs::symlink_metadata(&cursor)
-                .map_err(|_| RpcFailure::new("toolkitDigest", "工具包文件校验失败。"))?;
-            if lstat.file_type().is_symlink() {
-                return Err(RpcFailure::new("toolkitPath", "工具包成员不能为符号链接。"));
-            }
-        }
-        let canon_file = fs::canonicalize(&cursor)
-            .map_err(|_| RpcFailure::new("toolkitDigest", "工具包文件校验失败。"))?;
-        let meta = fs::metadata(&cursor)
-            .map_err(|_| RpcFailure::new("toolkitDigest", "工具包文件校验失败。"))?;
-        if !canon_file.starts_with(&base)
-            || canon_file == base
-            || !meta.is_file()
-            || meta.len() != item_size
-            || file_hash(&cursor).map_err(RpcFailure::from)? != item_sha
-        {
-            return Err(RpcFailure::new("toolkitDigest", "工具包文件校验失败。"));
-        }
-    }
-
-    if total_size > MAX_TOOLKIT_TOTAL_BYTES {
-        return Err(RpcFailure::new("toolkitManifest", "工具包超过大小限制。"));
-    }
-    Ok(())
 }
 
 /// Resolves the requested toolkit digest (`(canonical_project_path, target_digest, is_builtin)`)
@@ -401,3 +451,6 @@ pub(crate) enum ToolkitOrigin {
     Builtin,
     Selected,
 }
+
+#[cfg(test)]
+mod tests;

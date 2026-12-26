@@ -95,9 +95,31 @@ def run(args, cwd=None, env=None, log=None):
                        stdout=output, stderr=subprocess.STDOUT)
 
 
+def library_filter(root, *, sysroot):
+    """Skip unrelated ABIs before copying. Never prune files in the input tree."""
+    def ignore(directory, names):
+        base = pathlib.Path(directory).relative_to(root)
+        skipped = set()
+        for name in names:
+            rel = base / name
+            value = rel.as_posix()
+            if rel.parts[0] in ('arm', 'plugin', 'install-tools') or name.startswith(
+                    ('finclude', 'libstdc++', 'libsupc++', 'libgfortran', 'libcaf_single')):
+                skipped.add(name)
+            elif sysroot and len(rel.parts) == 1 and rel.suffix in ('.a', '.o'):
+                skipped.add(name)
+            elif rel.parts[0] == 'thumb' and not any(
+                    value == m or value.startswith(m + '/') or m.startswith(value + '/')
+                    for m in ARM_LIBRARIES['cortexM']):
+                skipped.add(name)
+        return skipped
+    return ignore
+
+
 def arm_subset(source, dest):
+    gcc = 'lib/gcc/arm-none-eabi/' + ARM_LIBRARIES['gcc']
     for directory in ARM_LIBRARIES['cortexM']:
-        for prefix, required in [('lib/gcc/arm-none-eabi/' + ARM_LIBRARIES['gcc'], ['libgcc.a', 'crtbegin.o', 'crtend.o']),
+        for prefix, required in [(gcc, ['libgcc.a', 'crtbegin.o', 'crtend.o']),
                                  ('arm-none-eabi/lib', ['libc.a', 'libc_nano.a', 'libg_nano.a', 'libm.a',
                                                         'libnosys.a', 'crt0.o', 'nano.specs', 'nosys.specs'])]:
             for name in required:
@@ -108,32 +130,15 @@ def arm_subset(source, dest):
     for tool in tools:
         copy(source / 'bin' / ('arm-none-eabi-' + tool), dest / 'bin' / ('arm-none-eabi-' + tool))
     for rel in ['arm-none-eabi/bin', 'lib/bfd-plugins', 'share/doc',
-                '14.2.rel1-darwin-arm64-arm-none-eabi-manifest.txt']:
+                ARM_LIBRARIES['release'] + '-darwin-arm64-arm-none-eabi-manifest.txt']:
         copy(source / rel, dest / rel)
     for name in ['cc1', 'collect2', 'lto-wrapper', 'liblto_plugin.so']:
-        rel = 'libexec/gcc/arm-none-eabi/14.2.1/' + name
+        rel = 'libexec/gcc/arm-none-eabi/' + ARM_LIBRARIES['gcc'] + '/' + name
         copy(source / rel, dest / rel)
-    for rel in ['lib/gcc/arm-none-eabi/14.2.1', 'arm-none-eabi/include', 'arm-none-eabi/lib']:
-        copy(source / rel, dest / rel)
-    # Match the development C toolchain and the current Cortex-M target profiles.
-    shutil.rmtree(dest / 'arm-none-eabi/include/c++', ignore_errors=True)
-    multilibs = ARM_LIBRARIES['cortexM']
-    for prefix in ['lib/gcc/arm-none-eabi/14.2.1', 'arm-none-eabi/lib']:
-        root = dest / prefix
-        for p in sorted(root.rglob('*'), key=lambda p: len(p.parts), reverse=True):
-            rel = p.relative_to(root).as_posix()
-            keep = not (rel == 'arm' or rel.startswith('arm/'))
-            if rel == 'thumb' or rel.startswith('thumb/'):
-                keep = any(rel == m or rel.startswith(m + '/') or m.startswith(rel + '/') for m in multilibs)
-            if rel.split('/')[0] in ['plugin', 'install-tools'] or p.name.startswith(
-                    ('finclude', 'libstdc++', 'libsupc++', 'libgfortran', 'libcaf_single')):
-                keep = False
-            if not keep:
-                shutil.rmtree(p) if p.is_dir() else p.unlink(missing_ok=True)
-        if prefix == 'arm-none-eabi/lib':
-            for p in root.iterdir():
-                if p.is_file() and p.suffix in ['.a', '.o']:
-                    p.unlink()
+    headers = 'arm-none-eabi/include'
+    copy(source / headers, dest / headers, shutil.ignore_patterns('c++'))
+    for rel in (gcc, 'arm-none-eabi/lib'):
+        copy(source / rel, dest / rel, library_filter(source / rel, sysroot=rel != gcc))
 
 
 def sdk_files(out, cache, source, offline):
@@ -251,7 +256,7 @@ def main():
             extract(archive, build)
     out = pathlib.Path(tempfile.mkdtemp(prefix='stm32-release-', dir=args.out.parent))
     try:
-        arm_subset(build / 'arm-gnu-toolchain-14.2.rel1-darwin-arm64-arm-none-eabi', out / 'arm-gnu')
+        arm_subset(build / ASSETS['armGnu']['name'].removesuffix('.tar.xz'), out / 'arm-gnu')
         cm = build / 'cmake-4.4.3-macos-universal/CMake.app/Contents'
         for name in ['cmake', 'ctest']:
             copy(cm / 'bin' / name, out / 'cmake/bin' / name)
@@ -299,7 +304,7 @@ def main():
                  for p in sorted(out.rglob('*')) if p.is_file()]
         manifest = {'schema': 1, 'id': 'nodu-stm32-toolkit', 'version': LOCK['version'], 'profile': 'release',
                     'platform': 'darwin', 'hostArch': 'arm64', 'sourceArchives': source_archives,
-                    'components': {'armGnu': {'version': '14.2.rel1', 'path': 'arm-gnu'}, 'cmake': {'version': '4.4.3', 'path': 'cmake'},
+                    'components': {'armGnu': {'version': ARM_LIBRARIES['release'], 'path': 'arm-gnu'}, 'cmake': {'version': '4.4.3', 'path': 'cmake'},
                                    'ninja': {'version': '1.13.2', 'path': 'ninja'}, 'openocd': {'version': '0.12.0', 'path': 'openocd'},
                                    'stm32flash': {'version': '0.7', 'path': 'stm32flash'}, 'clangd': {'version': '23.1.0', 'path': 'clangd'}},
                     'sdk': {'cube-' + f: {**pin, 'path': 'sdk/cube-' + f, 'version': pin['tag'].lstrip('v')}

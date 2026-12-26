@@ -109,6 +109,10 @@ function copyToolkit(source, resources, platform, arch, { omitSources = true } =
 
     const outManifest = {
         ...manifest,
+        // Only a verified distribution is stable across application sessions.
+        // Existing repairs in the user profile still take precedence.
+        ...(manifest.id === 'nodu-stm32-toolkit' && manifest.schema === 1 && manifest.platform && manifest.hostArch
+            ? { builtinStorage: 'in-place' } : {}),
         sourceDelivery: 'external-offer',
         correspondingSourcesUrl: CORRESPONDING_SOURCES_URL,
         sourceArchives: enrichedSources,
