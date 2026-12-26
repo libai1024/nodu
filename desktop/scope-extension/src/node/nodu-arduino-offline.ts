@@ -15,6 +15,7 @@ export interface ArduinoOfflineFile {
 export interface ArduinoOfflineManifest {
     schemaVersion: 1; id: string; host: string; cliVersion: string; coreVersion: string; files: ArduinoOfflineFile[];
     components?: { id: string; archive?: string }[];
+    slimmedPackages?: Record<string, { slimmedSize: number; slimmedSha256: string }>;
 }
 export interface ArduinoOfflineBundle { root: string; manifest: ArduinoOfflineManifest; packSource?: PackSource }
 interface Receipt { sha256: string; size: number; mtimeMs: number; ctimeMs: number; ino: number }
@@ -104,7 +105,9 @@ export async function reclaimArduinoArchives(home: string, manifest: ArduinoOffl
             try {
                 if (wait) { await delay(wait, undefined, { signal }); }
                 const target = await checkedArduinoFile(home, file.target, false), copy = await fs.lstat(target);
-                if (!copy.isFile() || copy.size !== file.size || copy.nlink !== 1) { trace('keeping %s (copy metadata)', file.path); break; }
+                if (!copy.isFile() || copy.size !== file.size || copy.nlink !== 1) {
+                    trace('keeping %s (size %s, expected %s, links %s)', file.path, copy.size, file.size, copy.nlink); break;
+                }
                 step = 'source';
                 const source = await bundledArduinoArchive(root, manifest.host, file, packSource), original = await fs.lstat(source);
                 if (!original.isFile() || (original.dev === copy.dev && original.ino === copy.ino)) { trace('keeping %s (same file)', file.path); break; }

@@ -122,6 +122,56 @@ async function fixture(t, grouped = false) {
     return { dir, home, source, request, compiler, seen, staged, start, offline: { root, manifest }, copies: () => [existsSync(archive), existsSync(cliCopy)] };
 }
 
+test('slim Windows compilers cannot collide with the upstream 2601 archives in the signed default index', async t => {
+    const { planArduinoTarget } = require('../lib/node/nodu-arduino-target');
+    const { damagedArduinoTools } = require('../lib/node/nodu-arduino-repair');
+    const { home, offline } = await fixture(t, true), { manifest, root } = offline;
+    const windows = 'win32-x64';
+    if (host !== windows) await fs.rename(join(root, host), join(root, windows));
+    manifest.host = windows;
+    const record = manifest.files.find(f => f.path.endsWith('/installed.json'));
+    const source = join(root, windows, record.path), json = JSON.parse(await fs.readFile(source, 'utf8'));
+    const pack = json.packages[0], compilers = ['esp-rv32', 'esp-x32'];
+    for (const entry of [...pack.tools, ...pack.platforms[0].toolsDependencies]) {
+        if (compilers.includes(entry.name)) entry.version = '2601';
+    }
+    const bytes = JSON.stringify(json);
+    record.sha256 = sha(bytes); record.size = Buffer.byteLength(bytes);
+    await fs.writeFile(source, bytes);
+    manifest.slimmedPackages = {};
+    for (const name of compilers) {
+        const component = manifest.components.find(c => c.id === 'esp32:' + name + '@1');
+        component.id = 'esp32:' + name + '@2601';
+        const file = manifest.files.find(f => f.path === component.archive);
+        manifest.slimmedPackages[component.id] = { slimmedSize: file.size, slimmedSha256: file.sha256 };
+    }
+    const inputs = structuredClone(manifest);
+    for (const [chip, other] of [['esp32c3', 'esp32s3'], ['esp32s3', 'esp32c3']]) {
+        const plan = await planArduinoTarget(offline, chip, [other]);
+        const actual = JSON.parse(plan.profile.bytes).packages[0];
+        assert.equal(plan.archives.size, 2);
+        for (const name of compilers) {
+            const version = actual.platforms[0].toolsDependencies.find(d => d.name === name).version;
+            assert.equal(version, '2601.0.0-nodu.1');
+            assert.equal(actual.tools.find(d => d.name === name).version, version);
+        }
+    }
+    const folder = 'esp32_esp-x32_2601.0.0-nodu.1_94516a4ff9e54483';
+    for (const dir of [folder, folder.replace('2601.0.0-nodu.1', '2601')]) {
+        await fs.mkdir(join(home, 'data/internal', dir), { recursive: true });
+    }
+    const missing = await damagedArduinoTools(home, manifest, 'esp32s3');
+    assert.equal(missing.length, 5);
+    assert.ok(missing.every(file => file.includes(folder)));
+    assert.equal(await fs.readFile(source, 'utf8'), bytes);
+    assert.deepEqual(manifest, inputs);
+    manifest.slimmedPackages['esp32:esp-rv32@2601'].slimmedSha256 = 'a'.repeat(64);
+    await assert.rejects(planArduinoTarget(offline, 'esp32c3', []), /裁剪工具/);
+    delete manifest.slimmedPackages;
+    const plain = await planArduinoTarget(offline, 'esp32c3', []);
+    assert.equal(JSON.parse(plain.profile.bytes).packages[0].tools.find(t => t.name === 'esp-rv32').version, '2601');
+});
+
 test('direct compile reclaims downloads, restart and bootstrap reuse tools, removing a compiler triggers offline repair', async t => {
     const f = await fixture(t), first = f.start();
     const result = await first.compile(f.request);

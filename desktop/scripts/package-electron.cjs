@@ -207,7 +207,7 @@ function requireInputs(arch) {
     required.push('scope-extension/resources/arduino/language/ARDUINO-LANGUAGE-SERVER-LICENSE.txt');
     required.push('scope-extension/resources/arduino/language/ARDUINO-LANGUAGE-SERVER-SOURCE.tar.gz');
     required.push('scope-extension/resources/arduino/language/ARDUINO-LANGUAGE-SERVER-NODU-SOURCE.tar.gz');
-    required.push('scope-extension/resources/arduino/language/nodu-utf16-mapper.patch');
+    required.push('scope-extension/resources/arduino/language/nodu-als.patch');
     required.push('scope-extension/resources/arduino/language/LLVM-LICENSE.txt');
     const arduinoBin = `scope-extension/resources/bin/${host}-${arch}`;
     const arduinoExe = host === 'win32' ? '.exe' : '';

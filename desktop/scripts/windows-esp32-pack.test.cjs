@@ -10,6 +10,31 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { scriptFor, sha256, uninstallInventory, verifyBase } = require('./package-windows-installer.cjs');
 const python = process.platform === 'win32' ? 'python' : 'python3';
 const host = 'win32-x64';
+test('Windows release inputs cannot reintroduce the previous Arduino language runtime or plugin', t => {
+    const folder = root(t);
+    execFileSync(python, ['-c', `
+import io, runpy, sys, zipfile
+from pathlib import Path
+restore = runpy.run_path(sys.argv[1])["restore"]
+base = Path(sys.argv[2])
+config = restore.__globals__
+config.update(DESKTOP=base, RES=base/"res", OUT=base/"out")
+bin_dir = config["RESOURCE"] + "bin/win32-x64/"
+plugins = config["APP"] + "plugins/"
+data = io.BytesIO()
+with zipfile.ZipFile(data, "w") as archive:
+    for name in ("nodu-device.exe", "arduino-language-server.exe", "ARDUINO-LANGUAGE-TOOLS.json",
+                 "arduino-clangd-launcher.exe", "arduino-clangd/bin/clangd.exe", "ffmpeg.exe", "SDL2.dll"):
+        archive.writestr(bin_dir + name, "old")
+    archive.writestr(plugins + "nodu-arduino-language/extension.cjs", "obsolete")
+    archive.writestr(plugins + "other/extension.cjs", "keep")
+with zipfile.ZipFile(data) as archive:
+    restore(archive)
+`, path.join(__dirname, 'windows-release-inputs.py'), folder]);
+    assert.deepEqual(fs.readdirSync(path.join(folder, 'res/bin', host)).sort(), ['SDL2.dll', 'ffmpeg.exe']);
+    assert.deepEqual(fs.readdirSync(path.join(folder, 'plugins')), ['other']);
+});
+
 function root(t) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-基础版-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -62,6 +87,9 @@ test('base has a separate install and registry target, keeps both drivers and ne
     const list = require('node:zlib').gunzipSync(uninstallInventory(portable)).toString();
     assert.ok(list.split('\n').includes('resources/中文.cfg'));
     assert.ok(script.includes('nodu-uninstall.ps1'));
+    assert.ok(script.indexOf('-Mode CheckInstall -Profile base') > 0);
+    assert.ok(script.indexOf('-Mode CheckInstall') < script.indexOf('SetOutPath "$INSTDIR"'));
+    assert.ok(script.includes('-Mode Uninstall'));
     assert.ok(!script.includes('Delete "$INSTDIR\\*') && !script.includes('RMDir /r'));
     assert.ok(script.includes('$1 <= 3'));
     fs.mkdirSync(path.join(portable, 'Data'));
@@ -70,6 +98,41 @@ test('base has a separate install and registry target, keeps both drivers and ne
 
 const shell = process.platform === 'win32' ? 'powershell.exe' : 'pwsh';
 const skip = process.platform !== 'win32' && spawnSync(shell, ['-Version']).status !== 0;
+test('installer preflight checks profile, file conflicts and junctions before any writes', { skip }, t => {
+    const dir = root(t), target = path.join(dir, '安装目录'), inventory = path.join(dir, 'contents.gz');
+    const app = path.join(target, 'Nodu.exe'), marker = path.join(target, 'NoduPortable.json');
+    const write = profile => fs.writeFileSync(marker, JSON.stringify({ schema: 1, profile, dataDirectory: 'Data' }));
+    fs.mkdirSync(path.join(target, 'resources'), { recursive: true });
+    fs.writeFileSync(app, 'original');
+    write('base');
+    fs.writeFileSync(path.join(target, 'resources', 'shipped.txt'), 'app');
+    fs.writeFileSync(inventory, uninstallInventory(target));
+    const check = (dest = target, digest = sha256(inventory)) => spawnSync(shell, ['-NoProfile', '-NonInteractive', '-File',
+        path.join(__dirname, 'windows-uninstall.ps1'), '-Mode', 'CheckInstall', '-Profile', 'base', '-Inventory', inventory,
+        '-Destination', dest, '-ExpectedHash', digest], { encoding: 'utf8' });
+    assert.equal(check(target, '0'.repeat(64)).status, 1);
+    const upgrade = check(); assert.equal(upgrade.status, 0, upgrade.stderr);
+    write('full');
+    assert.equal(check().status, 1);
+    fs.unlinkSync(marker);
+    assert.equal(check().status, 1);
+    assert.equal(fs.readFileSync(app, 'utf8'), 'original');
+    fs.unlinkSync(app);
+    assert.equal(check().status, 1, 'nested file conflicts must block an unmarked install');
+    fs.renameSync(path.join(target, 'resources'), path.join(dir, 'outside'));
+    fs.symlinkSync(path.join(dir, 'outside'), path.join(target, 'resources'), 'junction');
+    assert.equal(check().status, 1);
+    fs.unlinkSync(path.join(target, 'resources'));
+    fs.mkdirSync(path.join(target, 'Data'));
+    fs.writeFileSync(path.join(target, 'Data', 'main.c'), 'mine');
+    fs.writeFileSync(path.join(target, 'notes.txt'), 'notes');
+    assert.equal(check().status, 0, 'user files must survive reinstall');
+    fs.symlinkSync(target, path.join(dir, 'redirect'), 'junction');
+    assert.equal(check(path.join(dir, 'redirect', 'Data')).status, 1);
+    assert.equal(fs.readFileSync(path.join(target, 'Data', 'main.c'), 'utf8'), 'mine');
+    assert.equal(fs.readFileSync(path.join(dir, 'outside', 'shipped.txt'), 'utf8'), 'app');
+});
+
 test('PowerShell removal verifies the inventory before removing shipped files and leaves custom contents and Data', { skip }, t => {
     const dir = root(t), file = name => path.join(dir, name);
     fs.mkdirSync(file('resources')); fs.writeFileSync(file('resources/中文.cfg'), 'original');
@@ -80,7 +143,7 @@ test('PowerShell removal verifies the inventory before removing shipped files an
     fs.mkdirSync(file('Data')); fs.writeFileSync(file('Data/main.c'), 'main');
     fs.writeFileSync(file('settings.json'), 'mine'); fs.writeFileSync(file('resources/other.cfg'), 'mine');
     const run = expected => spawnSync(shell, ['-NoProfile', '-NonInteractive', '-File',
-        path.join(__dirname, 'windows-uninstall.ps1'), '-Destination', dir, '-ExpectedHash', expected], { encoding: 'utf8' });
+        path.join(__dirname, 'windows-uninstall.ps1'), '-Mode', 'Uninstall', '-Destination', dir, '-ExpectedHash', expected], { encoding: 'utf8' });
     assert.equal(run('b'.repeat(64)).status, 1);
     assert.equal(fs.readFileSync(file('Nodu.exe'), 'utf8'), 'fixture');
     fs.renameSync(file('resources'), file('before'));

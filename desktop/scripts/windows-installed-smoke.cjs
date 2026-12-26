@@ -10,6 +10,26 @@ const { size, measureSpace } = require('./arduino-space.cjs');
 const root = path.dirname(process.execPath), app = path.join(root, 'resources/app');
 const resources = path.join(app, 'node_modules/@scope/studio-extension/resources');
 const version = fs.readFileSync(path.resolve(__dirname, '../../VERSION'), 'utf8').trim();
+const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+function verifyLanguageTools() {
+    const source = path.resolve(__dirname, '../scope-extension/resources/arduino/language/tools.json');
+    const bin = path.join(resources, 'bin/win32-x64'), language = path.join(resources, 'arduino/language');
+    const catalog = readJson(source), actual = readJson(path.join(bin, 'ARDUINO-LANGUAGE-TOOLS.json'));
+    assert.deepEqual(readJson(path.join(language, 'tools.json')), catalog);
+    assert.equal(actual.host, 'win32-x64');
+    assert.equal(actual.alsVersion, catalog.alsVersion);
+    assert.equal(actual.als.sha256, catalog.alsSource.sha256);
+    assert.equal(actual.als.patchSha256, catalog.alsSource.patchSha256);
+    assert.equal(digest(path.join(language, catalog.alsSource.archive)), actual.als.sha256);
+    assert.equal(digest(path.join(language, catalog.alsSource.patch)), actual.als.patchSha256);
+    assert.equal(digest(path.join(bin, 'arduino-language-server.exe')), actual.als.binarySha256);
+    assert.equal(digest(path.join(bin, 'arduino-clangd/bin/clangd.exe')), actual.clangd.binarySha256);
+    assert.equal(digest(path.join(bin, 'arduino-clangd-launcher.exe')), actual.launcher.binarySha256);
+    assert.equal(digest(path.join(__dirname, 'arduino-clangd-launcher.c')), actual.launcher.sha256);
+    return { alsVersion: actual.alsVersion, alsSha256: actual.als.binarySha256, launcherSha256: actual.launcher.binarySha256 };
+}
 
 async function exercise(profileRoot, first, installedBytes, packFile) {
     const { configurePortableProfile } = require(path.join(app, 'scripts/portable-profile.cjs'));
@@ -20,9 +40,11 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
     assert.equal(size(data), 0);
     const cli = execFileSync(process.execPath, [path.join(resources, 'cli/nodu-cli.cjs'), 'version', '--json'], { encoding: 'utf8' });
     assert.equal(JSON.parse(cli.trim().split(/\r?\n/).at(-1)).result.version, version);
-    const { NoduArduinoServer, createSourceProject, parseProjectRequest } = require('./packaged-arduino-acceptance-loader.cjs')(app);
+    const { NoduArduinoServer, NoduArduinoLanguageServer, createSourceProject, parseProjectRequest } = require('./packaged-arduino-acceptance-loader.cjs')(app);
     const manifest = JSON.parse(fs.readFileSync(path.join(process.env.NODU_ARDUINO_OFFLINE_BUNDLES, 'win32-x64/manifest.json'), 'utf8'));
-    const archives = require('./arduino-archive-check.cjs')(process.env.NODU_ARDUINO_HOME, manifest);
+    const home = process.env.NODU_ARDUINO_HOME;
+    assert.equal(home, path.join(data, 'arduino'));
+    const archives = require('./arduino-archive-check.cjs')(home, manifest);
     let current;
     class RecordedService extends NoduArduinoServer {
         async run(...args) {
@@ -89,8 +111,18 @@ async function exercise(profileRoot, first, installedBytes, packFile) {
             console.log('Space', first, chip, JSON.stringify(space));
             archives.afterSuccess((repeat ? 'reopened-' : 'compiled-') + chip);
             archives.checkInstalled(space);
+            for (const target of ['data/package_index.json', 'data/package_index.json.sig']) {
+                assert.equal(digest(path.join(home, target)), manifest.files.find(f => f.target === target).sha256);
+            }
+            const tool = chip === 'esp32c3' ? 'esp-rv32' : 'esp-x32';
+            const compilers = fs.readdirSync(path.join(home, 'data/internal')).filter(name => name.startsWith('esp32_' + tool + '_'));
+            assert.equal(compilers.length, 1);
+            assert.match(compilers[0], /_2601\.0\.0-nodu\.1_[a-f0-9]{16}$/);
+            const spec = await new NoduArduinoLanguageServer().spec({ path: project });
+            assert.ok(spec.ok, spec.error);
+            assert.equal(spec.incrementalSync, true, 'Installed language server must match the pinned source and binary');
             assert.equal(space.breakdown.offlinePacks, report.imported?.bytes ?? 0);
-            const stage = { chip, dataBytes: space.bytes, totalBytes: installedBytes + space.bytes,
+            const stage = { chip, compiler: compilers[0], dataBytes: space.bytes, totalBytes: installedBytes + space.bytes,
                 breakdown: space.breakdown, elapsedMs, elfSha256: result.receipt.elfSha256 };
             if (repeat) report.reopen = stage;
             else stages.push(stage);
@@ -107,19 +139,21 @@ async function main() {
     const packFile = process.argv[3];
     assert.equal(info.profile, packFile ? 'base' : 'full');
     require('./package-stm32.cjs').validateToolkit(path.join(resources, 'toolkits/stm32/win32-x64'));
-    const installedBytes = size(root);
+    const installedBytes = size(root), languageTools = verifyLanguageTools();
     process.env.NODU_ARDUINO_RESOURCES = path.join(resources, 'arduino');
     process.env.NODU_ARDUINO_OFFLINE_BUNDLES = path.join(resources, 'arduino/offline');
     if (packFile) {
         assert.ok(path.isAbsolute(packFile));
         const forward = await exercise(root, 'esp32c3', installedBytes, packFile);
-        const report = { version, profile: info.profile, commit: info.sourceCommit, installedBytes, ...forward };
+        const report = { version, profile: info.profile, commit: info.sourceCommit, installedBytes, languageTools, ...forward };
         fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n');
         console.log('Base import, offline C3/S3 and reopen passed.');
         return;
     }
     // Run S3-first in a separate, disposable profile so no existing user data needs to be cleared.
-    const scratch = fs.mkdtempSync(path.join(path.dirname(root), 'NoduSmoke-'));
+    // The test host blocks the CLI at both of these exact paths before launch.
+    const scratch = root + '-S3';
+    fs.mkdirSync(scratch); // exclusive, never reuse/remove a pre-existing directory
     let reverse;
     try {
         fs.copyFileSync(path.join(root, 'NoduPortable.json'), path.join(scratch, 'NoduPortable.json'));
@@ -129,7 +163,7 @@ async function main() {
         fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
     }
     const forward = await exercise(root, 'esp32c3', installedBytes);
-    const report = { version, profile: info.profile, commit: info.sourceCommit, installedBytes, ...forward, reverse };
+    const report = { version, profile: info.profile, commit: info.sourceCommit, installedBytes, languageTools, ...forward, reverse };
     fs.writeFileSync(process.argv[2], JSON.stringify(report, null, 2) + '\n');
     console.log('Both cold orders and reopen passed.');
 }

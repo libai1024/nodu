@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "alsVersion": "0.7.7-nodu.1",
+  "alsVersion": "0.7.7-nodu.2",
   "clangdVersion": "21.1.8",
   "als": {
     "darwin-arm64": {
@@ -43,13 +43,13 @@
   },
   "alsSource": {
     "archive": "ARDUINO-LANGUAGE-SERVER-NODU-SOURCE.tar.gz",
-    "sha256": "8ceb2428d0ad435452b339bfea8d8ff0cdc67fa513b8619fb6dfa498e56ef5d6",
+    "sha256": "ba2ca97f725ee4d984c4fe6b128d3d013df78e32c6cd1c99ad2e68eede29c7c6",
     "upstreamVersion": "0.7.7",
     "upstreamSourceSha256": "8a236e5165090a688b1d13f06288130b4413e354671c1ada3463a526d2513528",
-    "patch": "nodu-utf16-mapper.patch",
-    "patchSha256": "f8a04eac99e89c0ff3532d5f03c945be7a83a978d5f70affd7cd065923c48c92",
-    "commit": "481a5ca-nodu.1",
-    "date": "2026-10-27T00:00:00Z"
+    "patch": "nodu-als.patch",
+    "patchSha256": "4f099adea16e7871ead0d01516614cc9a2d9d17152b81cd509079261942b4e1c",
+    "commit": "481a5ca-nodu.2",
+    "date": "2026-12-26T00:00:00Z"
   },
   "goVersion": "1.24.1",
   "go": {

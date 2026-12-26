@@ -41,16 +41,19 @@ async function unzip(file,dest) {
 function locate(root,name) { for(const entry of fs.readdirSync(root,{withFileTypes:true})){const p=path.join(root,entry.name);if(entry.isFile()&&entry.name===name)return p;if(entry.isDirectory()){const found=locate(p,name);if(found)return found;}} }
 async function main(){
     const exe=platform==='win32'?'.exe':'',dest=path.join(resources,'bin',host),metadataFile=path.join(dest,'ARDUINO-LANGUAGE-TOOLS.json');
+    const launcher=path.join(dest,'arduino-clangd-launcher.exe'),launcherSource=path.join(__dirname,'arduino-clangd-launcher.c');
     try {
         const existing=JSON.parse(fs.readFileSync(metadataFile,'utf8'));
         if(existing.host===host&&existing.alsVersion===catalog.alsVersion&&existing.als.sha256===catalog.alsSource.sha256&&existing.als.patchSha256===catalog.alsSource.patchSha256&&existing.clangd.sha256===catalog.clangd[platform]?.sha256
             &&sha(fs.readFileSync(path.join(dest,`arduino-language-server${exe}`)))===existing.als.binarySha256
             &&sha(fs.readFileSync(path.join(dest,'arduino-clangd/bin',`clangd${exe}`)))===existing.clangd.binarySha256
             &&fs.existsSync(path.join(dest,'arduino-clangd/lib/clang/21/include/stddef.h'))
-            &&(platform!=='win32'||fs.existsSync(path.join(dest,'arduino-clangd-launcher.exe')))) {
+            &&(platform!=='win32'||(existing.launcher?.sha256===sha(fs.readFileSync(launcherSource))
+                &&existing.launcher.binarySha256===sha(fs.readFileSync(launcher))))) {
             console.log(`Verified cached Arduino language tools for ${host}`);return;
         }
     }catch{/* Prepare or repair missing build outputs from pinned archives. */}
+    if(platform==='win32'&&process.platform!=='win32')throw new Error('Windows language launcher must be built on Windows with a C compiler');
     const patched=await require('./build-arduino-language-server.cjs').buildArduinoLanguageServer(host,archive,unzip);
     const clangArchive=await archive(catalog.clangd[platform]);
     const stage=path.join(cache,`staging-${host}`);fs.rmSync(stage,{recursive:true,force:true});fs.mkdirSync(stage,{recursive:true});
@@ -66,12 +69,11 @@ async function main(){
     catch(error){if(!fs.existsSync(clangDest)&&fs.existsSync(clangPrevious))fs.renameSync(clangPrevious,clangDest);throw error;}
     finally{fs.rmSync(clangTemporary,{recursive:true,force:true});}
     if(platform==='win32'){
-        if(process.platform!=='win32')throw new Error('Windows language launcher must be built on Windows with a C compiler');
-        const launcher=path.join(dest,'arduino-clangd-launcher.exe');
-        if(process.env.CC==='cl')execFileSync('cl',['/nologo','/O2',path.join(__dirname,'arduino-clangd-launcher.c'),`/Fe:${launcher}`],{stdio:'inherit'});
-        else execFileSync(process.env.CC||'clang',['-O2',path.join(__dirname,'arduino-clangd-launcher.c'),'-o',launcher],{stdio:'inherit'});
+        if(process.env.CC==='cl')execFileSync('cl',['/nologo','/O2',launcherSource,`/Fo:${stage}\\`,`/Fe:${launcher}`],{stdio:'inherit'});
+        else execFileSync(process.env.CC||'clang',['-O2',launcherSource,'-o',launcher],{stdio:'inherit'});
     }
     fs.writeFileSync(path.join(dest,'ARDUINO-LANGUAGE-TOOLS.json'),JSON.stringify({host,alsVersion:catalog.alsVersion,clangdVersion:catalog.clangdVersion,
+        ...(platform==='win32'?{launcher:{sha256:sha(fs.readFileSync(launcherSource)),binarySha256:sha(fs.readFileSync(launcher))}}:{}),
         als:patched.metadata,clangd:{...catalog.clangd[platform],binarySha256:sha(fs.readFileSync(clang))}},null,2)+'\n');
     console.log(`Bundled Arduino Language Server ${catalog.alsVersion} and clangd ${catalog.clangdVersion} for ${host}`);
 }

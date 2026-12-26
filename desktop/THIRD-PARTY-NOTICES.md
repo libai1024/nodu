@@ -152,13 +152,14 @@ their exact filenames, byte sizes, and SHA-256 digests in
 are available from the same distribution pages (`https://github.com/libai1024/nodu/releases`
 and `https://nodu.top`).
 
-Arduino Language Server 0.7.7-nodu.1 (AGPL-3.0) and LLVM clangd 21.1.8 (Apache-2.0 WITH
+Arduino Language Server 0.7.7-nodu.2 (AGPL-3.0) and LLVM clangd 21.1.8 (Apache-2.0 WITH
 LLVM-exception) run as separate processes. Their official versioned archive URLs
-and checksums are recorded in `resources/arduino/language/tools.json`; licenses
-the original ALS 0.7.7 source archive, the exact two-fix patch, and the modified
-corresponding source with vendored dependencies and regression tests are included
-in that directory. The changes correct UTF-16 offsets and a short-circuit in
-line-map updates; original notices and dependency licenses are retained.
+and checksums are recorded in `resources/arduino/language/tools.json`. That directory
+includes licenses, the original ALS 0.7.7 source archive, `nodu-als.patch`, and the
+modified corresponding source with vendored dependencies and regression tests.
+The changes correct UTF-16 offsets and line-map updates, reuse standalone CLI
+discovery results, and handle incomplete compilation databases. Original notices
+and dependency licenses are retained.
 Each `resources/bin/<host>/ARDUINO-LANGUAGE-TOOLS.json` records the installed
 binary hashes. The complete clangd builtin headers and license are retained.
 `plugins/nodu-arduino-language` contains the Nodu lifecycle adapter and the pinned

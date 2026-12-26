@@ -128,6 +128,15 @@ Section "Nodu 与 ${label} 开发工具（必需）" AppSection
   StrCpy $INSTDIR $3
   InitPluginsDir
   File /oname=$PLUGINSDIR\\Nodu-contents.gz "${quote(inventory)}"
+  File /oname=$PLUGINSDIR\\nodu-uninstall.ps1 "${quote(path.join(__dirname, 'windows-uninstall.ps1'))}"
+  ClearErrors
+  ExecWait '$\\"$WINDIR\\Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe$\\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $\\"$PLUGINSDIR\\nodu-uninstall.ps1$\\" -Mode CheckInstall -Profile ${profile} -Inventory $\\"$PLUGINSDIR\\Nodu-contents.gz$\\" -Destination $\\"$INSTDIR$\\" -ExpectedHash ${inventorySha256}' $0
+  \${If} \${Errors}
+  \${OrIf} $0 != 0
+    MessageBox MB_ICONSTOP "无法安全写入所选目录。请检查是否存在其他版本、同名文件或目录链接，或选择新的空目录。" /SD IDOK
+    SetErrorLevel 17
+    Quit
+  \${EndIf}
   SetOutPath "$INSTDIR"
   ${payload}
   File /oname=$PLUGINSDIR\\nodu-extract.ps1 "${quote(path.join(__dirname, 'windows-extract.ps1'))}"
@@ -186,7 +195,7 @@ Section "Uninstall"
   InitPluginsDir
   File /oname=$PLUGINSDIR\\nodu-uninstall.ps1 "${quote(path.join(__dirname, 'windows-uninstall.ps1'))}"
   ClearErrors
-  ExecWait '$\\"$WINDIR\\Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe$\\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $\\"$PLUGINSDIR\\nodu-uninstall.ps1$\\" -Destination $\\"$INSTDIR$\\" -ExpectedHash ${inventorySha256}' $0
+  ExecWait '$\\"$WINDIR\\Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe$\\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $\\"$PLUGINSDIR\\nodu-uninstall.ps1$\\" -Mode Uninstall -Destination $\\"$INSTDIR$\\" -ExpectedHash ${inventorySha256}' $0
   \${If} \${Errors}
     StrCpy $0 1
   \${EndIf}

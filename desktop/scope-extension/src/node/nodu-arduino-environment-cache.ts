@@ -14,7 +14,8 @@ const local = (name: string): boolean => !!name && !isAbsolute(name) && !name.sp
 /** An installed-environment hint, invalidated by app inputs, moves or missing tools. */
 export async function arduinoEnvironmentIdentity(home: string, inputs: string[]): Promise<string | undefined> {
     try {
-        const hash = createHash('sha256').update(`nodu-environment-1\0${process.platform}-${process.arch}\0${home}\0`);
+        const revision = process.platform === 'win32' ? 2 : 1; // Windows slim compiler identities changed.
+        const hash = createHash('sha256').update(`nodu-environment-${revision}\0${process.platform}-${process.arch}\0${home}\0`);
         for (const input of inputs) { hash.update(await fs.readFile(input)).update('\0'); }
         return hash.digest('hex');
     } catch { return undefined; }

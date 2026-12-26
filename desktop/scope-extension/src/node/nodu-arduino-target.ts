@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { ArduinoOfflineBundle, ArduinoStaging, readBundledProfile } from './nodu-arduino-offline';
+import { ArduinoOfflineBundle, ArduinoOfflineManifest, ArduinoStaging, readBundledProfile } from './nodu-arduino-offline';
 
 const toolchains = {
     esp32c3: ['esp-rv32', 'esp32c3-libs'],
@@ -15,6 +15,23 @@ interface Platform { version: string; toolsDependencies: Tool[] }
 interface System { archiveFileName: string; checksum: string; size: string | number }
 interface Package { name: string; platforms: Platform[]; tools: (Tool & { systems: System[] })[] }
 export interface ArduinoTargetPlan extends ArduinoStaging { targets: ArduinoTarget[] }
+
+// CLI 1.5.1 merges tools by packager/name/version and keeps the *first*
+// archive for each host. Its signed default index already lists both full
+// Windows compilers. A pruned archive must have its own profile version.
+export const slimCompilerVersion = '2601.0.0-nodu.1';
+export function arduinoProfileToolVersion(manifest: ArduinoOfflineManifest, name: string, version: string): string {
+    const id = 'esp32:' + name + '@' + version;
+    const slim = manifest.slimmedPackages?.[id];
+    if (!slim) { return version; }
+    const archive = manifest.components?.find(item => item.id === id)?.archive;
+    const file = manifest.files.find(item => item.kind === 'package' && item.path === archive);
+    if (manifest.host !== 'win32-x64' || version !== '2601' || !['esp-rv32', 'esp-x32'].includes(name)
+        || !file || slim.slimmedSha256 !== file.sha256 || slim.slimmedSize !== file.size) {
+        throw new Error('Arduino 裁剪工具与离线清单不匹配，请修复 Nodu 安装（' + id + '）。');
+    }
+    return slimCompilerVersion;
+}
 
 /** CLI 1.5.1 installs *every* tool declared in the platform's installed.json.
  * Project only the dependencies of verified targets plus the one being installed.
@@ -53,6 +70,11 @@ export async function planArduinoTarget(bundle: ArduinoOfflineBundle, chip: Ardu
         const tool = pack.tools.find(t => t.name === name && t.version === version);
         if (!tool?.systems.some(s => file.target === 'downloads/packages/' + s.archiveFileName
             && Number(s.size) === file.size && s.checksum.toLowerCase() === 'sha-256:' + file.sha256)) { invalid(name); }
+        const local = arduinoProfileToolVersion(manifest, name, version);
+        if (local !== version) {
+            if (!tool || pack.tools.some(t => t.name === name && t.version === local)) { return invalid(name); }
+            tool.version = matching[0].version = local;
+        }
         if (!ready.length || missing.has(name)) { archives.add(file.path); }
     }
     platform.toolsDependencies = dependencies;

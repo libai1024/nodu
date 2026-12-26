@@ -102,6 +102,15 @@ jobs:
           npm run compile --workspace @scope/studio-extension
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build:cli
+      - name: Build the pinned Arduino language server and test the Windows launcher
+        env:
+          CC: clang
+        run: |
+          npm run build:arduino-tools
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/build-arduino-language-plugin.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/windows-language-smoke.cjs
       - name: Verify release sidecars and clean source tree
         run: |
           if (Get-Process -Id $env:NATIVE_PID -ErrorAction SilentlyContinue) { Wait-Process -Id $env:NATIVE_PID -Timeout 1800 }
@@ -129,13 +138,8 @@ jobs:
             Get-PSDrive -PSProvider FileSystem
             throw "Installation failed ($($proc.ExitCode))"
           }
-          Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue
-          $env:ELECTRON_RUN_AS_NODE = '1'
-          $smoke = (Resolve-Path scripts/windows-installed-smoke.cjs).Path
           $report = "$PWD\dist\Nodu-$env:VERSION-win32-x64-space.json"
-          $proc = Start-Process 'D:\NoduTest\Nodu.exe' -ArgumentList $smoke,$report -PassThru -Wait -RedirectStandardOutput "$env:RUNNER_TEMP/smoke.out" -RedirectStandardError "$env:RUNNER_TEMP/smoke.err"
-          Get-Content "$env:RUNNER_TEMP/smoke.out","$env:RUNNER_TEMP/smoke.err" -Tail 50
-          if ($proc.ExitCode -or !(Test-Path $report)) { throw "Installed C3/S3 compilation failed ($($proc.ExitCode))" }
+          ./scripts/windows-installed-smoke.ps1 -Destination 'D:\NoduTest' -Report $report
           Get-Content $report >> $env:GITHUB_STEP_SUMMARY
       - name: Build and verify the base installer and local ESP32 import
         if: github.ref != 'refs/heads/main' || inputs.delivery != 'full'
@@ -166,26 +170,9 @@ jobs:
             Get-PSDrive -PSProvider FileSystem
             throw "Base installation failed ($($proc.ExitCode))"
           }
-          Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue
-          $env:ELECTRON_RUN_AS_NODE = '1'
-          $smoke = (Resolve-Path scripts/windows-installed-smoke.cjs).Path
-          $pack = (Resolve-Path "dist/Nodu-$env:VERSION-esp32-win32-x64.zip").Path
           $report = "$PWD\dist\Nodu-$env:VERSION-base-win32-x64-space.json"
-          $env:HTTP_PROXY = $env:HTTPS_PROXY = 'http://127.0.0.1:1'
-          $env:NO_PROXY = ''
-          $app = 'D:\NoduBaseTest\Nodu.exe'
-          $cli = 'D:\NoduBaseTest\Data\arduino\bin\1.5.1\win32-x64\arduino-cli.exe'
-          $rules = @()
-          try {
-            foreach ($exe in $app,$cli) {
-              $rules += New-NetFirewallRule -DisplayName "Nodu offline smoke $env:GITHUB_RUN_ID" -Direction Outbound -Action Block -Program $exe -Profile Any -ErrorAction Stop
-            }
-            $proc = Start-Process $app -ArgumentList $smoke,$report,$pack -PassThru -Wait -RedirectStandardOutput "$env:RUNNER_TEMP/base.out" -RedirectStandardError "$env:RUNNER_TEMP/base.err"
-            Get-Content "$env:RUNNER_TEMP/base.out","$env:RUNNER_TEMP/base.err" -Tail 50
-            if ($proc.ExitCode -or !(Test-Path $report)) { throw "Base import or compilation failed ($($proc.ExitCode))" }
-          } finally {
-            foreach ($rule in $rules) { Remove-NetFirewallRule -InputObject $rule }
-          }
+          $pack = (Resolve-Path "dist/Nodu-$env:VERSION-esp32-win32-x64.zip").Path
+          ./scripts/windows-installed-smoke.ps1 -Destination 'D:\NoduBaseTest' -Report $report -Pack $pack
           Get-Content $report >> $env:GITHUB_STEP_SUMMARY
       - name: Keep just the verification reports for validation runs
         if: "!cancelled() && (github.ref != 'refs/heads/main' || inputs.delivery == 'verify-only') && hashFiles('desktop/dist/Nodu-*-win32-x64-space.json') != ''"

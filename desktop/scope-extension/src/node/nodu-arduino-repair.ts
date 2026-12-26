@@ -4,7 +4,7 @@ import { constants, promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { ArduinoOfflineManifest } from './nodu-arduino-offline';
 import { checkedArduinoFile, digest } from './nodu-arduino-files';
-import type { ArduinoTarget } from './nodu-arduino-target';
+import { ArduinoTarget, arduinoProfileToolVersion } from './nodu-arduino-target';
 
 const exe = process.platform === 'win32' ? '.exe' : '';
 const optional = (error: NodeJS.ErrnoException): undefined => { if (error.code !== 'ENOENT') { throw error; } };
@@ -33,7 +33,7 @@ export async function damagedArduinoTools(home: string, manifest: ArduinoOffline
             continue;
         }
         const files = required.get(name); if (!files) { continue; }
-        const prefix = 'esp32_' + name + '_' + version + '_';
+        const prefix = 'esp32_' + name + '_' + arduinoProfileToolVersion(manifest, name, version) + '_';
         for (const folder of internal) {
             if (folder.startsWith(prefix) && /^[a-f0-9]{16}$/.test(folder.slice(prefix.length))) {
                 paths.push(...files.map(file => 'data/internal/' + folder + '/' + file));

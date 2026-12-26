@@ -34,7 +34,7 @@ export async function arduinoLanguageSpec(path: string, environment: ArduinoLang
         try {
             const manifest = JSON.parse(await fs.readFile(join(dirname(als), 'ARDUINO-LANGUAGE-TOOLS.json'), 'utf8'));
             const pinned = JSON.parse(await fs.readFile(join(arduinoResources(), 'language/tools.json'), 'utf8'));
-            incrementalSync = manifest.alsVersion === '0.7.7-nodu.1' && manifest.alsVersion === pinned.alsVersion
+            incrementalSync = manifest.alsVersion === '0.7.7-nodu.2' && manifest.alsVersion === pinned.alsVersion
                 && manifest.als.sha256 === pinned.alsSource.sha256 && manifest.als.patchSha256 === pinned.alsSource.patchSha256
                 && manifest.als.binarySha256 === createHash('sha256').update(await fs.readFile(als)).digest('hex');
         } catch { /* Unknown/custom ALS retains conservative document synchronization. */ }
