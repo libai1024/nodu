@@ -1,0 +1,261 @@
+{
+  "schema": 1,
+  "host": "darwin-arm64",
+  "date": "2026-12-26",
+  "cli": "1.5.1",
+  "core": "3.3.12",
+  "clangd": "21.1.8",
+  "network": "sandbox-exec deny network*",
+  "command": "node desktop/scripts/arduino-language.e2e.cjs --middleware --incremental",
+  "scriptSha256": "3aea18c6fa42ae436f3fdf118432ae39a7d38e3438ad12f0462f02f028a169c1",
+  "serverSha256": {
+    "0.7.7-nodu.1": "2fa517a13d97da0f3ed5656bb92da367cc7c3b90a2217749970181498595a0ec",
+    "0.7.7-nodu.2": "88308682887f884122a4a17f649bc13bcab1f003a0ad1f27743953df28c325b5"
+  },
+  "runs": [
+    {
+      "version": "0.7.7-nodu.1",
+      "esp32c3": {
+        "replaceHoverMs": 12425,
+        "bodyMultilineHoverMs": 37,
+        "unicodeHoverMs": 525
+      },
+      "esp32s3": {
+        "replaceHoverMs": 12896,
+        "bodyMultilineHoverMs": 38,
+        "unicodeHoverMs": 528
+      }
+    },
+    {
+      "version": "0.7.7-nodu.2",
+      "esp32c3": {
+        "replaceHoverMs": 6950,
+        "bodyMultilineHoverMs": 38,
+        "unicodeHoverMs": 533
+      },
+      "esp32s3": {
+        "replaceHoverMs": 7037,
+        "bodyMultilineHoverMs": 39,
+        "unicodeHoverMs": 535
+      }
+    },
+    {
+      "version": "0.7.7-nodu.2",
+      "esp32c3": {
+        "replaceHoverMs": 6958,
+        "bodyMultilineHoverMs": 36,
+        "unicodeHoverMs": 528
+      },
+      "esp32s3": {
+        "replaceHoverMs": 7154,
+        "bodyMultilineHoverMs": 40,
+        "unicodeHoverMs": 529
+      }
+    },
+    {
+      "version": "0.7.7-nodu.1",
+      "esp32c3": {
+        "replaceHoverMs": 12365,
+        "bodyMultilineHoverMs": 37,
+        "unicodeHoverMs": 530
+      },
+      "esp32s3": {
+        "replaceHoverMs": 12466,
+        "bodyMultilineHoverMs": 38,
+        "unicodeHoverMs": 528
+      }
+    },
+    {
+      "version": "0.7.7-nodu.2",
+      "esp32c3": {
+        "replaceHoverMs": 7287,
+        "bodyMultilineHoverMs": 38,
+        "unicodeHoverMs": 526
+      },
+      "esp32s3": {
+        "replaceHoverMs": 7347,
+        "bodyMultilineHoverMs": 39,
+        "unicodeHoverMs": 527
+      }
+    },
+    {
+      "version": "0.7.7-nodu.1",
+      "esp32c3": {
+        "replaceHoverMs": 12982,
+        "bodyMultilineHoverMs": 40,
+        "unicodeHoverMs": 533
+      },
+      "esp32s3": {
+        "replaceHoverMs": 13204,
+        "bodyMultilineHoverMs": 41,
+        "unicodeHoverMs": 529
+      }
+    },
+    {
+      "version": "0.7.7-nodu.1",
+      "esp32c3": {
+        "replaceHoverMs": 12814,
+        "bodyMultilineHoverMs": 37,
+        "unicodeHoverMs": 528
+      },
+      "esp32s3": {
+        "replaceHoverMs": 13012,
+        "bodyMultilineHoverMs": 37,
+        "unicodeHoverMs": 525
+      }
+    },
+    {
+      "version": "0.7.7-nodu.2",
+      "esp32c3": {
+        "replaceHoverMs": 7198,
+        "bodyMultilineHoverMs": 36,
+        "unicodeHoverMs": 526
+      },
+      "esp32s3": {
+        "replaceHoverMs": 7467,
+        "bodyMultilineHoverMs": 41,
+        "unicodeHoverMs": 527
+      }
+    }
+  ],
+  "verifiedEachRun": {
+    "completionItems": 91,
+    "baselineErrors": 0,
+    "unsavedDiagnosticLine": 11,
+    "replacedHoverLine": 7,
+    "rapidUnicodeEdits": 12,
+    "definitionLine": 3
+  },
+  "regression": {
+    "--middleware --gui-sequence": [
+      {
+        "chip": "esp32c3",
+        "middleware": true,
+        "guiEnterPaste": [
+          {
+            "name": "Enter",
+            "ms": 41,
+            "lines": {
+              "JsonDocument": 15,
+              "serializeJson": 18,
+              "void loop": 22
+            }
+          },
+          {
+            "name": "paste",
+            "ms": 43,
+            "lines": {
+              "JsonDocument": 17,
+              "serializeJson": 20,
+              "void loop": 24
+            }
+          }
+        ],
+        "overlapUndoRedoMs": 6847,
+        "finalLines": {
+          "JsonDocument": 19,
+          "serializeJson": 22,
+          "void loop": 26
+        }
+      },
+      {
+        "chip": "esp32s3",
+        "middleware": true,
+        "guiEnterPaste": [
+          {
+            "name": "Enter",
+            "ms": 50,
+            "lines": {
+              "JsonDocument": 15,
+              "serializeJson": 18,
+              "void loop": 22
+            }
+          },
+          {
+            "name": "paste",
+            "ms": 44,
+            "lines": {
+              "JsonDocument": 17,
+              "serializeJson": 20,
+              "void loop": 24
+            }
+          }
+        ],
+        "overlapUndoRedoMs": 7830,
+        "finalLines": {
+          "JsonDocument": 19,
+          "serializeJson": 22,
+          "void loop": 26
+        }
+      }
+    ],
+    "--middleware --edge-only": [
+      {
+        "chip": "esp32c3",
+        "incremental": true,
+        "noFinalNewline": true,
+        "sameLineEmojiCompletionColumn": 34,
+        "sameLineEmojiDiagnosticColumn": 27,
+        "undoCurrentHover": true,
+        "undoClearsDiagnostic": true,
+        "unsavedDiskUnchanged": true
+      },
+      {
+        "chip": "esp32s3",
+        "incremental": true,
+        "noFinalNewline": true,
+        "sameLineEmojiCompletionColumn": 34,
+        "sameLineEmojiDiagnosticColumn": 27,
+        "undoCurrentHover": true,
+        "undoClearsDiagnostic": true,
+        "unsavedDiskUnchanged": true
+      }
+    ],
+    "--middleware --incremental --check-libraries": [
+      {
+        "chip": "esp32c3",
+        "incremental": true,
+        "bodyMultilineHoverMs": 40,
+        "unicodeHoverMs": 539,
+        "replaceHoverMs": 7077,
+        "hoverLine": 6,
+        "completionItems": 91,
+        "definitionLine": 3,
+        "unsavedDiagnosticLine": 11,
+        "rapidUnicodeEdits": 12,
+        "replaceAllAndSave": true,
+        "replacedHoverLine": 7,
+        "baselineErrors": 0,
+        "sourceMapping": "original .ino",
+        "discovery": {
+          "initialization": 1,
+          "structuralEdits": 3,
+          "addedHeader": "DHT.h",
+          "removedTypeLine": 3
+        }
+      },
+      {
+        "chip": "esp32s3",
+        "incremental": true,
+        "bodyMultilineHoverMs": 42,
+        "unicodeHoverMs": 532,
+        "replaceHoverMs": 7241,
+        "hoverLine": 6,
+        "completionItems": 91,
+        "definitionLine": 3,
+        "unsavedDiagnosticLine": 11,
+        "rapidUnicodeEdits": 12,
+        "replaceAllAndSave": true,
+        "replacedHoverLine": 7,
+        "baselineErrors": 0,
+        "sourceMapping": "original .ino",
+        "discovery": {
+          "initialization": 1,
+          "structuralEdits": 3,
+          "addedHeader": "DHT.h",
+          "removedTypeLine": 3
+        }
+      }
+    ]
+  }
+}

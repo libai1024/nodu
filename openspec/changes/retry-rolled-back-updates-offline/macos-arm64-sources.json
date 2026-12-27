@@ -1,0 +1,25 @@
+{
+  "sourceCommit": "888bfb19364dd64ec398a8457316b53315382d79",
+  "version": "2.1.0",
+  "targetPlatform": "darwin-arm64",
+  "archives": [
+    {
+      "name": "Nodu-2.1.0-darwin-arm64-stm32-sources.zip",
+      "sha256": "3cc8cf0be2941247d097d1ae17d606c581236fc9d8447a2c18266fbcb55eb8af",
+      "size": 319610543,
+      "component": "stm32",
+      "verifiedRecords": 5,
+      "sourceBytes": 319608885,
+      "offerSha256": "214102640f9a439776e86addb301d37641bad625c9f7bb4e17cd8844a5196b22"
+    },
+    {
+      "name": "Nodu-2.1.0-darwin-arm64-arduino-sources.zip",
+      "sha256": "527a8e93e0eba1815ee833f8cd7f90df45db1bd04d03b53120004bd547e5246f",
+      "size": 2035211408,
+      "component": "arduino",
+      "verifiedRecords": 409,
+      "sourceBytes": 2035011449,
+      "offerSha256": "a3a8e6e8524a0043a88bbe590282bdad646572d2ae28d16c7a840a6d416f86bc"
+    }
+  ]
+}

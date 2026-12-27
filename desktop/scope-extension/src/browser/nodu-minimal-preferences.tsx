@@ -105,6 +105,7 @@ export interface NoduMinimalPreferencesProps {
     tabSize: number;
     onTabSize(size: number): void | Promise<void>;
     onAllSettings(): void;
+    onStorage?(anchor: HTMLElement): void;
     onOpen?(): void;
     scopeKey: string;
     layoutNode?: HTMLElement;
@@ -303,6 +304,9 @@ export function NoduMinimalPreferences(props: NoduMinimalPreferencesProps): Reac
                     {updateView.hint && <div className="nodu-minimal-preferences-update-hint" role="status">{updateView.hint}</div>}
                 </div>}
                 {error && <div className="nodu-minimal-preferences-error" role="alert">设置未保存，请重试</div>}
+                {props.onStorage && <button type="button" className="nodu-minimal-preferences-all" disabled={busy}
+                    onClick={() => { const anchor = trigger.current; if (anchor && !pending.current) { close(); props.onStorage?.(anchor); } }}>
+                    Arduino 存储<i className="codicon codicon-chevron-right" aria-hidden="true"/></button>}
                 <button type="button" className="nodu-minimal-preferences-all" aria-disabled={busy || undefined}
                     onClick={() => { void perform(props.onAllSettings, true); }}>全部设置<i className="codicon codicon-chevron-right" aria-hidden="true"/></button>
             </div>, trigger.current.ownerDocument.body

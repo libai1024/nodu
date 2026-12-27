@@ -1,0 +1,51 @@
+{
+  "description": "Byte comparison only, separate from installation receipts and compatibility checks",
+  "comparisons": [
+    {
+      "commit": "a88e407e95bf0baa65344da2789fb1745a95787b",
+      "win32-x64": {
+        "sha256": "25207e24b8b61eabe4ead847aaea746b08113c9e068c091dbe1d1955e5d7eb4e",
+        "bytes": 826537326
+      },
+      "darwin-arm64": {
+        "sha256": "eb20221821a13f5c3d2331321cf8688dc4fe61479734f2c89b31c63d519b784c",
+        "bytes": 753541050
+      }
+    },
+    {
+      "commit": "888bfb19364dd64ec398a8457316b53315382d79",
+      "win32-x64": {
+        "sha256": "25207e24b8b61eabe4ead847aaea746b08113c9e068c091dbe1d1955e5d7eb4e",
+        "bytes": 826537326
+      },
+      "darwin-arm64": {
+        "sha256": "eb20221821a13f5c3d2331321cf8688dc4fe61479734f2c89b31c63d519b784c",
+        "bytes": 753541050
+      }
+    },
+    {
+      "commit": "b030db2a55052c7f809589fdafbbe5c65b72ae46",
+      "win32-x64": {
+        "sha256": "25207e24b8b61eabe4ead847aaea746b08113c9e068c091dbe1d1955e5d7eb4e",
+        "bytes": 826537326
+      },
+      "darwin-arm64": {
+        "sha256": "eb20221821a13f5c3d2331321cf8688dc4fe61479734f2c89b31c63d519b784c",
+        "bytes": 753541050
+      }
+    },
+    {
+      "commit": "04b6ee964df37240484d1b381c85f028a5ec26b1",
+      "win32-x64": {
+        "sha256": "25207e24b8b61eabe4ead847aaea746b08113c9e068c091dbe1d1955e5d7eb4e",
+        "bytes": 826537326
+      },
+      "darwin-arm64": {
+        "sha256": "eb20221821a13f5c3d2331321cf8688dc4fe61479734f2c89b31c63d519b784c",
+        "bytes": 753541050
+      }
+    }
+  ],
+  "win32-x64SameBytes": true,
+  "darwin-arm64SameBytes": true
+}

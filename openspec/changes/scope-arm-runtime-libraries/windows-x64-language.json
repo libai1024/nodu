@@ -1,0 +1,69 @@
+{
+  "run": "https://github.com/libai1024/nodu/actions/runs/51963551760",
+  "delivery": "verify-only",
+  "host": "win32-x64",
+  "hardwareAccessed": false,
+  "languageTools": {
+    "alsVersion": "0.7.7-nodu.2",
+    "alsSha256": "6e33b52c3cb54c82bbecc5db62b7117ba39db1fffbb333e4d91a44af64ec0ccb",
+    "launcherSha256": "65cf9aaa405a638ebf999a1cffc8181b2a1e69254b4c4812001fec0df2eb166f"
+  },
+  "commit": "d998ad672d4b50eb683e49882650cef2bca3b69b",
+  "results": [
+    {
+      "chip": "esp32c3",
+      "ok": true,
+      "incremental": true,
+      "bodyMultilineHoverMs": 92,
+      "unicodeHoverMs": 635,
+      "replaceHoverMs": 5622,
+      "server": {
+        "name": "arduino-language-server",
+        "version": "0.7.7-nodu.2"
+      },
+      "hoverLine": 6,
+      "completionItems": 91,
+      "definitionLine": 3,
+      "unsavedDiagnosticLine": 11,
+      "rapidUnicodeEdits": 12,
+      "replaceAllAndSave": true,
+      "replacedHoverLine": 7,
+      "baselineErrors": 0,
+      "sourceMapping": "original .ino",
+      "discovery": {
+        "initialization": 1,
+        "structuralEdits": 3,
+        "addedHeader": "DHT.h",
+        "removedTypeLine": 3
+      }
+    },
+    {
+      "chip": "esp32s3",
+      "ok": true,
+      "incremental": true,
+      "bodyMultilineHoverMs": 79,
+      "unicodeHoverMs": 613,
+      "replaceHoverMs": 5808,
+      "server": {
+        "name": "arduino-language-server",
+        "version": "0.7.7-nodu.2"
+      },
+      "hoverLine": 6,
+      "completionItems": 91,
+      "definitionLine": 3,
+      "unsavedDiagnosticLine": 11,
+      "rapidUnicodeEdits": 12,
+      "replaceAllAndSave": true,
+      "replacedHoverLine": 7,
+      "baselineErrors": 0,
+      "sourceMapping": "original .ino",
+      "discovery": {
+        "initialization": 1,
+        "structuralEdits": 3,
+        "addedHeader": "DHT.h",
+        "removedTypeLine": 3
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

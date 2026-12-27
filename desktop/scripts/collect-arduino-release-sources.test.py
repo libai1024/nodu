@@ -142,6 +142,81 @@ class SourceIntegrityTests(unittest.TestCase):
         self.assertEqual([(self.root / record['path']).read_bytes() for record in records],
                          [b'Root license', b'Different vendor license'] * 2)
 
+    def test_cache_is_read_only_and_only_checked_bytes_are_copied(self):
+        original = self.archive.read_bytes()
+        with tempfile.TemporaryDirectory() as other:
+            other = pathlib.Path(other)
+            for name, data in (("bad", bytes(len(original))), ("good", original)):
+                folder = other / name / "sources"
+                folder.mkdir(parents=True)
+                (folder / self.archive.name).write_bytes(data)
+            (other / "good/source-manifest.json").write_text("not a grant to distribute")
+            self.archive.unlink()
+            with self.assertRaisesRegex(ValueError, "Missing or corrupt"):
+                self.collect(cache_dirs=[other / "bad"])
+            self.assertFalse(self.archive.exists())
+            manifest = self.collect(cache_dirs=[other / "bad", other / "good"])
+            self.assertEqual(manifest["coverage"], self.lock["coverage"])
+            self.assertEqual(self.archive.read_bytes(), original)
+            self.assertFalse(self.archive.samefile(other / "good/sources" / self.archive.name))
+            self.assertEqual((other / "bad/sources" / self.archive.name).read_bytes(), bytes(len(original)))
+            self.assertFalse((other / "good/licenses").exists())
+
+    def test_redirected_cache_and_overlapping_outputs_are_rejected(self):
+        with tempfile.TemporaryDirectory() as other:
+            other = pathlib.Path(other)
+            self.archive.rename(other / self.archive.name)
+            (other / "sources").symlink_to(other, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "link|redirect"):
+                self.collect(cache_dirs=[other])
+            self.assertFalse(self.archive.exists())
+            for cache in (self.root, self.root / "sources", self.root.parent):
+                with self.subTest(cache=cache), self.assertRaisesRegex(ValueError, "overlap"):
+                    self.collect(cache_dirs=[cache])
+
+    def test_license_collision_does_not_clobber_existing_files_or_prior_manifest(self):
+        self.collect()
+        old = (self.root / "source-manifest.json").read_bytes()
+        existing = self.root / "licenses/fixture/fixture/COPYING"
+        self.write_archive({"fixture/COPYING": b"first", "fixture/copying": b"second"})
+        self.lock["files"][0].update(sha256=collector.sha256(self.archive), size=self.archive.stat().st_size)
+        with self.assertRaisesRegex(ValueError, "collide"):
+            self.collect()
+        self.assertEqual(existing.read_bytes(), b"Original license\n")
+        self.assertEqual((self.root / "source-manifest.json").read_bytes(), old)
+
+    def test_inside_symlink_and_hard_link_do_not_overwrite_pinned_files(self):
+        original = self.archive.read_bytes()
+        file = self.root / "licenses/fixture/fixture/COPYING"
+        file.parent.mkdir(parents=True)
+        file.symlink_to(self.archive)
+        with self.assertRaisesRegex(ValueError, "link|redirect"):
+            self.collect()
+        self.assertEqual(self.archive.read_bytes(), original)
+        file.unlink()
+        file.hardlink_to(self.archive)
+        self.collect()
+        self.assertEqual(self.archive.read_bytes(), original)
+        self.assertEqual(file.read_bytes(), b"Original license\n")
+
+    def test_reserved_manifest_and_cross_platform_collisions_fail_before_fetch(self):
+        for name in ["source-manifest.json", "SOURCE-MANIFEST.JSON", "sources/FIXTURE.tar.gz",
+                     "sources/fixture.tar.gz:stream", "sources/fixture.tar.gz.", "sources/CON.txt"]:
+            with self.subTest(name=name):
+                self.lock["files"][1:] = [dict(self.lock["files"][0], path=name)]
+                with self.assertRaisesRegex(ValueError, "Invalid inventory path|collide"):
+                    self.collect()
+        self.assertFalse((self.root / "source-manifest.json").exists())
+
+    def test_empty_coverage_or_claim_for_different_host_cannot_pass(self):
+        self.lock["hosts"] = ["darwin-arm64"]
+        self.lock["coverage"][0]["hosts"] = ["win32-x64"]
+        with self.assertRaisesRegex(ValueError, "host"):
+            self.collect(require_complete=True)
+        self.lock["coverage"].clear()
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            self.collect(require_complete=True)
+
 
 if __name__ == "__main__":
     unittest.main()

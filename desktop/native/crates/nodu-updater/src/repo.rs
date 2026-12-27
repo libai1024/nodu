@@ -97,6 +97,11 @@ pub fn build_release(options: &BuildReleaseOptions<'_>) -> Result<BuildReleaseRe
             message: format!("invalid platform identifier '{platform}'"),
         });
     }
+    let resolved = crate::profile::update_platform(options.app_root, platform)?;
+    let platform = resolved.as_str();
+    if let Some(prev) = &options.previous {
+        crate::profile::verify_platform(&prev.app_root, platform)?;
+    }
     let channel = if options.channel.trim().is_empty() {
         "stable".to_owned()
     } else {

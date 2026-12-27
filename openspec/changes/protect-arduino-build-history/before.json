@@ -1,0 +1,102 @@
+{
+  "sourceCommit": "b030db2a55052c7f809589fdafbbe5c65b72ae46",
+  "profile": "base",
+  "backendSha256": "282ac3b7ae7c560905e97df7942c67eb9c6a52a19f1377a2146bd7ec1a1494d9",
+  "host": "darwin-arm64",
+  "fixture": "one synthetic sketch per case, 10 existing runs and a fresh publication",
+  "network": false,
+  "hardwareAccessed": false,
+  "results": [
+    {
+      "kind": "normal",
+      "publishReturned": true,
+      "records": 8,
+      "oldestSaved": false,
+      "oldestIndexSaved": false,
+      "nextSaved": false,
+      "newestSaved": true,
+      "lastPointerKept": false
+    },
+    {
+      "kind": "young",
+      "publishReturned": true,
+      "records": 11,
+      "oldestSaved": true,
+      "oldestIndexSaved": true,
+      "nextSaved": true,
+      "newestSaved": true,
+      "lastPointerKept": false
+    },
+    {
+      "kind": "uploaded",
+      "publishReturned": true,
+      "records": 9,
+      "oldestSaved": true,
+      "oldestIndexSaved": true,
+      "nextSaved": false,
+      "newestSaved": true,
+      "lastPointerKept": true
+    },
+    {
+      "kind": "unreadable-upload",
+      "publishReturned": true,
+      "records": 8,
+      "oldestSaved": false,
+      "oldestIndexSaved": false,
+      "nextSaved": false,
+      "newestSaved": true,
+      "lastPointerKept": true
+    },
+    {
+      "kind": "incomplete-upload",
+      "publishReturned": true,
+      "records": 8,
+      "oldestSaved": false,
+      "oldestIndexSaved": false,
+      "nextSaved": false,
+      "newestSaved": true,
+      "lastPointerKept": true
+    },
+    {
+      "kind": "bad-date",
+      "publishReturned": false,
+      "records": -1,
+      "oldestSaved": true,
+      "oldestIndexSaved": true,
+      "nextSaved": true,
+      "newestSaved": true,
+      "lastPointerKept": false,
+      "error": "TypeError: Cannot read properties of undefined (reading 'localeCompare')"
+    },
+    {
+      "kind": "unlisted-file",
+      "publishReturned": true,
+      "records": 8,
+      "oldestSaved": false,
+      "oldestIndexSaved": false,
+      "nextSaved": false,
+      "newestSaved": true,
+      "lastPointerKept": false
+    },
+    {
+      "kind": "changed-artifact",
+      "publishReturned": true,
+      "records": 8,
+      "oldestSaved": false,
+      "oldestIndexSaved": false,
+      "nextSaved": false,
+      "newestSaved": true,
+      "lastPointerKept": false
+    },
+    {
+      "kind": "changed-receipt",
+      "publishReturned": true,
+      "records": 8,
+      "oldestSaved": false,
+      "oldestIndexSaved": false,
+      "nextSaved": false,
+      "newestSaved": true,
+      "lastPointerKept": false
+    }
+  ]
+}

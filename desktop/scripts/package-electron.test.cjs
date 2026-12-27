@@ -13,7 +13,24 @@ const Module = require('node:module');
 
 const {
     canonicalJs, normalizeNativeModuleKeys, resolveNpmCli, prepareUniversalLicenses, ignorePackagedPath, assertZipHeader, writeWindowsPortableFiles,
+    stageRuntimeInputs,
 } = require('./package-electron.cjs');
+
+test('refresh native tools once before checking any architecture and stop on failure', () => {
+    const order = [];
+    const arches = ['arm64', 'x64'];
+    stageRuntimeInputs(arches, (node, args, options) => {
+        assert.equal(node, process.execPath);
+        assert.deepEqual(args, [path.join(__dirname, 'build-native.cjs')]);
+        assert.equal(options.cwd, path.dirname(__dirname));
+        order.push('build');
+    }, arch => order.push(arch));
+    assert.deepEqual(order, ['build', ...arches]);
+    const failure = new Error('no usable target');
+    assert.throws(() => stageRuntimeInputs(['x64'], () => { throw failure; }, () => assert.fail('used stale tools')), failure);
+    const entry = fs.readFileSync(path.join(__dirname, 'package-electron.cjs'), 'utf8').split('async function main() {')[1];
+    assert.match(entry, /if \(values\.stamp\)[\s\S]+?return;[\s\S]+?if \(values\.prepare\)[\s\S]+?return;\s*}\s*stageRuntimeInputs\(thinArchs\)/);
+});
 
 test('full Windows portable package includes both driver inventories and portable Data settings', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-full-portable-'));
@@ -305,6 +322,31 @@ test('marked Windows portable app keeps writable paths beside its executable', (
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('portable base preserves only a paired absolute external Arduino home and CLI', t => {
+    const { configurePortableProfile } = require('./portable-profile.cjs');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-portable-tools-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const home = path.join(root, '独立 工作目录'), cli = path.join(root, 'tools', 'arduino-cli.exe');
+    for (const [profile, tool, directory, preserve] of [
+        ['base', cli, home, true], ['base', undefined, home, false], ['base', cli, undefined, false],
+        ['base', cli, '../outside', false], ['base', 'arduino-cli.exe', home, false],
+        ['full', cli, home, false], ['stm32', cli, home, false]
+    ]) {
+        const install = fs.mkdtempSync(path.join(root, 'app-'));
+        fs.writeFileSync(path.join(install, 'NoduPortable.json'), JSON.stringify({ schema: 1, dataDirectory: 'Data', profile }));
+        const env = { NODU_ARDUINO_HOME: directory, NODU_ARDUINO_CLI: tool };
+        const data = configurePortableProfile({ executable: path.join(install, 'Nodu.exe'), platform: 'win32', env,
+            app: { isPackaged: true, setPath() {} } });
+        assert.equal(env.NODU_ARDUINO_CLI, tool);
+        assert.equal(env.NODU_ARDUINO_HOME, preserve ? home : path.join(data, 'arduino'));
+        assert.equal(fs.existsSync(path.join(data, 'arduino')), !preserve);
+        assert.equal(fs.existsSync(home), false, 'startup must not initialize an external directory');
+        for (const [key, value] of Object.entries(env)) {
+            if (!key.startsWith('NODU_ARDUINO_')) assert.ok(value.startsWith(data + path.sep) && fs.statSync(value).isDirectory());
+        }
+    }
+});
+
 test('portable profile respects explicit isolation and rejects an escaping data directory', () => {
     const { configurePortableProfile } = require('./portable-profile.cjs');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-portable-'));
@@ -434,4 +476,28 @@ test('all desktop profiles (including stm32) require and bundle both vscode-clan
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
+});
+
+test('the base macOS artifact has its own name and Windows uses its portable splitter', () => {
+    const p = require('./package-electron.cjs');
+    assert.doesNotThrow(() => p.validateProfileHost('base', 'darwin'));
+    assert.throws(() => p.validateProfileHost('base', 'win32'), /windows-esp32-pack/);
+    assert.equal(p.macArtifactStem('2.1.0', 'arm64', 'base'), 'Nodu-2.1.0-base-mac-arm64');
+});
+
+test('a locked disk image is verified on an identical snapshot, with no integrity failure suppressed', t => {
+    const { verifyMacImage } = require('./package-electron.cjs');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-verify-image-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const image = path.join(root, 'app.dmg');
+    fs.writeFileSync(image, 'release');
+    const verify = snapshot => {
+        if (snapshot === image) throw Object.assign(new Error('unable to verify'), { stderr: 'Resource temporarily unavailable' });
+        assert.equal(fs.readFileSync(snapshot, 'utf8'), 'release');
+    };
+    verifyMacImage(image, verify);
+    assert.throws(() => verifyMacImage(image, () => { throw Error('CRC error'); }), /CRC error/);
+    assert.throws(() => verifyMacImage(image, file => { verify(file); throw Error('damaged snapshot'); }), /damaged snapshot/);
+    assert.throws(() => verifyMacImage(image, file => { verify(file); fs.writeFileSync(image, 'changed'); }), /changed during/);
+    assert.deepEqual(fs.readdirSync(root), ['app.dmg']);
 });

@@ -1,0 +1,36 @@
+{
+  "sourceCommit": "888bfb19364dd64ec398a8457316b53315382d79",
+  "basis": "Logical regular file sizes from the application bundle; exclude symbolic links. The runtime group contains files outside Contents/Resources/app. No additional installed tools or user data.",
+  "base": {
+    "bytes": 1146879405,
+    "breakdown": {
+      "armGnu": 152219193,
+      "stm32Other": 175683910,
+      "esp32Archives": 0,
+      "arduinoResources": 9148738,
+      "arduinoLanguage": 3644282,
+      "noduBinaries": 61352192,
+      "media": 112515104,
+      "drivers": 0,
+      "application": 343589591,
+      "electronAndInstaller": 288726395
+    },
+    "applicationIconMatched": true
+  },
+  "full": {
+    "bytes": 2146105602,
+    "breakdown": {
+      "armGnu": 152219193,
+      "stm32Other": 175683910,
+      "esp32Archives": 620823899,
+      "arduinoResources": 190786929,
+      "arduinoLanguage": 194966849,
+      "noduBinaries": 61352192,
+      "media": 112515104,
+      "drivers": 0,
+      "application": 343589505,
+      "electronAndInstaller": 294168021
+    },
+    "applicationIconMatched": true
+  }
+}

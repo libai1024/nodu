@@ -11,6 +11,7 @@ import { digest, jsonText, mutateProject, projectFile, readJson, workbenchError,
 interface ToolkitFile { path: string; size: number; sha256: string }
 interface ToolkitManifest {
     schema: number; id: string; version: string; platform: string; hostArch?: string;
+    profile?: string; sourceDelivery?: string; builtinStorage?: string;
     files: ToolkitFile[]; components?: Record<string, { path?: string; version?: string }>;
 }
 interface Selection { schema: 1; digest: string; history: string[] }
@@ -22,7 +23,10 @@ export function validateToolkitManifest(value: unknown): ToolkitManifest {
     if (!m || m.schema !== 1 || m.id !== 'nodu-stm32-toolkit' || typeof m.version !== 'string' || !m.version.trim() || m.version.length > 100 || !Array.isArray(m.files) || !m.files.length || m.files.length > 100000) {
         throw workbenchError('invalidToolkit', '工具包清单格式无效。');
     }
-    if (m.platform !== process.platform && m.platform !== `${process.platform}-${process.arch}` || m.hostArch && m.hostArch !== process.arch) {
+    const universal = m.hostArch === 'universal' && process.platform === 'darwin' && ['arm64', 'x64'].includes(process.arch);
+    const packaged = m.profile === 'release' && m.sourceDelivery === 'external-offer' && m.builtinStorage === 'in-place';
+    if (m.platform !== process.platform && m.platform !== `${process.platform}-${process.arch}`
+        || (packaged || m.hostArch) && m.hostArch !== process.arch && !universal) {
         throw workbenchError('toolkitPlatform', '工具包平台或处理器架构与本机不匹配。');
     }
     const paths = new Set<string>();
@@ -49,35 +53,64 @@ async function hashFile(file: string, signal?: AbortSignal): Promise<string> {
     return hash.digest('hex');
 }
 
-export async function checkToolkitDirectory(root: string, signal?: AbortSignal): Promise<{ digest: string; manifest: ToolkitManifest; damaged: string[] }> {
-    const manifestPath = await projectFile(root, 'toolkit.json');
-    if ((await fs.stat(manifestPath)).size > 16 * 1024 * 1024) throw workbenchError('invalidToolkit', '工具包清单过大。');
+interface ToolkitLocation { root: string; digest: string; manifest: ToolkitManifest }
+
+async function toolkitAt(root: string, expected?: string): Promise<ToolkitLocation> {
+    const manifestPath = join(root, 'toolkit.json');
+    if (!(await fs.lstat(root)).isDirectory()) throw workbenchError('toolkitPath', '工具包路径必须是实际目录。');
+    const info = await fs.lstat(manifestPath);
+    if (!info.isFile()) throw workbenchError('toolkitPath', '工具包清单不能是链接。');
+    if (info.size > 16 * 1024 * 1024) throw workbenchError('invalidToolkit', '工具包清单过大。');
     const bytes = await fs.readFile(manifestPath);
-    const manifest = validateToolkitManifest(JSON.parse(bytes.toString('utf8')));
+    const actual = digest(bytes);
+    if (expected && actual !== expected) throw workbenchError('toolkitChanged', '工具包清单摘要不匹配，请修复工具包。');
+    return { root, digest: actual, manifest: validateToolkitManifest(JSON.parse(bytes.toString('utf8'))) };
+}
+
+async function checkMembers(location: ToolkitLocation, signal?: AbortSignal): Promise<string[]> {
+    const { root, manifest } = location;
     const damaged: string[] = [];
+    const directories = new Set<string>();
     for (const file of manifest.files) {
         if (signal?.aborted) throw workbenchError('cancelled', '工具包检查已停止。');
         const path = await projectFile(root, file.path);
-        const stat = await fs.stat(path).catch(() => undefined);
+        let directory = root;
+        for (const part of file.path.split('/').slice(0, -1)) {
+            directory = join(directory, part);
+            if (directories.has(directory)) continue;
+            const dir = await fs.lstat(directory).catch(() => undefined);
+            if (dir?.isSymbolicLink()) throw workbenchError('toolkitPath', '工具包目录不能是链接。');
+            if (dir?.isDirectory()) directories.add(directory);
+        }
+        const stat = await fs.lstat(path).catch(() => undefined);
+        if (stat?.isSymbolicLink()) throw workbenchError('toolkitPath', '工具包成员不能是链接。');
         if (!stat?.isFile() || stat.size !== file.size || await hashFile(path, signal) !== file.sha256) damaged.push(file.path);
     }
-    return { digest: digest(bytes), manifest, damaged };
+    return damaged;
 }
 
-async function selectedRoot(id: unknown, host: WorkbenchHost): Promise<string> {
+export async function checkToolkitDirectory(root: string, signal?: AbortSignal): Promise<{ digest: string; manifest: ToolkitManifest; damaged: string[] }> {
+    const location = await toolkitAt(root);
+    return { digest: location.digest, manifest: location.manifest, damaged: await checkMembers(location, signal) };
+}
+
+async function selectedToolkit(id: unknown, host: WorkbenchHost): Promise<ToolkitLocation> {
     if (id === 'builtin') {
         const source = host.builtinToolkit || host.toolkit;
-        const bytes = await fs.readFile(join(source, 'toolkit.json')).catch(error => {
-            if (error.code === 'ENOENT' && host.toolkit !== source) return fs.readFile(join(host.toolkit, 'toolkit.json'));
+        const builtin = await toolkitAt(source).catch(error => {
+            if (error.code === 'ENOENT' && host.toolkit !== source) return toolkitAt(host.toolkit);
             throw error;
         });
-        const cached = join(toolkitCache(), digest(bytes));
-        return await fs.stat(cached).then(stat => stat.isDirectory() ? cached : source, () => source);
+        const cached = join(toolkitCache(), builtin.digest);
+        const exists = await fs.lstat(cached).catch(error => {
+            if (error.code === 'ENOENT') return undefined;
+            throw error;
+        });
+        // Never hide a mismatched or partially repaired copy behind the original.
+        return exists ? toolkitAt(cached, builtin.digest) : builtin;
     }
     if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) throw workbenchError('invalidToolkit', '工具包摘要无效。');
-    const root = join(toolkitCache(), id);
-    if (digest(await fs.readFile(join(root, 'toolkit.json'))) !== id) throw workbenchError('toolkitChanged', '工具包清单摘要不匹配。');
-    return root;
+    return toolkitAt(join(toolkitCache(), id), id);
 }
 
 /** Sources are an unpacked local toolkit or an HTTPS toolkit.json with adjacent files. */
@@ -131,25 +164,33 @@ async function copyVerifiedFile(source: Awaited<ReturnType<typeof sourceManifest
 }
 
 export async function handleToolkits(action: string, args: Record<string, unknown>, host: WorkbenchHost): Promise<unknown> {
+    const parent = await fs.lstat(toolkitCache()).catch(error => {
+        if (error.code === 'ENOENT') return undefined;
+        throw error;
+    });
+    if (parent && !parent.isDirectory()) throw workbenchError('toolkitPath', '工具包存储路径必须是实际目录。');
     if (action === 'toolkits.list') {
         const selection = await readJson<Selection | null>(await projectFile(host.project.path, selectionFile), null);
-        const builtinRoot = await selectedRoot('builtin', host).catch(() => host.builtinToolkit || host.toolkit);
-        const roots = [{ id: 'builtin', root: builtinRoot, sourceRoot: host.builtinToolkit || host.toolkit }, ...(await fs.readdir(toolkitCache()).catch(() => [])).filter(id => /^[a-f0-9]{64}$/.test(id)).map(id => ({ id, root: join(toolkitCache(), id) }))];
+        const cached = (await fs.readdir(toolkitCache()).catch(() => [])).filter(id => /^[a-f0-9]{64}$/.test(id));
         const entries = [];
-        for (const item of roots) {
+        for (const id of ['builtin', ...cached]) {
+            const sourceRoot = id === 'builtin' ? host.builtinToolkit || host.toolkit : undefined;
             try {
-                const bytes = await fs.readFile(join(item.root, 'toolkit.json'));
-                const manifest = validateToolkitManifest(JSON.parse(bytes.toString('utf8')));
-                entries.push({ ...item, digest: digest(bytes), version: manifest.version, bytes: manifest.files.reduce((sum, f) => sum + f.size, 0), components: manifest.components });
-            } catch (error) { entries.push({ ...item, error: (error as Error).message }); }
+                const { root, manifest, digest: actual } = await selectedToolkit(id, host);
+                entries.push({ id, root, sourceRoot, digest: actual, version: manifest.version,
+                    bytes: manifest.files.reduce((sum, f) => sum + f.size, 0), components: manifest.components });
+            } catch (error) {
+                entries.push({ id, root: sourceRoot || join(toolkitCache(), id), sourceRoot, error: (error as Error).message });
+            }
         }
         return { entries, selection };
     }
     if (action === 'toolkits.check') {
-        const checked = await checkToolkitDirectory(await selectedRoot(args.id, host), host.signal);
+        const checked = await selectedToolkit(args.id, host);
+        const damaged = await checkMembers(checked, host.signal);
         return { digest: checked.digest, version: checked.manifest.version, platform: checked.manifest.platform,
             fileCount: checked.manifest.files.length, bytes: checked.manifest.files.reduce((total, file) => total + file.size, 0),
-            damagedCount: checked.damaged.length, damaged: checked.damaged.slice(0, 200), truncated: checked.damaged.length > 200 };
+            damagedCount: damaged.length, damaged: damaged.slice(0, 200), truncated: damaged.length > 200 };
     }
     if (action === 'toolkits.install' || action === 'toolkits.repair') {
         const source = await sourceManifest(String(args.source || ''), typeof args.sha256 === 'string' ? args.sha256 : undefined, host.signal);
@@ -206,8 +247,9 @@ export async function handleToolkits(action: string, args: Record<string, unknow
             const current = originalSelection ? validateSelection(JSON.parse(originalSelection)) : null;
             const id = action === 'toolkits.rollback' ? current?.history.at(-1) : args.id;
             if (!id) throw workbenchError('toolkitHistory', '没有可回退的工具包版本。');
-            const root = await selectedRoot(id, host), checked = await checkToolkitDirectory(root, host.signal);
-            if (checked.damaged.length) throw workbenchError('toolkitDamaged', '请先修复工具包再切换。');
+            const checked = await selectedToolkit(id, host);
+            const { root } = checked;
+            if ((await checkMembers(checked, host.signal)).length) throw workbenchError('toolkitDamaged', '请先修复工具包再切换。');
             const history = action === 'toolkits.rollback' ? current!.history.slice(0, -1)
                 : id === (current?.digest ?? 'builtin') ? current?.history ?? [] : [...(current?.history || []), current?.digest || 'builtin'].slice(-10);
             const next: Selection = { schema: 1, digest: id as string, history };

@@ -1,0 +1,24 @@
+{
+  "sourceCommit": "04b6ee964df37240484d1b381c85f028a5ec26b1",
+  "previousSourceCommit": "a88e407e95bf0baa65344da2789fb1745a95787b",
+  "backend": "fc55a4978d591e5476e8413ca4abb7893777d0856a86fb6f9c5a36894a311c56",
+  "host": "darwin-arm64",
+  "network": "sandbox-exec deny network*",
+  "name": "Nodu-2.1.0-esp32-darwin-arm64.zip",
+  "bytes": 753541050,
+  "sha256": "eb20221821a13f5c3d2331321cf8688dc4fe61479734f2c89b31c63d519b784c",
+  "previousBytesMatched": true,
+  "importedPrevious": true,
+  "alteredCopy": {
+    "changedBytes": 1,
+    "size": 753541050,
+    "sha256": "9219f4c1d06f352cb3c852de38f9c05d37bc25429fe3730c0553514e3921f84b",
+    "rejectedBeforeInstall": true,
+    "rejectedAfterInstall": true
+  },
+  "unchangedReceipt": true,
+  "unchangedUserFile": true,
+  "retainedAfterRepeat": 886830709,
+  "duplicateDirectories": 0,
+  "temporaryFiles": 0
+}

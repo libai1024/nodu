@@ -1,0 +1,30 @@
+{
+  "sourceCommit": "b4b14a7bc0212f9a196ffbc9aa9827686e2edc9f",
+  "backend": "a6d7bb7d2293de155eccf0c1cb1951c1b940b5a7b4932f479b5f8be14cc272e5",
+  "profile": "base",
+  "host": "darwin-arm64",
+  "version": "2.1.0",
+  "network": "sandbox-exec deny network*",
+  "explicitResourcePaths": false,
+  "transport": "simulated GitHub 404 and 302 + 200, local file stream",
+  "release": "https://github.com/libai1024/nodu/releases/download/v2.1.0/Nodu-2.1.0-esp32-darwin-arm64.zip",
+  "sha256": "eb20221821a13f5c3d2331321cf8688dc4fe61479734f2c89b31c63d519b784c",
+  "bytes": 753541050,
+  "cancelledAt": 14,
+  "unchangedAfterCancel": true,
+  "successfulProgressEvents": 101,
+  "installed": {
+    "name": "Nodu-2.1.0-esp32-darwin-arm64.zip",
+    "size": 753541050,
+    "installed": true,
+    "installedSize": 886830709,
+    "canDownload": true,
+    "bytes": 886830709
+  },
+  "existingConfigPreserved": true,
+  "noCompilerSetup": true,
+  "verifiedSignatures": [
+    "arduino-clangd/bin/clangd",
+    "arduino-language-server"
+  ]
+}

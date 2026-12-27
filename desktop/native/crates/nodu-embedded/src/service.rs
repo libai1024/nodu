@@ -779,24 +779,12 @@ impl Inner {
             "checkToolkit" => {
                 let full = arg_bool(args, "full");
                 let toolkit = Toolkit::open(&self.toolkit_root)?;
-                let report = if full {
-                    toolkit.check(toolkit::CheckLevel::Full, Some(&self.check_cache()))
+                let level = if full {
+                    toolkit::CheckLevel::Full
                 } else {
-                    toolkit::cached_full_check(&self.check_cache(), &toolkit).map_or_else(
-                        || toolkit.check(toolkit::CheckLevel::Quick, None),
-                        |mut cached| {
-                            // Sizes are re-checked every time; hashes come from the cached full check.
-                            let quick = toolkit.check(toolkit::CheckLevel::Quick, None);
-                            if quick["ok"] == json!(true) {
-                                cached["fullCheckedAt"] = cached["checkedAt"].clone();
-                                cached["inventory"] = quick["inventory"].clone();
-                                cached
-                            } else {
-                                quick
-                            }
-                        },
-                    )
+                    toolkit::CheckLevel::Quick
                 };
+                let report = toolkit.check(level, Some(&self.check_cache()));
                 if let Ok(mut guard) = self.toolkit.lock() {
                     *guard = Some((toolkit, report.clone()));
                 }

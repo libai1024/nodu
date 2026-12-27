@@ -1,0 +1,37 @@
+{
+  "sourceCommit": "888bfb19364dd64ec398a8457316b53315382d79",
+  "parentContainsSpace": true,
+  "profile": "base",
+  "versionFixture": "2.1.10",
+  "network": "outbound IP denied",
+  "hardwareAccessed": false,
+  "k210": {
+    "templates": [
+      {
+        "template": "hello",
+        "sourceSha256": "62e3a72dd5f4b97b2c139bca83295699649a1d2e0784393ba5ffe0f41cc60405"
+      },
+      {
+        "template": "empty",
+        "sourceSha256": "95c5e6d8dd9cbc53f8de7976194561dc43d6be1a0fe907ce1792e74496ce0e22"
+      }
+    ],
+    "deviceSha256": "a33da7a39b6a1762dfd8f13b6ff49d4d5f6149f0bba742c01bce7b4bf078dae8",
+    "help": true,
+    "hardwareAccessed": false
+  },
+  "stm32Binaries": [
+    [
+      "STM32F103C8Tx",
+      "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8"
+    ],
+    [
+      "STM32F407ZGTx",
+      "ba9bb8121a24889d524e5d54663eedce552969dfd9d1dbf844f5b0979d8cb14c"
+    ]
+  ],
+  "sharedToolkitBytes": 0,
+  "sameFirmware": true,
+  "arduinoHomeBytes": 0,
+  "preparation": "import"
+}

@@ -1,0 +1,31 @@
+{
+  "sourceCommit": "888bfb19364dd64ec398a8457316b53315382d79",
+  "platform": "darwin-arm64",
+  "sameVolume": {
+    "volume": "exFAT",
+    "hardLinksSupported": false,
+    "tool": "scripts/incremental-update.e2e.test.cjs",
+    "cliRetryNoNewRequests": true,
+    "portableDataPreserved": true,
+    "updaterDigest": "c8db1448f7e4a9dde7192d5a374b051239b59bb09b689279aa57e0c1629c5b4d",
+    "updater": "packaged release binary"
+  },
+  "before": {
+    "midSwap": "rolled back, missing staged payload",
+    "sameVolumeExecutableBitChanged": "reached swap instead of preflight rejection",
+    "crossVolumeExternalStaging": "staged executable mode mismatch"
+  },
+  "after": {
+    "sameVolumeExecutableBitChanged": "invalid_argument",
+    "sameVolumeBytesChanged": "digest_mismatch",
+    "httpE2eAndRollbackPasses": [
+      7,
+      7,
+      7,
+      7,
+      7
+    ],
+    "realVolume": "macos-arm64-cross-volume.json"
+  },
+  "hardwareAccessed": false
+}

@@ -45,8 +45,7 @@ use crate::serial::{
 };
 use crate::sidecar::{SidecarEventSink, SidecarSupervisor};
 use crate::toolkit::{
-    ServiceIdentity, ToolkitMaintenanceLease, ToolkitOrigin, ToolkitRuntime,
-    resolve_requested_project_toolkit, validate_selected_toolkit,
+    ServiceIdentity, ToolkitMaintenanceLease, ToolkitRuntime, resolve_requested_project_toolkit,
 };
 use crate::{CORE_VERSION, PROTOCOL_VERSION};
 
@@ -1659,44 +1658,20 @@ impl CoordinatorInner {
         };
 
         let switch_res = (|| -> Result<PathBuf, RpcFailure> {
-            let selected_path = match origin {
-                ToolkitOrigin::Builtin => {
-                    let builtin_root = self
-                        .state
-                        .lock()
-                        .expect("coordinator state poisoned")
-                        .toolkit
-                        .builtin_toolkit
-                        .clone();
-                    if file_hash(&builtin_root.join("toolkit.json")).map_err(RpcFailure::from)?
-                        != digest
-                    {
-                        return Err(RpcFailure::new("toolkitDigest", "内置工具包的摘要已改变。"));
-                    }
-                    builtin_root
-                }
-                ToolkitOrigin::Selected => {
-                    let selected = self.root.join("toolkits").join(&digest);
-                    validate_selected_toolkit(&selected, &digest)?;
-                    selected
-                }
-            };
-
+            let mut candidate = self
+                .state
+                .lock()
+                .expect("coordinator state poisoned")
+                .toolkit
+                .candidate(digest.clone(), origin);
+            candidate.ensure_shared_toolkit(&self.root)?;
             self.sidecar.close_for_toolkit();
-
-            let mut guard = self.state.lock().expect("coordinator state poisoned");
-            let old_root = guard.toolkit.current_toolkit.clone();
-            let old_digest = guard.toolkit.active_digest.clone();
-            guard.toolkit.current_toolkit = selected_path;
-            guard.toolkit.active_digest.clone_from(&digest);
-            guard.toolkit.invalidate_ready();
-            if let Err(err) = guard.toolkit.ensure_shared_toolkit(&self.root) {
-                guard.toolkit.current_toolkit = old_root;
-                guard.toolkit.active_digest = old_digest;
-                guard.toolkit.invalidate_ready();
-                return Err(err);
-            }
-            Ok(guard.toolkit.current_toolkit.clone())
+            let active = candidate.current_toolkit.clone();
+            self.state
+                .lock()
+                .expect("coordinator state poisoned")
+                .toolkit = candidate;
+            Ok(active)
         })();
 
         let final_res = match &switch_res {

@@ -1,0 +1,92 @@
+{
+  "version": "2.1.0",
+  "sourceCommit": "422281223d40ab8be3d2551e1068320b3efae2b3",
+  "sourceDirty": false,
+  "targetPlatform": "darwin-arm64",
+  "profile": "base",
+  "artifacts": [
+    {
+      "name": "Nodu-2.1.0-base-mac-arm64.zip",
+      "size": 406863647,
+      "sha256": "e8331ecd4aed942d12c45f76e4a6fed1b3aafa7eac98defed51d646d9cc283c6"
+    },
+    {
+      "name": "Nodu-2.1.0-base-mac-arm64.dmg",
+      "size": 480256742,
+      "sha256": "81f4da8c1e6f569b747da5e58f5220e3069e05b6662f37c79a7af37ac3203866"
+    }
+  ],
+  "electron": "42.8.1",
+  "node": "24.21.0",
+  "packager": "20.3.0",
+  "signing": "ad-hoc (codesign -s -); NOT Developer ID signed, NOT notarized",
+  "minimumSystem": "15.0",
+  "runtimeResources": "601d2d9bc1cf18175133aa9adab4744703760894cf869131f1b848abf9ab1a39",
+  "generatedAt": "2026-12-26T17:09:21.709Z",
+  "k210": {
+    "templates": [
+      {
+        "template": "hello",
+        "sourceSha256": "62e3a72dd5f4b97b2c139bca83295699649a1d2e0784393ba5ffe0f41cc60405"
+      },
+      {
+        "template": "empty",
+        "sourceSha256": "95c5e6d8dd9cbc53f8de7976194561dc43d6be1a0fe907ce1792e74496ce0e22"
+      }
+    ],
+    "deviceSha256": "a33da7a39b6a1762dfd8f13b6ff49d4d5f6149f0bba742c01bce7b4bf078dae8",
+    "help": true,
+    "hardwareAccessed": false
+  },
+  "optional": {
+    "artifact": "Nodu-2.1.0-esp32-darwin-arm64.zip",
+    "profile": "esp32",
+    "sha256": "eb20221821a13f5c3d2331321cf8688dc4fe61479734f2c89b31c63d519b784c",
+    "size": 753541050,
+    "sourceCommit": "422281223d40ab8be3d2551e1068320b3efae2b3",
+    "sourceDirty": false,
+    "targetPlatform": "darwin-arm64",
+    "version": "2.1.0"
+  },
+  "hardwareAccessed": false,
+  "backend": {
+    "sha256": "b72e52624eaf4d347b674b523e5fcd32d6102f08372147aaceb00d1310f9330f",
+    "entryPointSuppressed": true,
+    "applicationFilesModified": false
+  },
+  "host": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "electron": "42.8.1"
+  },
+  "toolkitBytes": 327903103,
+  "readOnlyApp": true,
+  "armMatchesReference": 14,
+  "projects": {
+    "version": "2026.11.01",
+    "fileCount": 6371,
+    "cachedCheck": true,
+    "inPlace": true,
+    "digest": "d3d90bf52ce61e0edb2ad6f1e3aa0db2a3c1fec4491945d04bae161a490d2a97",
+    "records": [
+      {
+        "target": "STM32F103C8Tx",
+        "flashBytes": 2628,
+        "binaryBytes": 2628,
+        "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+        "elfSha256": "4910ffa6be0ddb09b84161da023d6d8b531c3820cd707860d06667dfeb513e36"
+      },
+      {
+        "target": "STM32F407ZGTx",
+        "flashBytes": 3656,
+        "binaryBytes": 3656,
+        "binarySha256": "ba9bb8121a24889d524e5d54663eedce552969dfd9d1dbf844f5b0979d8cb14c",
+        "elfSha256": "2b6b5e2f0b4842d2ee291a308cf44152e36c3469d607e19b06a3e10315404f88"
+      }
+    ],
+    "elapsedMs": 5849,
+    "matchesSnapshot": true,
+    "sharedToolkitBytes": 0
+  },
+  "installedBytes": 1146708620
+}

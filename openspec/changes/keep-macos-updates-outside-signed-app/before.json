@@ -1,0 +1,109 @@
+{
+  "sourceCommit": "a91197c5b08aa95fe3c1a394d7bfb207baab6cc1",
+  "localVersionFixture": "2.1.10",
+  "temporaryKey": true,
+  "published": false,
+  "loopbackOnly": true,
+  "copies": [
+    {
+      "kind": "base",
+      "platform": "darwin-arm64-base",
+      "files": 9961,
+      "archives": 0,
+      "patch": "patches/patch-2.1.0-to-2.1.10-darwin-arm64-base.pak",
+      "patchBytes": 4872,
+      "manifestBytes": 3154451,
+      "check": {
+        "strategy": "out_of_process_restart",
+        "transfer": "patch_archive",
+        "modified": 4,
+        "unchanged": 9957,
+        "added": 0,
+        "removed": 0
+      },
+      "staged": {
+        "pakRequests": 1,
+        "blobRequests": 0,
+        "downloadedBytes": 4872,
+        "files": 4,
+        "requests": [
+          "latest-darwin-arm64-base.json",
+          "latest-darwin-arm64-base.json.sig",
+          "manifests/manifest-2.1.10-darwin-arm64-base.json",
+          "manifests/manifest-2.1.10-darwin-arm64-base.json.sig",
+          "latest-darwin-arm64-base.json",
+          "latest-darwin-arm64-base.json.sig",
+          "manifests/manifest-2.1.10-darwin-arm64-base.json",
+          "manifests/manifest-2.1.10-darwin-arm64-base.json.sig",
+          "patches/patch-2.1.0-to-2.1.10-darwin-arm64-base.pak"
+        ]
+      },
+      "appliedToIsolatedCopy": true,
+      "profilePreserved": true,
+      "projectPreserved": true,
+      "appliedVersion": "2.1.10",
+      "appliedFiles": 4,
+      "removedFiles": 0,
+      "codesignValid": false,
+      "beforeEntitlements": [
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.cs.allow-unsigned-executable-memory"
+      ],
+      "afterEntitlements": [],
+      "preUpdateStrictSignature": true,
+      "sealResult": "a sealed resource is missing or invalid",
+      "missingBackupFiles": 5,
+      "resultFileAdded": true
+    },
+    {
+      "kind": "full",
+      "platform": "darwin-arm64",
+      "files": 19959,
+      "archives": 13,
+      "patch": "patches/patch-2.1.0-to-2.1.10-darwin-arm64.pak",
+      "patchBytes": 373,
+      "manifestBytes": 6893554,
+      "check": {
+        "strategy": "out_of_process_restart",
+        "transfer": "patch_archive",
+        "modified": 3,
+        "unchanged": 19956,
+        "added": 0,
+        "removed": 0
+      },
+      "staged": {
+        "pakRequests": 1,
+        "blobRequests": 0,
+        "downloadedBytes": 373,
+        "files": 3,
+        "requests": [
+          "latest-darwin-arm64.json",
+          "latest-darwin-arm64.json.sig",
+          "manifests/manifest-2.1.10-darwin-arm64.json",
+          "manifests/manifest-2.1.10-darwin-arm64.json.sig",
+          "latest-darwin-arm64.json",
+          "latest-darwin-arm64.json.sig",
+          "manifests/manifest-2.1.10-darwin-arm64.json",
+          "manifests/manifest-2.1.10-darwin-arm64.json.sig",
+          "patches/patch-2.1.0-to-2.1.10-darwin-arm64.pak"
+        ]
+      },
+      "appliedToIsolatedCopy": true,
+      "profilePreserved": true,
+      "projectPreserved": true,
+      "appliedVersion": "2.1.10",
+      "appliedFiles": 3,
+      "removedFiles": 0,
+      "codesignValid": false,
+      "beforeEntitlements": [
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.cs.allow-unsigned-executable-memory"
+      ],
+      "afterEntitlements": [],
+      "preUpdateStrictSignature": true,
+      "sealResult": "a sealed resource is missing or invalid",
+      "missingBackupFiles": 4,
+      "resultFileAdded": true
+    }
+  ]
+}

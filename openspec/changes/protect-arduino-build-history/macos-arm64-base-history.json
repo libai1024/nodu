@@ -1,0 +1,101 @@
+{
+  "sourceCommit": "04b6ee964df37240484d1b381c85f028a5ec26b1",
+  "profile": "base",
+  "backendSha256": "fc55a4978d591e5476e8413ca4abb7893777d0856a86fb6f9c5a36894a311c56",
+  "host": "darwin-arm64",
+  "fixture": "one synthetic sketch per case, 10 existing runs and a fresh publication",
+  "network": false,
+  "hardwareAccessed": false,
+  "results": [
+    {
+      "kind": "normal",
+      "publishReturned": true,
+      "records": 8,
+      "oldestSaved": false,
+      "oldestIndexSaved": false,
+      "nextSaved": false,
+      "newestSaved": true,
+      "lastPointerKept": false
+    },
+    {
+      "kind": "young",
+      "publishReturned": true,
+      "records": 11,
+      "oldestSaved": true,
+      "oldestIndexSaved": true,
+      "nextSaved": true,
+      "newestSaved": true,
+      "lastPointerKept": false
+    },
+    {
+      "kind": "uploaded",
+      "publishReturned": true,
+      "records": 9,
+      "oldestSaved": true,
+      "oldestIndexSaved": true,
+      "nextSaved": false,
+      "newestSaved": true,
+      "lastPointerKept": true
+    },
+    {
+      "kind": "unreadable-upload",
+      "publishReturned": true,
+      "records": 11,
+      "oldestSaved": true,
+      "oldestIndexSaved": true,
+      "nextSaved": true,
+      "newestSaved": true,
+      "lastPointerKept": true
+    },
+    {
+      "kind": "incomplete-upload",
+      "publishReturned": true,
+      "records": 11,
+      "oldestSaved": true,
+      "oldestIndexSaved": true,
+      "nextSaved": true,
+      "newestSaved": true,
+      "lastPointerKept": true
+    },
+    {
+      "kind": "bad-date",
+      "publishReturned": true,
+      "records": 8,
+      "oldestSaved": true,
+      "oldestIndexSaved": true,
+      "nextSaved": true,
+      "newestSaved": true,
+      "lastPointerKept": false
+    },
+    {
+      "kind": "unlisted-file",
+      "publishReturned": true,
+      "records": 9,
+      "oldestSaved": true,
+      "oldestIndexSaved": true,
+      "nextSaved": false,
+      "newestSaved": true,
+      "lastPointerKept": false
+    },
+    {
+      "kind": "changed-artifact",
+      "publishReturned": true,
+      "records": 9,
+      "oldestSaved": true,
+      "oldestIndexSaved": true,
+      "nextSaved": false,
+      "newestSaved": true,
+      "lastPointerKept": false
+    },
+    {
+      "kind": "changed-receipt",
+      "publishReturned": true,
+      "records": 9,
+      "oldestSaved": true,
+      "oldestIndexSaved": true,
+      "nextSaved": false,
+      "newestSaved": true,
+      "lastPointerKept": false
+    }
+  ]
+}

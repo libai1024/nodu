@@ -1,0 +1,25 @@
+{
+  "sourceCommit": "b030db2a55052c7f809589fdafbbe5c65b72ae46",
+  "profile": "base",
+  "targetPlatform": "darwin-arm64",
+  "artifacts": [
+    {
+      "name": "Nodu-2.1.0-base-mac-arm64.zip",
+      "size": 406923118,
+      "sha256": "316507b589ba9d768706c689c55f902afba144752d4233622555f9d21710acd2"
+    },
+    {
+      "name": "Nodu-2.1.0-base-mac-arm64.dmg",
+      "size": 477120327,
+      "sha256": "93140260886e9b03b10c12ce8362807bd8e8a6365349a2965063254accde4fee"
+    }
+  ],
+  "readOnly": true,
+  "verifiedDeepStrict": true,
+  "entries": 12815,
+  "fileBytes": 1146881517,
+  "files": 10227,
+  "links": 14,
+  "zipAndImageDifferenceCount": 0,
+  "treeSha256": "78f93a155815563457914d5efe78b9857e8a8b63288617a4191b2b336062c27c"
+}

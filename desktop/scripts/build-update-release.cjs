@@ -203,7 +203,7 @@ function detectPayloadMetadata(payloadRoot, containerRoot, layout) {
             || null;
     }
 
-    return { version, runtimeVersion };
+    return { version, runtimeVersion, profile: buildInfo?.profile };
 }
 
 function assertValidPayloadStructure(payloadRoot, originalInput) {
@@ -307,7 +307,7 @@ function resolveAppPayloadRoot(inputPath, platform) {
     }
 
     assertValidPayloadStructure(payloadRoot, absInput);
-    const { version, runtimeVersion } = detectPayloadMetadata(payloadRoot, absInput, layout);
+    const { version, runtimeVersion, profile } = detectPayloadMetadata(payloadRoot, absInput, layout);
 
     return {
         inputPath: absInput,
@@ -316,6 +316,7 @@ function resolveAppPayloadRoot(inputPath, platform) {
         layout,
         version,
         runtimeVersion,
+        profile,
         protectedSiblings,
     };
 }
@@ -856,17 +857,24 @@ function verifyDetachedSignatureWithUpdater({
     }
 }
 
+// Keep the CLI argument a physical host tuple. The native builder independently
+// validates the install markers and the resulting signed update target.
+function updatePlatform(host, payload) {
+    return payload.profile === 'base' ? `${host}-base` : host;
+}
+
 /**
  * Build a cryptographically signed static release repository output (`latest`,
  * `manifests/`, `patches/`, `blobs/`) ready for Caddy static hosting.
  */
 function buildUpdateRelease(options = {}) {
-    const platform = assertSupportedPlatform(options.platform);
+    const host = assertSupportedPlatform(options.platform);
     if (typeof options.outDir !== 'string' || !options.outDir.trim()) {
         throw createError('INVALID_OUT_DIR', 'Missing --out-dir <dir>.');
     }
 
-    const resolvedInput = resolveAppPayloadRoot(options.input, platform);
+    const resolvedInput = resolveAppPayloadRoot(options.input, host);
+    const platform = updatePlatform(host, resolvedInput);
     const rawVersion = options.version !== undefined && options.version !== null && String(options.version).trim() !== ''
         ? String(options.version)
         : resolvedInput.version;
@@ -890,7 +898,10 @@ function buildUpdateRelease(options = {}) {
     let resolvedPrev = null;
     let prevVersion = null;
     if (hasPrevInput) {
-        resolvedPrev = resolveAppPayloadRoot(options.prevInput, platform);
+        resolvedPrev = resolveAppPayloadRoot(options.prevInput, host);
+        if (updatePlatform(host, resolvedPrev) !== platform) {
+            throw createError('UPDATE_PROFILE_MISMATCH', 'The previous and target installations must use the same ESP32 packaging profile.');
+        }
         const candidatePrevVersion = hasPrevVersion ? String(options.prevVersion) : resolvedPrev.version;
         if (!candidatePrevVersion) {
             throw createError(
@@ -1034,6 +1045,11 @@ function buildUpdateRelease(options = {}) {
     }
     if (!manifestJson || typeof manifestJson !== 'object') {
         throw createError('INVALID_MANIFEST_JSON', `Emitted "${manifestPath}" is not a JSON object.`);
+    }
+    if (latestJson.platform !== platform || manifestJson.platform !== platform
+        || latestJson.version !== version || manifestJson.version !== version
+        || latestJson.manifestUrl !== `manifests/manifest-${version}-${platform}.json`) {
+        throw createError('UPDATE_TARGET_MISMATCH', `Unexpected update target for ${version} on ${platform}.`);
     }
 
     const actualManifestBytes = fs.readFileSync(manifestPath);

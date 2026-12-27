@@ -1,0 +1,429 @@
+{
+  "run": "https://github.com/libai1024/nodu/actions/runs/51970948481",
+  "delivery": "verify-only",
+  "host": "win32-x64",
+  "hardwareAccessed": false,
+  "setup": {
+    "artifact": "Nodu-2.1.0-win32-x64-setup.exe",
+    "profile": "full",
+    "size": 1314346074,
+    "sha256": "0497a63294cb6885e91282e9e648d28857c50e1e0dd86b49f011987fe8bfd632",
+    "sourceCommit": "ca02d4ec343b0484ed916d1111f9df0b45b22d6d",
+    "sourceDirty": false,
+    "targetPlatform": "win32-x64",
+    "version": "2.1.0"
+  },
+  "version": "2.1.0",
+  "profile": "full",
+  "commit": "ca02d4ec343b0484ed916d1111f9df0b45b22d6d",
+  "installedBytes": 2373891716,
+  "installation": {
+    "armGnu": 562837603,
+    "stm32Other": 183870963,
+    "esp32Archives": 728836261,
+    "arduinoResources": 170255516,
+    "arduinoLanguage": 86826331,
+    "noduBinaries": 29303296,
+    "media": 76217524,
+    "drivers": 3190655,
+    "application": 171474489,
+    "electronAndInstaller": 361079078
+  },
+  "languageTools": {
+    "alsVersion": "0.7.7-nodu.2",
+    "alsSha256": "6e33b52c3cb54c82bbecc5db62b7117ba39db1fffbb333e4d91a44af64ec0ccb",
+    "launcherSha256": "7388354ef43df492da6583ef0159832aea720cf564bb657719b3c7a5fbe4229d"
+  },
+  "first": "esp32c3",
+  "offlineArchives": {
+    "count": 14,
+    "bytes": 728836261,
+    "samples": [
+      {
+        "stage": "before-installed-esp32c3",
+        "count": 11,
+        "bytes": 397768512
+      },
+      {
+        "stage": "compiled-esp32c3",
+        "count": 0,
+        "bytes": 0
+      },
+      {
+        "stage": "before-installed-esp32s3",
+        "count": 2,
+        "bytes": 279964854
+      },
+      {
+        "stage": "compiled-esp32s3",
+        "count": 0,
+        "bytes": 0
+      },
+      {
+        "stage": "before-reopen-esp32c3",
+        "count": 0,
+        "bytes": 0
+      },
+      {
+        "stage": "reopened-esp32c3",
+        "count": 0,
+        "bytes": 0
+      }
+    ]
+  },
+  "stages": [
+    {
+      "chip": "esp32c3",
+      "compiler": "esp32_esp-rv32_2601.0.0-nodu.1_d52fe2eb4e29191a",
+      "dataBytes": 1341803112,
+      "totalBytes": 3715694828,
+      "breakdown": {
+        "c3Compiler": 815159556,
+        "c3Sdk": 226113945,
+        "s3Compiler": 0,
+        "s3Sdk": 0,
+        "core": 76999374,
+        "sharedTools": 126892482,
+        "libraries": 4427014,
+        "libraryDownloads": 1229699,
+        "otherDownloads": 0,
+        "indexes": 49298829,
+        "cache": 30350671,
+        "builds": 10721606,
+        "temporary": 0,
+        "user": 0,
+        "offlinePacks": 0,
+        "otherArduino": 608640,
+        "otherData": 1296
+      },
+      "elapsedMs": 47041,
+      "elfSha256": "dffc48dccb11bf9d04f96bf6f17ecfd71c48c09fde803a7c3804547b9b85da0f"
+    },
+    {
+      "chip": "esp32s3",
+      "compiler": "esp32_esp-x32_2601.0.0-nodu.1_94516a4ff9e54483",
+      "dataBytes": 2286600611,
+      "totalBytes": 4660492327,
+      "breakdown": {
+        "c3Compiler": 815159556,
+        "c3Sdk": 226113945,
+        "s3Compiler": 579304134,
+        "s3Sdk": 323706293,
+        "core": 76999513,
+        "sharedTools": 126892482,
+        "libraries": 4427014,
+        "libraryDownloads": 1229699,
+        "otherDownloads": 0,
+        "indexes": 49298829,
+        "cache": 61238277,
+        "builds": 21592622,
+        "temporary": 0,
+        "user": 0,
+        "offlinePacks": 0,
+        "otherArduino": 635604,
+        "otherData": 2643
+      },
+      "elapsedMs": 51105,
+      "elfSha256": "eda5bcd31e22bc950319bf8d448d29d26841b9134eb6e4e9bb2b598b2a8f5d5b"
+    }
+  ],
+  "reopen": {
+    "chip": "esp32c3",
+    "compiler": "esp32_esp-rv32_2601.0.0-nodu.1_d52fe2eb4e29191a",
+    "dataBytes": 2297322335,
+    "totalBytes": 4671214051,
+    "breakdown": {
+      "c3Compiler": 815159556,
+      "c3Sdk": 226113945,
+      "s3Compiler": 579304134,
+      "s3Sdk": 323706293,
+      "core": 76999513,
+      "sharedTools": 126892482,
+      "libraries": 4427014,
+      "libraryDownloads": 1229699,
+      "otherDownloads": 0,
+      "indexes": 49298829,
+      "cache": 61238277,
+      "builds": 32314228,
+      "temporary": 0,
+      "user": 0,
+      "offlinePacks": 0,
+      "otherArduino": 635722,
+      "otherData": 2643
+    },
+    "elapsedMs": 6200,
+    "elfSha256": "dffc48dccb11bf9d04f96bf6f17ecfd71c48c09fde803a7c3804547b9b85da0f"
+  },
+  "reverse": {
+    "first": "esp32s3",
+    "offlineArchives": {
+      "count": 14,
+      "bytes": 728836261,
+      "samples": [
+        {
+          "stage": "before-base-c4b1e8eb-47c3-41fc-9b7e-1c219f035532",
+          "count": 11,
+          "bytes": 373183730
+        },
+        {
+          "stage": "opened-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-installed-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "compiled-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-base-c625b263-185d-4fae-9123-60bf04d43a9c",
+          "count": 2,
+          "bytes": 304549636
+        },
+        {
+          "stage": "opened-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-installed-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "compiled-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-reopen-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "reopened-esp32s3",
+          "count": 0,
+          "bytes": 0
+        }
+      ]
+    },
+    "stages": [
+      {
+        "chip": "esp32s3",
+        "compiler": "esp32_esp-x32_2601.0.0-nodu.1_94516a4ff9e54483",
+        "dataBytes": 1204390111,
+        "totalBytes": 3578281827,
+        "breakdown": {
+          "c3Compiler": 0,
+          "c3Sdk": 0,
+          "s3Compiler": 579304134,
+          "s3Sdk": 323706293,
+          "core": 76999373,
+          "sharedTools": 126892482,
+          "libraries": 4427014,
+          "libraryDownloads": 1229699,
+          "otherDownloads": 0,
+          "indexes": 49298829,
+          "cache": 31036622,
+          "builds": 10871759,
+          "temporary": 0,
+          "user": 0,
+          "offlinePacks": 0,
+          "otherArduino": 622559,
+          "otherData": 1347
+        },
+        "elapsedMs": 34530,
+        "elfSha256": "5d43800b06679e73672c15ade7058eb2de53193b7cc44dc43593dd67c83aee66"
+      },
+      {
+        "chip": "esp32c3",
+        "compiler": "esp32_esp-rv32_2601.0.0-nodu.1_d52fe2eb4e29191a",
+        "dataBytes": 2286869740,
+        "totalBytes": 4660761456,
+        "breakdown": {
+          "c3Compiler": 815159556,
+          "c3Sdk": 226113945,
+          "s3Compiler": 579304134,
+          "s3Sdk": 323706293,
+          "core": 76999513,
+          "sharedTools": 126892482,
+          "libraries": 4427014,
+          "libraryDownloads": 1229699,
+          "otherDownloads": 0,
+          "indexes": 49298829,
+          "cache": 61506349,
+          "builds": 21594132,
+          "temporary": 0,
+          "user": 0,
+          "offlinePacks": 0,
+          "otherArduino": 635151,
+          "otherData": 2643
+        },
+        "elapsedMs": 28265,
+        "elfSha256": "607a0716b4b562637937d91052b352b89134a269bbd8b73cd981371d558abee7"
+      }
+    ],
+    "reopen": {
+      "chip": "esp32s3",
+      "compiler": "esp32_esp-x32_2601.0.0-nodu.1_94516a4ff9e54483",
+      "dataBytes": 2297742132,
+      "totalBytes": 4671633848,
+      "breakdown": {
+        "c3Compiler": 815159556,
+        "c3Sdk": 226113945,
+        "s3Compiler": 579304134,
+        "s3Sdk": 323706293,
+        "core": 76999513,
+        "sharedTools": 126892482,
+        "libraries": 4427014,
+        "libraryDownloads": 1229699,
+        "otherDownloads": 0,
+        "indexes": 49298829,
+        "cache": 61506349,
+        "builds": 32465891,
+        "temporary": 0,
+        "user": 0,
+        "offlinePacks": 0,
+        "otherArduino": 635784,
+        "otherData": 2643
+      },
+      "elapsedMs": 7108,
+      "elfSha256": "5d43800b06679e73672c15ade7058eb2de53193b7cc44dc43593dd67c83aee66"
+    }
+  },
+  "arm": {
+    "version": "14.2.1",
+    "results": [
+      {
+        "id": "GD32F103C8Tx",
+        "directory": "thumb/v7-m/nofp",
+        "bytes": 15088,
+        "sha256": "fbaf7ce962c2a754e1846c82db0cbfb3ef0dafc806917f7da6f0cb8f2cb44e45",
+        "cppSha256": "02421a669fa77f3a0720c255b211c91c9d7c5e8c265fdf57447e7d23e699ee9f"
+      },
+      {
+        "id": "GD32F303CCTx",
+        "directory": "thumb/v7e-m+fp/hard",
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a",
+        "cppSha256": "193d2f263a008a007afa87a58cd90ebc7df87896dd0b53abdc3fd0c9f1848d3e"
+      },
+      {
+        "id": "STM32F103C8Tx",
+        "directory": "thumb/v7-m/nofp",
+        "bytes": 15088,
+        "sha256": "fbaf7ce962c2a754e1846c82db0cbfb3ef0dafc806917f7da6f0cb8f2cb44e45",
+        "cppSha256": "02421a669fa77f3a0720c255b211c91c9d7c5e8c265fdf57447e7d23e699ee9f"
+      },
+      {
+        "id": "STM32F407ZGTx",
+        "directory": "thumb/v7e-m+fp/hard",
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a",
+        "cppSha256": "193d2f263a008a007afa87a58cd90ebc7df87896dd0b53abdc3fd0c9f1848d3e"
+      },
+      {
+        "id": "STM32G070RBTx",
+        "directory": "thumb/v6-m/nofp",
+        "bytes": 20432,
+        "sha256": "b8235db4ac2057f928165632f6b63d6e3d3bc578666249e69b57fbfb9068f832",
+        "cppSha256": "a96c12da5b81611995bcf004be1edc809adc774de5141fa1f08812b537cf9efc"
+      },
+      {
+        "id": "STM32G0B1RETx",
+        "directory": "thumb/v6-m/nofp",
+        "bytes": 20432,
+        "sha256": "b8235db4ac2057f928165632f6b63d6e3d3bc578666249e69b57fbfb9068f832",
+        "cppSha256": "a96c12da5b81611995bcf004be1edc809adc774de5141fa1f08812b537cf9efc"
+      },
+      {
+        "id": "STM32G431CBTx",
+        "directory": "thumb/v7e-m+fp/hard",
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a",
+        "cppSha256": "193d2f263a008a007afa87a58cd90ebc7df87896dd0b53abdc3fd0c9f1848d3e"
+      },
+      {
+        "id": "STM32G474RETx",
+        "directory": "thumb/v7e-m+fp/hard",
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a",
+        "cppSha256": "193d2f263a008a007afa87a58cd90ebc7df87896dd0b53abdc3fd0c9f1848d3e"
+      },
+      {
+        "id": "STM32H743VITx",
+        "directory": "thumb/v7e-m+dp/hard",
+        "bytes": 12112,
+        "sha256": "34e97e03543816f679b3121c27eb802c0a8529992d43605b0d786ed5571586cb",
+        "cppSha256": "cd212178bd743659157730437175c9e18bca50451e4960cf2b3fe6a73db6e38f"
+      },
+      {
+        "id": "STM32H750VBTx",
+        "directory": "thumb/v7e-m+dp/hard",
+        "bytes": 12112,
+        "sha256": "34e97e03543816f679b3121c27eb802c0a8529992d43605b0d786ed5571586cb",
+        "cppSha256": "cd212178bd743659157730437175c9e18bca50451e4960cf2b3fe6a73db6e38f"
+      },
+      {
+        "id": "m4-soft",
+        "directory": "thumb/v7e-m/nofp",
+        "bytes": 15216,
+        "sha256": "e3e4af356ee44448872a84f559e5cc6f3b06dde8556973862956a929283fb73a",
+        "cppSha256": "ec8cfb5e28aeeed135502f0805549cd2d6cceae1f98e92433f9848d3b74073ae"
+      },
+      {
+        "id": "m4-softfp",
+        "directory": "thumb/v7e-m+fp/softfp",
+        "bytes": 15232,
+        "sha256": "97987592f2e2ba594acab95f43fe4b8f6f68046b6d830e2a7df55aac70edbf9b",
+        "cppSha256": "c532f1976d705901b4379ce58d90fd455307818443273ae895c990648a48adb0"
+      },
+      {
+        "id": "m7-softfp",
+        "directory": "thumb/v7e-m+dp/softfp",
+        "bytes": 12272,
+        "sha256": "6b2a188bb9a6531cad6029a6450326d5565154b5efcd3cce205d54d81d35bafd",
+        "cppSha256": "5b999e29c7f03a5423789000ba588b30fd0fbb5d9b1fc55cfe50c43ddaf039f5"
+      },
+      {
+        "id": "m7-sp-hard",
+        "directory": "thumb/v7e-m+fp/hard",
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a",
+        "cppSha256": "193d2f263a008a007afa87a58cd90ebc7df87896dd0b53abdc3fd0c9f1848d3e"
+      }
+    ],
+    "matchesReference": true,
+    "projects": {
+      "version": "2026.10.24",
+      "fileCount": 10949,
+      "cachedCheck": true,
+      "inPlace": true,
+      "digest": "e830554d35da66bbd0284ee8b84b5c150df45793e400fd59e49c6790ffc4fcee",
+      "records": [
+        {
+          "target": "STM32F103C8Tx",
+          "flashBytes": 2628,
+          "binaryBytes": 2628,
+          "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+          "elfSha256": "09ec91b63fd949d6029c7f5d4e985391a13adbfd6ac963860ebbb7b9d544d187"
+        },
+        {
+          "target": "STM32F407ZGTx",
+          "flashBytes": 3656,
+          "binaryBytes": 3656,
+          "binarySha256": "ba9bb8121a24889d524e5d54663eedce552969dfd9d1dbf844f5b0979d8cb14c",
+          "elfSha256": "7c541e15bb334d43245633493c096f3d32199905222505fc9162d580978a1261"
+        }
+      ]
+    },
+    "sharedToolkitBytes": 0,
+    "dataBytes": 85258132,
+    "totalBytes": 2459149848
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "test": "Windows PE cross-link of a standalone sample, not the production launcher",
+  "source": "int main(void){return 0;}\n",
+  "target": "x86_64-pc-windows-msvc",
+  "linker": "rust-lld -flavor link /nodefaultlib /entry:main /subsystem:console",
+  "repetitions": [
+    {
+      "flags": [],
+      "outputs": [
+        {
+          "timestamp": 1798307462,
+          "sha256": "79f14349e98472edc6cb14f945b38fde8e5b10b33df8f13028e6367903740ab4",
+          "size": 1024
+        },
+        {
+          "timestamp": 1798307468,
+          "sha256": "9a1f6b8a9980849e944f753174b642557f3751f309d6b310079c8df4c0b99eb3",
+          "size": 1024
+        }
+      ],
+      "sameOutsideTimestamp": true,
+      "identical": false
+    },
+    {
+      "flags": [
+        "/timestamp:0"
+      ],
+      "outputs": [
+        {
+          "timestamp": 0,
+          "sha256": "78f9aaf205e55f208cd6078b17741f7d9c5fd22148939357a93423502573502f",
+          "size": 1024
+        },
+        {
+          "timestamp": 0,
+          "sha256": "78f9aaf205e55f208cd6078b17741f7d9c5fd22148939357a93423502573502f",
+          "size": 1024
+        }
+      ],
+      "sameOutsideTimestamp": true,
+      "identical": true
+    },
+    {
+      "flags": [
+        "/Brepro"
+      ],
+      "outputs": [
+        {
+          "timestamp": 2720146916,
+          "sha256": "3bbce7f55490f681adabf5b185e832999d94090fe4776d9872302b22b48de2c5",
+          "size": 2048
+        },
+        {
+          "timestamp": 2720146916,
+          "sha256": "3bbce7f55490f681adabf5b185e832999d94090fe4776d9872302b22b48de2c5",
+          "size": 2048
+        }
+      ],
+      "sameOutsideTimestamp": true,
+      "identical": true
+    }
+  ],
+  "before": [
+    {
+      "run": "https://github.com/libai1024/nodu/actions/runs/51978554831",
+      "launcherSha256": "b3a05466145634a8f8e7e10d945c03339d89b29e863629bbed3b96447b880078",
+      "alsSha256": "6e33b52c3cb54c82bbecc5db62b7117ba39db1fffbb333e4d91a44af64ec0ccb",
+      "packSha256": "f2e504cee6ab146b31af93b15a6490e88847cd58d84afd0c2de35198835d99a0",
+      "size": 826535905,
+      "archiveBytes": 728836261
+    },
+    {
+      "run": "https://github.com/libai1024/nodu/actions/runs/51981830171",
+      "launcherSha256": "9c25fbf7fded6370887a4e35d2c1b9544368f013099de3c9717d96a3e2b788b4",
+      "alsSha256": "6e33b52c3cb54c82bbecc5db62b7117ba39db1fffbb333e4d91a44af64ec0ccb",
+      "packSha256": "a306e9a5c954d82d6c5a789b826b1c14e8d2d245066cd8529872a5ffc52c1c82",
+      "size": 826535904,
+      "archiveBytes": 728836261
+    }
+  ]
+}

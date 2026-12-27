@@ -15,8 +15,11 @@ const { createSourceProject, parseProjectRequest } = req('./lib/node/nodu-projec
 const { readArduinoProject, arduinoInputDigest } = req('./lib/node/nodu-arduino-project');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const cli = process.env.NODU_ARDUINO_CLI || '/opt/homebrew/bin/arduino-cli';
-const root = path.resolve(process.env.NODU_SIM_EVIDENCE_DIR || path.join(extension, '../../artifacts/esp-sim-export-' + Date.now()));
-const studio = process.env.NODU_SIM_STUDIO_ROOT || '/Users/wangwei/Project/FC/STM32_Study_Studio';
+const root = process.env.NODU_SIM_EVIDENCE_DIR;
+const { local, freshEvidence, cloneSeed, privateLibrary, checkExport } = require('./fixtures/arduino-simulation.cjs');
+let ownsEvidence = false;
+const studio = process.env.NODU_SIM_STUDIO_ROOT;
+if (local && !root) throw new Error('Set NODU_SIM_EVIDENCE_DIR to an absolute, new evidence path');
 let service, producer; const report = { started: new Date().toISOString(), directory: root, hardwareAccessed: false, cases: [], builds: [] }, operations = [];
 async function command(executable, args, cwd = root) {
     return new Promise((resolve, reject) => {
@@ -61,17 +64,11 @@ class RealService extends NoduArduinoServer {
     }
 }
 async function main() {
-    await fs.mkdir(root, { recursive: true });
-    // Caller may clone a cache into this fresh home. Never reuse mutable user-service directories.
-    const home = path.join(root, 'home'); await fs.mkdir(home, { recursive: true });
-    const seed = process.env.NODU_SIM_SEED_HOME;
-    if (seed) {
-        for (const name of ['data', 'downloads', 'user']) {
-            const destination = path.join(home, name);
-            assert.equal(await fs.stat(destination).catch(() => undefined), undefined, 'Seed destination already exists');
-            const cloned = await command('/bin/cp', ['-cR', path.join(seed, name), destination]); assert.equal(cloned.code, 0, cloned.output);
-        }
-    }
+    if (!local) assert.ok(studio && path.isAbsolute(studio), 'Set NODU_SIM_STUDIO_ROOT to the external Studio checkout');
+    const directories = await freshEvidence(root);
+    ownsEvidence = true;
+    report.consumerMode = local ? 'nodu-only' : 'studio';
+    const home = await cloneSeed(root, directories, command);
     assert.ok((await fs.stat(path.join(home, 'data', 'internal'))).isDirectory(), 'Supply a prepared private home or NODU_SIM_SEED_HOME');
     const version = await command(cli, ['version', '--format', 'json']); assert.equal(version.code, 0, version.output);
     assert.equal(JSON.parse(version.output).VersionString, '1.5.1'); report.cli = { path: cli, sha256: sha(await fs.readFile(cli)), version: JSON.parse(version.output) };
@@ -106,14 +103,14 @@ async function main() {
         let exported;
         await check(chip + ': real Nodu successful token produces package', async () => {
             exported = await producer.createArduinoSimulationPackage(request);
-            item.export = { bytes: exported.bytes.length, packageSha256: exported.packageSha256, contentDigest: exported.contentDigest,
+            item.export = { ok: true, buildId: build.token, bytes: exported.bytes.length, packageSha256: exported.packageSha256, contentDigest: exported.contentDigest,
                 elfSha256: exported.elfSha256, fullflashSha256: exported.fullflashSha256 };
             await fs.writeFile(path.join(root, chip + '-manifest.json'), JSON.stringify(exported.manifest, null, 2) + '\n');
         });
         if (!exported) { continue; }
         const destination = path.join(root, chip + '.esp-sim.zip');
         await check(chip + ': publish new immutable package', () => producer.publishArduinoSimulationPackage(exported, destination, verifyCurrent));
-        await check(chip + ': independent Studio strict consumer accepts real package', async () => {
+        if (!local) await check(chip + ': independent Studio strict consumer accepts real package', async () => {
             const validation = await command('python3', ['-c', 'import hashlib,json,sys;from pathlib import Path;from studio.esp_firmware import validate_package;p=Path(sys.argv[1]);v=validate_package(p.read_bytes(),sys.argv[2]);print(json.dumps({"packageSHA256":v["packageSHA256"],"validation":v["validation"]}))', destination, chip], studio);
             await fs.writeFile(path.join(root, chip + '-studio-validation.log'), validation.output); assert.equal(validation.code, 0, validation.output);
             item.consumer = JSON.parse(validation.output);
@@ -148,7 +145,7 @@ async function main() {
             finally { await fs.writeFile(file, before); }
         });
         await check(chip + ': changed dependency content rejects export and publication', async () => {
-            const dependency = dependencies.find(d => d.provider === 'library'), file = path.join(dependency.path, 'library.properties'), before = await fs.readFile(file);
+            const dependency = dependencies.find(d => d.provider === 'library'), file = await privateLibrary(root, dependency), before = await fs.readFile(file);
             const destination = path.join(root, chip + '-changed-dependency.esp-sim.zip');
             try {
                 await fs.appendFile(file, '\n# changed after successful compilation\n');
@@ -173,9 +170,12 @@ async function main() {
             service.builds.set(build.token, built);
         });
     }
+    if (local) await check('Nodu package contents match the build receipts', async () => {
+        report.verified = await checkExport(command, root, 'package');
+    });
     report.operations = operations; report.status = report.cases.every(c => c.status === 'PASS') && report.builds.length === 2 ? 'PASS' : 'FAIL';
     if (report.status !== 'PASS') { process.exitCode = 1; }
 }
-if (!process.env.NODU_SIM_EVIDENCE_DIR) { require('node:test').test('real Nodu simulation-package integration', { skip: 'Set NODU_SIM_EVIDENCE_DIR and a private seed home' }, () => {}); }
+if (!root) { require('node:test').test('real Nodu simulation-package integration', { skip: 'Set NODU_SIM_EVIDENCE_DIR, NODU_SIM_SEED_HOME and NODU_SIM_STUDIO_ROOT' }, () => {}); }
 else main().catch(error => { report.status = 'FAIL'; report.error = error.stack; console.error(error); process.exitCode = 1; })
-    .finally(async () => { service?.onStop(); report.operations = operations; report.finished = new Date().toISOString(); await evidence(); });
+    .finally(async () => { if (!ownsEvidence) return; await service?.onStop(); report.operations = operations; report.finished = new Date().toISOString(); await evidence(); });

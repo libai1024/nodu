@@ -1,0 +1,56 @@
+{
+  "version": "2.1.0",
+  "sourceCommit": "04b6ee964df37240484d1b381c85f028a5ec26b1",
+  "assetCount": 13,
+  "readAt": "2026-12-26T20:46:51.471Z",
+  "release": "https://github.com/libai1024/nodu/releases/tag/v2.1.0",
+  "publishedMetadata": [
+    {
+      "name": "Nodu-2.1.0-win32-x64-space.json",
+      "status": [
+        302,
+        200
+      ],
+      "assetHost": "release-assets.githubusercontent.com",
+      "bytes": 505,
+      "sha256": "8126373dc359edc1bd602d64e0281b8b7fc15291d028f2deabd0652616756694"
+    },
+    {
+      "name": "Nodu-2.1.0-stm32-mac-arm64.sha256",
+      "status": [
+        302,
+        200
+      ],
+      "assetHost": "release-assets.githubusercontent.com",
+      "bytes": 194,
+      "sha256": "011630219bf3c37731c6c725921013430ae5bb63a84cb2bec95c93c86dd1eac0"
+    }
+  ],
+  "previousWindowsSetup": 1471342029,
+  "previousSizes": {
+    "version": "2.1.0",
+    "commit": "908c1862334a2d090f927740cf2d5bfe71d9ab63",
+    "installedBytes": 3055918430,
+    "stages": [
+      {
+        "chip": "esp32c3",
+        "dataBytes": 6191550977,
+        "totalBytes": 9247469407,
+        "elfSha256": "c1b26fe53bb379713f96011d96932d243cc37bc4300b255336d1273e020e7e2e"
+      },
+      {
+        "chip": "esp32s3",
+        "dataBytes": 5545455308,
+        "totalBytes": 8601373738,
+        "elfSha256": "2f7435827e886ec11839f35e25b7368b799751961b41efa020cb8b65ee1b7fbe"
+      }
+    ]
+  },
+  "packagePublished": false,
+  "packagedService": {
+    "asset": "Nodu-2.1.0-esp32-darwin-arm64.zip",
+    "status": 404,
+    "message": "GitHub 尚未提供此版本的 ESP32 资源，请选择本地 Nodu-2.1.0-esp32-darwin-arm64.zip。",
+    "unchanged": true
+  }
+}

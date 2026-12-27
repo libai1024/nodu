@@ -1,0 +1,21 @@
+{
+  "profile": "base",
+  "sourceCommit": "a35829ec1c249d88f048f42c0cd2105a02898974",
+  "sourceDirty": false,
+  "signedUpdater": "3462f5b679f7dc1c082ad62fb00486eb878e0b6558d05ee906d33aa416a03108",
+  "previousSignedUpdater": "3462f5b679f7dc1c082ad62fb00486eb878e0b6558d05ee906d33aa416a03108",
+  "expected": [
+    [
+      "GET",
+      "/latest-darwin-arm64-base.json"
+    ]
+  ],
+  "actual": [
+    [
+      "GET",
+      "/latest-darwin-arm64.json"
+    ]
+  ],
+  "loopbackStatus": 404,
+  "released": false
+}

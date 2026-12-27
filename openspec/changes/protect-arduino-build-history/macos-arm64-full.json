@@ -1,0 +1,83 @@
+{
+  "version": "2.1.0",
+  "sourceCommit": "04b6ee964df37240484d1b381c85f028a5ec26b1",
+  "sourceDirty": false,
+  "targetPlatform": "darwin-arm64",
+  "profile": "full",
+  "artifacts": [
+    {
+      "name": "Nodu-2.1.0-mac-arm64.zip",
+      "size": 1164253936,
+      "sha256": "4945facce900a134fe9aade00f814c64ca4a614b4cedbe0eccb64355749a50e9"
+    },
+    {
+      "name": "Nodu-2.1.0-mac-arm64.dmg",
+      "size": 1272754669,
+      "sha256": "20126f0cf67513f555bf376c46c8feb3bb2c18ea5c71a5690a9e147ca45ab619"
+    }
+  ],
+  "electron": "42.8.1",
+  "node": "24.21.0",
+  "packager": "20.3.0",
+  "signing": "ad-hoc (codesign -s -); NOT Developer ID signed, NOT notarized",
+  "minimumSystem": "15.0",
+  "runtimeResources": "01c1fb5c698f8ab8f5f2c6fd7291de74d1b35f2f411ba1bb2c2c12de9c328197",
+  "generatedAt": "2026-12-26T20:49:14.456Z",
+  "k210": {
+    "templates": [
+      {
+        "template": "hello",
+        "sourceSha256": "62e3a72dd5f4b97b2c139bca83295699649a1d2e0784393ba5ffe0f41cc60405"
+      },
+      {
+        "template": "empty",
+        "sourceSha256": "95c5e6d8dd9cbc53f8de7976194561dc43d6be1a0fe907ce1792e74496ce0e22"
+      }
+    ],
+    "deviceSha256": "a33da7a39b6a1762dfd8f13b6ff49d4d5f6149f0bba742c01bce7b4bf078dae8",
+    "help": true,
+    "hardwareAccessed": false
+  },
+  "hardwareAccessed": false,
+  "backend": {
+    "sha256": "fc55a4978d591e5476e8413ca4abb7893777d0856a86fb6f9c5a36894a311c56",
+    "entryPointSuppressed": true,
+    "applicationFilesModified": false
+  },
+  "host": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "electron": "42.8.1"
+  },
+  "toolkitBytes": 327903103,
+  "readOnlyApp": true,
+  "armMatchesReference": 14,
+  "projects": {
+    "version": "2026.11.01",
+    "fileCount": 6371,
+    "cachedCheck": true,
+    "parentContainsSpace": true,
+    "inPlace": true,
+    "digest": "d3d90bf52ce61e0edb2ad6f1e3aa0db2a3c1fec4491945d04bae161a490d2a97",
+    "records": [
+      {
+        "target": "STM32F103C8Tx",
+        "flashBytes": 2628,
+        "binaryBytes": 2628,
+        "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+        "elfSha256": "464ad5c0d8aadca85908d7bc71867cbc380f99f3067d87fec807640eb73b0668"
+      },
+      {
+        "target": "STM32F407ZGTx",
+        "flashBytes": 3656,
+        "binaryBytes": 3656,
+        "binarySha256": "ba9bb8121a24889d524e5d54663eedce552969dfd9d1dbf844f5b0979d8cb14c",
+        "elfSha256": "9ce1bad4f57591838f817c3d84fa38ec9d8aaecb50bec191e40345c1c7f86a9f"
+      }
+    ],
+    "elapsedMs": 7392,
+    "matchesSnapshot": true,
+    "sharedToolkitBytes": 0
+  },
+  "installedBytes": 2146112877
+}

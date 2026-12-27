@@ -6,6 +6,7 @@ import { basename, isAbsolute, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import type { CrashReport, SourceLocation } from '../common/nodu-records';
 import { arduinoInputDigest } from './nodu-arduino-project';
+import { slimCompilerVersion } from './nodu-arduino-target';
 import { artifactFile, buildsForProject } from './nodu-arduino-records';
 
 export function crashAddresses(chip: string, log: string) {
@@ -39,7 +40,8 @@ export async function resolveCrash(home: string, project: { path: string; chip: 
         elf.readUInt16LE(18) !== (project.chip === 'esp32c3' ? 243 : 94)) throw new Error('应用、ELF 或架构不匹配，已拒绝定位。');
     const c3 = project.chip === 'esp32c3', prefix = c3 ? 'riscv32-esp-elf-' : 'xtensa-esp-elf-';
     const folder = join(home, 'data/internal');
-    const tool = (await fs.readdir(folder)).find(name => name.startsWith(c3 ? 'esp32_esp-rv32_2601_' : 'esp32_esp-x32_2601_'));
+    const folders = await fs.readdir(folder), name = c3 ? 'esp32_esp-rv32_' : 'esp32_esp-x32_';
+    const tool = [slimCompilerVersion, '2601'].map(v => folders.find(dir => dir.startsWith(name + v + '_'))).find(Boolean);
     if (!tool) throw new Error('缺少对应的 ESP32 编译工具链，请先准备工具。');
     const exe = join(folder, tool, 'bin', prefix + 'addr2line' + (process.platform === 'win32' ? '.exe' : ''));
     const { stdout } = await promisify(execFile)(exe, ['-Cfe', base + '.elf', ...frames.map(f => f.address)], { timeout: 8000, windowsHide: true });

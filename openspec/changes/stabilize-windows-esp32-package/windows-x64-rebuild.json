@@ -1,0 +1,17 @@
+{
+  "run": "https://github.com/libai1024/nodu/actions/runs/51988202306",
+  "delivery": "verify-only",
+  "host": "win32-x64",
+  "hardwareAccessed": false,
+  "artifact": "Nodu-2.1.0-esp32-win32-x64.zip",
+  "indexMatched": true,
+  "launcherSha256": "6e62b5d5eae13cd14e30b32ba365e568450bd4bfa9c1fd33e0eb642d00d0e53f",
+  "rebuiltLauncherSha256": "6e62b5d5eae13cd14e30b32ba365e568450bd4bfa9c1fd33e0eb642d00d0e53f",
+  "rebuiltSha256": "25207e24b8b61eabe4ead847aaea746b08113c9e068c091dbe1d1955e5d7eb4e",
+  "sha256": "25207e24b8b61eabe4ead847aaea746b08113c9e068c091dbe1d1955e5d7eb4e",
+  "size": 826537326,
+  "sourceCommit": "51da2fd42347c5cd290f49fe03351044e90e5c39",
+  "targetPlatform": "win32-x64",
+  "timestamp": 0,
+  "version": "2.1.0"
+}

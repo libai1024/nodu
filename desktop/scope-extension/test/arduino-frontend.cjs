@@ -209,3 +209,39 @@ test('USB identity persists after restart, follows a unique renumbered device, a
     await model.refreshPorts();
     assert.equal(model.selectedPort, '');
 });
+
+test('base setup offers local import before prepare and refreshes only the active target after setup', async t => {
+    const { component } = require('./fixtures/gui-harness.cjs');
+    const model = new NoduArduinoModel();
+    model.embedded = { isArduino: true, espPath: '/active', busy: false, lastBuild: { receipt: { elfSha256: 'old' } } };
+    model.project = { path: '/active', boardName: 'C3', chip: 'esp32c3', coreVersion: '3.3.12', fqbn: 'esp32:esp32:esp32c3',
+        monitor: { baud: 115200 }, ready: false, missingPack: 'matching.zip' };
+    let imports = 0, refreshes = 0;
+    const commands = [];
+    model.refresh = async () => { refreshes++; model.project = { ...model.project, ready: true }; };
+    const panel = component('browser/nodu-arduino-device.js', 'NoduArduinoDevicePanel', {
+        model, open: false, exec: id => commands.push(id), storage: () => imports++,
+    }, {
+        './nodu-select': { NoduSelect: 'select-control' },
+        './nodu-project-icon': { FrameworkMark: 'mark' },
+        '../../style/arduino.css': {},
+    });
+    t.after(() => panel.unmount());
+    panel.render();
+    assert.match(panel.text(), /matching.zip/); assert.doesNotMatch(panel.text(), /本次构建/);
+    panel.button('打开 Arduino 存储').props.onClick({ currentTarget: {} });
+    assert.equal(imports, 1); assert.equal(refreshes, 0);
+    await model.maintenanceCompleted({ kind: 'import' }); panel.render();
+    assert.doesNotMatch(panel.text(), /matching.zip/);
+    assert.equal(model.project.ready, false); assert.equal(refreshes, 0);
+    panel.button('准备 ESP32-C3 工具链').props.onClick();
+    assert.deepEqual(commands, ['nodu.arduino.prepare']);
+    await model.maintenanceCompleted({ kind: 'prepare', chip: 'esp32s3' });
+    assert.equal(refreshes, 0);
+    await model.maintenanceCompleted({ kind: 'repair', chip: 'esp32c3' }); panel.render();
+    assert.equal(refreshes, 1); assert.equal(model.libraryRevision, 1);
+    assert.equal(panel.button('准备 ESP32-C3 工具链'), undefined);
+    model.embedded.espPath = '/different';
+    await model.maintenanceCompleted({ kind: 'prepare', chip: 'esp32c3' });
+    assert.equal(refreshes, 1);
+});

@@ -14,9 +14,17 @@ async function buildArduinoLanguageServer(host,archive,unzip){
     const goArchive=await archive(goAsset),goRoot=path.join(cache,`go-${catalog.goVersion}-${buildHost}`),go=path.join(goRoot,'go/bin',process.platform==='win32'?'go.exe':'go');
     const unpack=async(file,dest)=>{fs.mkdirSync(dest,{recursive:true});if(file.endsWith('.zip'))await unzip(file,dest);else await require('tar').x({file,cwd:dest,strict:true,filter:(name,entry)=>!path.isAbsolute(name)&&!name.split('/').includes('..')&&!['SymbolicLink','Link'].includes(entry.type)});};
     if(!fs.existsSync(go))await unpack(goArchive,goRoot);
-    const sourceRoot=path.join(cache,`source-${sourceAsset.sha256.slice(0,16)}`);
-    if(!fs.existsSync(path.join(sourceRoot,'arduino-language-server-nodu.1/go.mod')))await unpack(path.join(resources,sourceAsset.archive),sourceRoot);
-    const source=path.join(sourceRoot,'arduino-language-server-nodu.1');
+    // A cached go.mod cannot prove that the rest of a previous extraction is intact.
+    const sourceRoot=fs.mkdtempSync(path.join(cache,'als-'));
+    try {
+        await unpack(path.join(resources,sourceAsset.archive),sourceRoot);
+        const source=path.join(sourceRoot,'arduino-language-server-nodu.2');
+        return compileServer(host,cache,go,source,sourceAsset);
+    } finally {
+        fs.rmSync(sourceRoot,{recursive:true,force:true,maxRetries:3});
+    }
+}
+function compileServer(host,cache,go,source,sourceAsset){
     const env={...process.env,GOTOOLCHAIN:'local',GOPROXY:'off',CGO_ENABLED:'0',GOMODCACHE:path.join(cache,'go-mod'),GOCACHE:path.join(cache,'go-cache'),GOPATH:path.join(cache,'go-path')};
     // Include vendored regressions explicitly: ./... intentionally skips vendor packages.
     execFileSync(go,['test','-mod=vendor','./...','./vendor/go.bug.st/lsp/textedits'],{cwd:source,env,stdio:'inherit'});

@@ -9,7 +9,10 @@ const { ARDUINO_SIMULATION_PROFILES } = require('../lib/common/nodu-arduino-simu
 const { discoverArduinoSimulationDependencies } = require('../lib/node/nodu-arduino-simulation-package');
 const sha = b => createHash('sha256').update(b).digest('hex');
 const root = process.env.NODU_SIM_SERVICE_EVIDENCE_DIR, cli = process.env.NODU_ARDUINO_CLI || '/opt/homebrew/bin/arduino-cli';
-const studio = process.env.NODU_SIM_STUDIO_ROOT || '/Users/wangwei/Project/FC/STM32_Study_Studio';
+const { local, freshEvidence, cloneSeed, privateLibrary, checkExport } = require('./fixtures/arduino-simulation.cjs');
+let ownsEvidence = false;
+const studio = process.env.NODU_SIM_STUDIO_ROOT;
+if (local && !root) throw new Error('Set NODU_SIM_SERVICE_EVIDENCE_DIR to an absolute, new evidence path');
 const report = { started: new Date().toISOString(), scope: 'Actual Nodu service and arduinoConnection RPC lifecycle; not desktop or simulation acceptance', cases: [], builds: [], commands: [] };
 let server, connection; const contexts = [], events = []; let outputHook;
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
@@ -39,12 +42,11 @@ class RealService extends NoduArduinoServer {
     }
 }
 async function main() {
-    assert.ok(path.isAbsolute(root), 'Evidence path must be absolute'); await fs.mkdir(root, { recursive: true });
-    await absent(path.join(root, 'result.json')); await fs.mkdir(path.join(root, 'home'));
-    const seed = process.env.NODU_SIM_SEED_HOME; assert.ok(seed, 'Supply a read-only seed; never a live user home as output');
-    for (const name of ['data', 'downloads', 'user']) {
-        const cloned = await command('/bin/cp', ['-cR', path.join(seed, name), path.join(root, 'home', name)], root); assert.equal(cloned.code, 0, cloned.output);
-    }
+    if (!local) assert.ok(studio && path.isAbsolute(studio), 'Set NODU_SIM_STUDIO_ROOT to the external Studio checkout');
+    const directories = await freshEvidence(root);
+    ownsEvidence = true;
+    report.consumerMode = local ? 'nodu-only' : 'studio';
+    await cloneSeed(root, directories, command);
     report.sources = [];
     for (const file of ['node/nodu-arduino-server','node/nodu-arduino-simulation-package','common/nodu-arduino-protocol','common/nodu-arduino-simulation-profiles']) {
         for (const [folder,ext] of [['src','ts'],['lib','js']]) {
@@ -71,13 +73,17 @@ async function main() {
         const destination = path.join(root,chip+'.esp-sim.zip');
         const request = {path:project.path,buildToken:built.buildToken,destination,operationId:'export-'+chip,dependencies:[{name:'forged',sha256:'0'.repeat(64)}]};
         const context = {chip,name,project,source,built,request};contexts.push(context);
-        await check(chip+': actual connection exports only its successful service build and Studio accepts the package',async()=>{
+        await check(chip+': actual connection exports only its successful service build',async()=>{
             const result = await connection.service.exportSimulation(request);assert.equal(result.ok,true,JSON.stringify(result));
-            const validation = await command('python3',['-c','import json,sys,zipfile;from pathlib import Path;from studio.esp_firmware import validate_package;p=Path(sys.argv[1]);v=validate_package(p.read_bytes(),sys.argv[2]);lock=json.loads(v["files"][v["manifest"]["dependencies"]["lockPath"]]);assert all(x["name"]!="forged" for x in lock["packages"]);print(json.dumps({"packageSHA256":v["packageSHA256"],"validation":v["validation"],"dependencyCount":len(lock["packages"])}))',destination,chip],studio);
-            await fs.writeFile(path.join(root,chip+'-studio.log'),validation.output);assert.equal(validation.code,0,validation.output);
-            context.export=result;report.builds.push({chip,compile:built,snapshot:internal.simulation.snapshot,export:result,consumer:JSON.parse(validation.output)});
+            context.export = result;
+            report.builds.push({ chip, compile: built, snapshot: internal.simulation.snapshot, export: result });
         });
         assert.ok(context.export, 'Positive export failed; preserve evidence and stop dependent negative tests');
+        if (!local) await check(chip + ': independent Studio strict consumer accepts the real package', async () => {
+            const validation = await command('python3',['-c','import json,sys,zipfile;from pathlib import Path;from studio.esp_firmware import validate_package;p=Path(sys.argv[1]);v=validate_package(p.read_bytes(),sys.argv[2]);lock=json.loads(v["files"][v["manifest"]["dependencies"]["lockPath"]]);assert all(x["name"]!="forged" for x in lock["packages"]);print(json.dumps({"packageSHA256":v["packageSHA256"],"validation":v["validation"],"dependencyCount":len(lock["packages"])}))',destination,chip],studio);
+            await fs.writeFile(path.join(root,chip+'-studio.log'),validation.output);assert.equal(validation.code,0,validation.output);
+            report.builds.at(-1).consumer = JSON.parse(validation.output);
+        });
         await check(chip+': changed source rejects with no new file and leaves original export intact',async()=>{
             const before=await fs.readFile(source),out=path.join(root,chip+'-changed.esp-sim.zip');
             try {await fs.appendFile(source,'\n// changed\n');const result=await connection.service.exportSimulation({...request,operationId:'source-'+chip,destination:out});assert.equal(result.ok,false);assert.match(result.error,/改变/);await absent(out);}
@@ -89,7 +95,7 @@ async function main() {
             try{await fs.unlink(file);const result=await connection.service.exportSimulation({...request,operationId:'incomplete-'+chip,destination:out});assert.equal(result.ok,false);await absent(out);}finally{await fs.writeFile(file,before);}
         });
         await check(chip+': changed installed library content rejects despite unchanged source/token',async()=>{
-            const deps=await discoverArduinoSimulationDependencies(path.join(root,'home'),project.path,cli),lib=deps.find(x=>x.provider==='library'),file=path.join(lib.path,'library.properties'),before=await fs.readFile(file),out=path.join(root,chip+'-dependency.esp-sim.zip');
+            const deps=await discoverArduinoSimulationDependencies(path.join(root,'home'),project.path,cli),lib=deps.find(x=>x.provider==='library'),file=await privateLibrary(root,lib),before=await fs.readFile(file),out=path.join(root,chip+'-dependency.esp-sim.zip');
             try{await fs.appendFile(file,'\n# changed\n');const result=await connection.service.exportSimulation({...request,operationId:'dependency-'+chip,destination:out});assert.equal(result.ok,false);assert.match(result.error,/依赖内容已修改/);await absent(out);}finally{await fs.writeFile(file,before);}
         });
         await check(chip+': cancelling export through the owning connection produces no file',async()=>{
@@ -122,8 +128,11 @@ async function main() {
         const result=await connection.service.exportSimulation({...c3.request,operationId:'failed-export',destination:out});assert.equal(result.ok,false);await absent(out);
         assert.equal(sha(await fs.readFile(c3.request.destination)),c3.export.packageSha256);
     });
+    if (local) await check('Nodu RPC exports match the build receipts and reject forged inputs', async () => {
+        report.verified = await checkExport(command, root, 'service');
+    });
     report.status=report.cases.every(c=>c.status==='PASS')?'PASS':'FAIL';if(report.status!=='PASS')process.exitCode=1;
 }
-if (!root) require('node:test').test('real simulation service integration', { skip: 'Set NODU_SIM_SERVICE_EVIDENCE_DIR and NODU_SIM_SEED_HOME' }, () => {});
+if (!root) require('node:test').test('real simulation service integration', { skip: 'Set NODU_SIM_SERVICE_EVIDENCE_DIR, NODU_SIM_SEED_HOME and NODU_SIM_STUDIO_ROOT' }, () => {});
 else main().catch(error=>{report.status='FAIL';report.error=error.stack;console.error(error);process.exitCode=1;})
-    .finally(async()=>{connection?.dispose();server?.onStop();report.finished=new Date().toISOString();await fs.writeFile(path.join(root,'events.json'),JSON.stringify(events,null,2)+'\n');await save();});
+    .finally(async()=>{if (!ownsEvidence) return; connection?.dispose();await server?.onStop();report.finished=new Date().toISOString();await fs.writeFile(path.join(root,'events.json'),JSON.stringify(events,null,2)+'\n');await save();});

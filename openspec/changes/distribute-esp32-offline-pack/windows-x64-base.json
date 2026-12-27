@@ -1,0 +1,174 @@
+{
+  "run": "https://github.com/libai1024/nodu/actions/runs/51957491798",
+  "delivery": "verify-only",
+  "host": "win32-x64",
+  "hardwareAccessed": false,
+  "setup": {
+    "artifact": "Nodu-2.1.0-base-win32-x64-setup.exe",
+    "profile": "base",
+    "size": 743116928,
+    "sha256": "7353feb73758b5b9db5154ce2b7043af27dbb722b668b6c93621c34fc7182e2b",
+    "sourceCommit": "de7fb24bfa848636fef172aa366afbbbaf2f3ca2",
+    "sourceDirty": false,
+    "targetPlatform": "win32-x64",
+    "version": "2.1.0"
+  },
+  "version": "2.1.0",
+  "profile": "base",
+  "commit": "de7fb24bfa848636fef172aa366afbbbaf2f3ca2",
+  "installedBytes": 2327504237,
+  "installation": {
+    "armGnu": 1244645262,
+    "stm32Other": 184552180,
+    "esp32Archives": 0,
+    "arduinoResources": 170257524,
+    "arduinoLanguage": 86826331,
+    "noduBinaries": 29251584,
+    "media": 76217524,
+    "drivers": 3190655,
+    "application": 171470457,
+    "electronAndInstaller": 361092720
+  },
+  "languageTools": {
+    "alsVersion": "0.7.7-nodu.2",
+    "alsSha256": "6e33b52c3cb54c82bbecc5db62b7117ba39db1fffbb333e4d91a44af64ec0ccb",
+    "launcherSha256": "a60af508c2f314cff79b50dec01b4eb0fbe2f83ab02c90c50f2d593bb68d3f2b"
+  },
+  "first": "esp32c3",
+  "offlineArchives": {
+    "count": 14,
+    "bytes": 728836261,
+    "samples": [
+      {
+        "stage": "before-installed-esp32c3",
+        "count": 11,
+        "bytes": 397768512
+      },
+      {
+        "stage": "compiled-esp32c3",
+        "count": 0,
+        "bytes": 0
+      },
+      {
+        "stage": "before-installed-esp32s3",
+        "count": 2,
+        "bytes": 279964854
+      },
+      {
+        "stage": "compiled-esp32s3",
+        "count": 0,
+        "bytes": 0
+      },
+      {
+        "stage": "before-reopen-esp32c3",
+        "count": 0,
+        "bytes": 0
+      },
+      {
+        "stage": "reopened-esp32c3",
+        "count": 0,
+        "bytes": 0
+      }
+    ]
+  },
+  "stages": [
+    {
+      "chip": "esp32c3",
+      "compiler": "esp32_esp-rv32_2601.0.0-nodu.1_d52fe2eb4e29191a",
+      "dataBytes": 2070799244,
+      "totalBytes": 4398303481,
+      "breakdown": {
+        "c3Compiler": 815159556,
+        "c3Sdk": 226113945,
+        "s3Compiler": 0,
+        "s3Sdk": 0,
+        "core": 76999374,
+        "sharedTools": 126892482,
+        "libraries": 4427014,
+        "libraryDownloads": 1229699,
+        "otherDownloads": 0,
+        "indexes": 49298829,
+        "cache": 30509331,
+        "builds": 10722618,
+        "temporary": 0,
+        "user": 0,
+        "offlinePacks": 728836325,
+        "otherArduino": 608775,
+        "otherData": 1296
+      },
+      "elapsedMs": 48459,
+      "elfSha256": "67b4cb3246d87b1b7c7663dce0f125e27900c31abfb357512364aaa3f563da87"
+    },
+    {
+      "chip": "esp32s3",
+      "compiler": "esp32_esp-x32_2601.0.0-nodu.1_94516a4ff9e54483",
+      "dataBytes": 3015796427,
+      "totalBytes": 5343300664,
+      "breakdown": {
+        "c3Compiler": 815159556,
+        "c3Sdk": 226113945,
+        "s3Compiler": 579304134,
+        "s3Sdk": 323706293,
+        "core": 76999513,
+        "sharedTools": 126892482,
+        "libraries": 4427014,
+        "libraryDownloads": 1229699,
+        "otherDownloads": 0,
+        "indexes": 49298829,
+        "cache": 61595633,
+        "builds": 21594630,
+        "temporary": 0,
+        "user": 0,
+        "offlinePacks": 728836325,
+        "otherArduino": 635731,
+        "otherData": 2643
+      },
+      "elapsedMs": 41262,
+      "elfSha256": "7041a8d6cb8d2ed20d1d2e73a68fedc6c20acb241b25538ba916efacfae5fd61"
+    }
+  ],
+  "missingPack": "Nodu-2.1.0-esp32-win32-x64.zip",
+  "imported": {
+    "name": "Nodu-2.1.0-esp32-win32-x64.zip",
+    "size": 728839140,
+    "installed": true,
+    "bytes": 728836325
+  },
+  "reopen": {
+    "chip": "esp32c3",
+    "compiler": "esp32_esp-rv32_2601.0.0-nodu.1_d52fe2eb4e29191a",
+    "dataBytes": 3026519162,
+    "totalBytes": 5354023399,
+    "breakdown": {
+      "c3Compiler": 815159556,
+      "c3Sdk": 226113945,
+      "s3Compiler": 579304134,
+      "s3Sdk": 323706293,
+      "core": 76999513,
+      "sharedTools": 126892482,
+      "libraries": 4427014,
+      "libraryDownloads": 1229699,
+      "otherDownloads": 0,
+      "indexes": 49298829,
+      "cache": 61595633,
+      "builds": 32317248,
+      "temporary": 0,
+      "user": 0,
+      "offlinePacks": 728836325,
+      "otherArduino": 635848,
+      "otherData": 2643
+    },
+    "elapsedMs": 5726,
+    "elfSha256": "67b4cb3246d87b1b7c7663dce0f125e27900c31abfb357512364aaa3f563da87"
+  },
+  "esp32": {
+    "artifact": "Nodu-2.1.0-esp32-win32-x64.zip",
+    "profile": "esp32",
+    "size": 728839140,
+    "sha256": "0ae3b12f50fb25739f937e51b210ede06d89bab383b3d9cc30ae84f445184b8c",
+    "sourceCommit": "de7fb24bfa848636fef172aa366afbbbaf2f3ca2",
+    "sourceDirty": false,
+    "targetPlatform": "win32-x64",
+    "version": "2.1.0"
+  }
+}

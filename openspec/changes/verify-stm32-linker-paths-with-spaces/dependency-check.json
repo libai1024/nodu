@@ -1,0 +1,34 @@
+[
+  {
+    "profile": "base",
+    "target": "STM32F103C8Tx",
+    "script": "STM32F103C8Tx_FLASH.ld",
+    "inputCount": 95,
+    "fingerprintVerified": true,
+    "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8"
+  },
+  {
+    "profile": "base",
+    "target": "STM32F407ZGTx",
+    "script": "STM32F407ZGTx_FLASH.ld",
+    "inputCount": 100,
+    "fingerprintVerified": true,
+    "binarySha256": "ba9bb8121a24889d524e5d54663eedce552969dfd9d1dbf844f5b0979d8cb14c"
+  },
+  {
+    "profile": "full",
+    "target": "STM32F103C8Tx",
+    "script": "STM32F103C8Tx_FLASH.ld",
+    "inputCount": 95,
+    "fingerprintVerified": true,
+    "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8"
+  },
+  {
+    "profile": "full",
+    "target": "STM32F407ZGTx",
+    "script": "STM32F407ZGTx_FLASH.ld",
+    "inputCount": 100,
+    "fingerprintVerified": true,
+    "binarySha256": "ba9bb8121a24889d524e5d54663eedce552969dfd9d1dbf844f5b0979d8cb14c"
+  }
+]

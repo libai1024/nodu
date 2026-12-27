@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { checkArmLibraries, unusedWindowsLibrary } = require('./stm32-arm-multilib.cjs');
 
 const CORRESPONDING_SOURCES_URL = 'https://github.com/libai1024/nodu/releases';
 const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -44,6 +45,7 @@ function validateToolkit(root) {
             }
         }
     }
+    checkArmLibraries(manifest);
     return manifest;
 }
 
@@ -54,6 +56,8 @@ function toolkitSource(desktop, platform, arch) {
 
 function copyToolkit(source, resources, platform, arch, { omitSources = true } = {}) {
     const manifest = validateToolkit(source);
+    if (manifest.platform && manifest.platform !== platform) throw new Error('STM32 工具包平台不匹配');
+    if (platform === 'win32' && manifest.hostArch && manifest.hostArch !== arch) throw new Error('STM32 工具包架构不匹配');
     const dest = path.join(resources, 'toolkits/stm32', platform === 'win32' ? `win32-${arch}` : platform);
     if (!omitSources) {
         fs.cpSync(source, dest, { recursive: true, dereference: true });
@@ -70,10 +74,15 @@ function copyToolkit(source, resources, platform, arch, { omitSources = true } =
         };
     });
     const keptFiles = [];
+    const scopeArm = manifest.platform === 'win32' && manifest.hostArch === 'x64';
+    if (scopeArm && fs.existsSync(dest) && fs.readdirSync(dest).length) {
+        throw new Error('STM32 工具包输出目录必须为空，避免混入旧版库');
+    }
     fs.mkdirSync(dest, { recursive: true });
     for (const file of manifest.files) {
         const norm = file.path.replaceAll('\\', '/');
         if (sourceSet.has(norm) || norm === 'licenses/CORRESPONDING-SOURCES.json') continue;
+        if (scopeArm && unusedWindowsLibrary(norm)) continue;
         const outFile = path.join(dest, norm);
         fs.mkdirSync(path.dirname(outFile), { recursive: true });
         fs.copyFileSync(path.join(source, file.path), outFile);
@@ -100,6 +109,10 @@ function copyToolkit(source, resources, platform, arch, { omitSources = true } =
 
     const outManifest = {
         ...manifest,
+        // Only a verified distribution is stable across application sessions.
+        // Existing repairs in the user profile still take precedence.
+        ...(manifest.id === 'nodu-stm32-toolkit' && manifest.schema === 1 && manifest.platform && manifest.hostArch
+            ? { builtinStorage: 'in-place' } : {}),
         sourceDelivery: 'external-offer',
         correspondingSourcesUrl: CORRESPONDING_SOURCES_URL,
         sourceArchives: enrichedSources,

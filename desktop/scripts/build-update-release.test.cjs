@@ -121,7 +121,7 @@ function createWindowsPortableFixture(baseDir, name, options = {}) {
     writeFile(path.join(installRoot, 'version'), `${options.electronVersion || '42.8.1'}\n`);
     writeFile(
         path.join(installRoot, 'NoduPortable.json'),
-        JSON.stringify({ schema: 1, profile: 'full', dataDirectory: 'Data' }, null, 2) + '\n'
+        JSON.stringify({ schema: 1, profile: options.buildInfoExtra?.profile || 'full', dataDirectory: 'Data' }, null, 2) + '\n'
     );
     writeFile(path.join(installRoot, 'Data', 'projects', 'blink', 'main.c'), 'int main(void) { return 0; }\n');
     writeFile(path.join(installRoot, 'Data', 'settings.json'), '{"theme":"dark"}\n');
@@ -311,7 +311,7 @@ if (prevAppRoot && prevVersion) {
 const manifestObj = {
     schema: 1,
     version,
-    platform,
+    platform: mode === 'wrong-platform' ? 'win32-x64' : platform,
     channel,
     minRuntimeVersion,
     publishedAt: '2026-12-07T00:00:00Z',
@@ -605,6 +605,44 @@ test('findUpdaterBinary discovers staged, release, and debug binaries in determi
         findUpdaterBinary({ desktopRoot: fakeDesktop, hostPlatform: 'win32', hostArch: 'x64', env: {} }),
         winStaged
     );
+});
+
+test('base and full Windows updates coexist without sharing indexes, manifests or patches', t => {
+    const tmp = makeTempDir(t);
+    const updaterBin = createUpdaterShim(tmp, path.join(tmp, 'record.json'));
+    const secretKeyFile = path.join(tmp, 'offline.key');
+    writeFile(secretKeyFile, crypto.randomBytes(32).toString('hex') + '\n', 0o600);
+    const outDir = path.join(tmp, 'site');
+    const options = { outDir, platform: 'win32-x64', secretKeyFile, updaterBin, env: {} };
+    const fixture = (version, profile) => createWindowsPortableFixture(tmp, version + '-' + profile, {
+        version, buildInfoExtra: { profile },
+    }).installRoot;
+    const base = fixture('2.1.1', 'base');
+    const full = fixture('2.1.1', 'full');
+    const oldBase = fixture('2.1.0', 'base');
+    const oldFull = fixture('2.1.0', 'full');
+    for (const [input, prevInput] of [[base, oldFull], [full, oldBase]]) {
+        assert.throws(() => buildUpdateRelease({ ...options, input, prevInput }), { code: 'UPDATE_PROFILE_MISMATCH' });
+        assert.equal(fs.existsSync(outDir), false);
+    }
+    for (const [input, prevInput, platform] of [[full, oldFull, 'win32-x64'], [base, oldBase, 'win32-x64-base']]) {
+        const result = buildUpdateRelease({ ...options, input, prevInput });
+        assert.equal(result.platform, platform);
+    }
+    for (const platform of ['win32-x64', 'win32-x64-base']) {
+        const read = rel => JSON.parse(fs.readFileSync(path.join(outDir, rel), 'utf8'));
+        const latest = read(`latest-${platform}.json`);
+        assert.equal(latest.platform, platform);
+        assert.equal(latest.manifestUrl, `manifests/manifest-2.1.1-${platform}.json`);
+        const manifest = read(latest.manifestUrl);
+        assert.equal(manifest.platform, platform);
+        const patch = manifest.patches['2.1.0'].url;
+        assert.equal(patch, `patches/patch-2.1.0-to-2.1.1-${platform}.pak`);
+        assert.ok(fs.statSync(path.join(outDir, patch)).size > 0);
+    }
+    assert.throws(() => buildUpdateRelease({
+        ...options, input: base, outDir: path.join(tmp, 'mislabeled'), env: { NODU_TEST_SHIM_MODE: 'wrong-platform' },
+    }), { code: 'UPDATE_TARGET_MISMATCH' });
 });
 
 test('buildUpdateRelease builds initial and incremental UI/native releases without leaking private keys to argv', t => {

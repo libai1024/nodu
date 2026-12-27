@@ -1,0 +1,430 @@
+{
+  "schema": 1,
+  "bundle": {
+    "id": "arduino-esp32-3.3.12-cli-1.5.1-darwin-arm64",
+    "host": "darwin-arm64",
+    "cliVersion": "1.5.1",
+    "coreVersion": "3.3.12",
+    "sha256": "7cf41ac71b754fd0be501e575e7717a404585af60f52e6f01c96b83c989491fb",
+    "releaseReady": true,
+    "files": 9712
+  },
+  "network": "sandbox-exec deny network*",
+  "hardwareAccessed": false,
+  "checks": [
+    {
+      "started": "2026-12-26T18:48:38.641Z",
+      "finished": "2026-12-26T18:56:15.118Z",
+      "runnerSha256": "1a8d256367cdf85de53a4c58c5cd656bc1be02074c285b352f1566ccd240a049",
+      "order": [
+        "esp32c3",
+        "esp32s3"
+      ],
+      "stages": [
+        {
+          "chip": "esp32c3",
+          "open": 1269761729,
+          "compiled": {
+            "bytes": 1336955407,
+            "breakdown": {
+              "c3Compiler": 795512329,
+              "c3Sdk": 226113945,
+              "s3Compiler": 0,
+              "s3Sdk": 0,
+              "core": 76999509,
+              "sharedTools": 115572682,
+              "libraries": 4427014,
+              "libraryDownloads": 1229699,
+              "otherDownloads": 0,
+              "indexes": 49300376,
+              "cache": 51837894,
+              "builds": 15357635,
+              "temporary": 0,
+              "user": 0,
+              "offlinePacks": 0,
+              "otherArduino": 604324,
+              "otherData": 0
+            }
+          },
+          "elfSha256": "412685ef3e01da36f7804b8c05bd3191f0d5792a16e7e2bc5c3c8ef98b672810"
+        },
+        {
+          "chip": "esp32s3",
+          "open": 2102458684,
+          "compiled": {
+            "bytes": 2170392810,
+            "breakdown": {
+              "c3Compiler": 795512329,
+              "c3Sdk": 226113945,
+              "s3Compiler": 441767837,
+              "s3Sdk": 323706293,
+              "core": 76999648,
+              "sharedTools": 115572682,
+              "libraries": 4427014,
+              "libraryDownloads": 1229699,
+              "otherDownloads": 0,
+              "indexes": 49300376,
+              "cache": 104316593,
+              "builds": 30812860,
+              "temporary": 0,
+              "user": 0,
+              "offlinePacks": 0,
+              "otherArduino": 633534,
+              "otherData": 0
+            }
+          },
+          "elfSha256": "3f2b85e15c0ebfd75e15578986fc131a37e587aba8c62b07baf265b5b184c16e"
+        }
+      ],
+      "archives": [
+        {
+          "stage": "before-open",
+          "count": 11,
+          "bytes": 345521508
+        },
+        {
+          "stage": "opened-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-offline-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "compiled-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-open",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-open",
+          "count": 2,
+          "bytes": 224199496
+        },
+        {
+          "stage": "opened-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-offline-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "compiled-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-open",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-offline-reopen-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "reopened-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-offline-repair-esp32c3",
+          "count": 11,
+          "bytes": 345521508
+        },
+        {
+          "stage": "repaired-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-offline-peer-esp32s3",
+          "count": 2,
+          "bytes": 224199496
+        },
+        {
+          "stage": "peer-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-offline-rebuild-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "rebuilt-esp32s3",
+          "count": 0,
+          "bytes": 0
+        }
+      ],
+      "simulation": [],
+      "cleanup": {
+        "files": 504,
+        "bytes": 104050091,
+        "saved": "3f2b85e15c0ebfd75e15578986fc131a37e587aba8c62b07baf265b5b184c16e",
+        "rebuilt": "58097c7fac3d623ab5f88803d41a5be94f49df1bf19389485f79dc83832f98ee"
+      },
+      "compilerRestored": "412685ef3e01da36f7804b8c05bd3191f0d5792a16e7e2bc5c3c8ef98b672810",
+      "compilerPeer": "3f2b85e15c0ebfd75e15578986fc131a37e587aba8c62b07baf265b5b184c16e",
+      "preparedBytes": 1269761724,
+      "repairedFiles": 1
+    },
+    {
+      "started": "2026-12-26T18:48:39.076Z",
+      "finished": "2026-12-26T18:56:23.699Z",
+      "runnerSha256": "1a8d256367cdf85de53a4c58c5cd656bc1be02074c285b352f1566ccd240a049",
+      "order": [
+        "esp32s3",
+        "esp32c3"
+      ],
+      "stages": [
+        {
+          "chip": "esp32s3",
+          "open": 1013625639,
+          "compiled": {
+            "bytes": 1089982598,
+            "breakdown": {
+              "c3Compiler": 0,
+              "c3Sdk": 0,
+              "s3Compiler": 441767837,
+              "s3Sdk": 323706293,
+              "core": 76999508,
+              "sharedTools": 115572682,
+              "libraries": 4427014,
+              "libraryDownloads": 1229699,
+              "otherDownloads": 0,
+              "indexes": 49300376,
+              "cache": 56708139,
+              "builds": 19650303,
+              "temporary": 0,
+              "user": 0,
+              "offlinePacks": 0,
+              "otherArduino": 620747,
+              "otherData": 0
+            }
+          },
+          "elfSha256": "4e9e70a377d2d2878ebc06c6d63008986ac1c3762130a5b6a92ce4fbea5df86d"
+        },
+        {
+          "chip": "esp32c3",
+          "open": 2111621915,
+          "compiled": {
+            "bytes": 2178845935,
+            "breakdown": {
+              "c3Compiler": 795512329,
+              "c3Sdk": 226113945,
+              "s3Compiler": 441767837,
+              "s3Sdk": 323706293,
+              "core": 76999648,
+              "sharedTools": 115572682,
+              "libraries": 4427014,
+              "libraryDownloads": 1229699,
+              "otherDownloads": 0,
+              "indexes": 49300376,
+              "cache": 108573457,
+              "builds": 35008584,
+              "temporary": 0,
+              "user": 0,
+              "offlinePacks": 0,
+              "otherArduino": 634071,
+              "otherData": 0
+            }
+          },
+          "elfSha256": "a8b838909fb18409d9161155ae39e8fdb8fc5a2651b9323cc55aa6f086a9a19c"
+        }
+      ],
+      "archives": [
+        {
+          "stage": "before-open",
+          "count": 11,
+          "bytes": 312363406
+        },
+        {
+          "stage": "opened-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-offline-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "compiled-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-open",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-open",
+          "count": 2,
+          "bytes": 257357598
+        },
+        {
+          "stage": "opened-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-offline-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "compiled-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-open",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-offline-reopen-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "reopened-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-offline-repair-esp32s3",
+          "count": 11,
+          "bytes": 312363406
+        },
+        {
+          "stage": "repaired-esp32s3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-offline-peer-esp32c3",
+          "count": 2,
+          "bytes": 257357598
+        },
+        {
+          "stage": "peer-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "before-offline-rebuild-esp32c3",
+          "count": 0,
+          "bytes": 0
+        },
+        {
+          "stage": "rebuilt-esp32c3",
+          "count": 0,
+          "bytes": 0
+        }
+      ],
+      "simulation": [
+        {
+          "chip": "esp32s3",
+          "files": 15,
+          "dependencies": 18,
+          "flashBytes": 8388608
+        },
+        {
+          "chip": "esp32c3",
+          "files": 15,
+          "dependencies": 20,
+          "flashBytes": 4194304
+        }
+      ],
+      "cleanup": {
+        "files": 504,
+        "bytes": 108306539,
+        "saved": "a8b838909fb18409d9161155ae39e8fdb8fc5a2651b9323cc55aa6f086a9a19c",
+        "rebuilt": "60720ead26be30d7cfd2c2f4b5ddaf310b217b2876afa3d81f58aa4d5bd4a328"
+      },
+      "compilerRestored": "4e9e70a377d2d2878ebc06c6d63008986ac1c3762130a5b6a92ce4fbea5df86d",
+      "compilerPeer": "a8b838909fb18409d9161155ae39e8fdb8fc5a2651b9323cc55aa6f086a9a19c",
+      "preparedBytes": 1013625682,
+      "repairedFiles": 1
+    }
+  ],
+  "installed": {
+    "profile": "full",
+    "version": "2.1.0",
+    "commit": "a91197c5b08aa95fe3c1a394d7bfb207baab6cc1",
+    "electron": "42.8.1",
+    "backendSha256": "282ac3b7ae7c560905e97df7942c67eb9c6a52a19f1377a2146bd7ec1a1494d9"
+  },
+  "installedBytes": 2145974442,
+  "language": [
+    {
+      "chip": "esp32c3",
+      "ok": true,
+      "incremental": true,
+      "bodyMultilineHoverMs": 39,
+      "unicodeHoverMs": 545,
+      "replaceHoverMs": 6926,
+      "server": {
+        "name": "arduino-language-server",
+        "version": "0.7.7-nodu.2"
+      },
+      "hoverLine": 6,
+      "completionItems": 91,
+      "definitionLine": 3,
+      "unsavedDiagnosticLine": 11,
+      "rapidUnicodeEdits": 12,
+      "replaceAllAndSave": true,
+      "replacedHoverLine": 7,
+      "baselineErrors": 0,
+      "sourceMapping": "original .ino",
+      "discovery": {
+        "initialization": 1,
+        "structuralEdits": 3,
+        "addedHeader": "DHT.h",
+        "removedTypeLine": 3
+      }
+    },
+    {
+      "chip": "esp32s3",
+      "ok": true,
+      "incremental": true,
+      "bodyMultilineHoverMs": 38,
+      "unicodeHoverMs": 536,
+      "replaceHoverMs": 6968,
+      "server": {
+        "name": "arduino-language-server",
+        "version": "0.7.7-nodu.2"
+      },
+      "hoverLine": 6,
+      "completionItems": 91,
+      "definitionLine": 3,
+      "unsavedDiagnosticLine": 11,
+      "rapidUnicodeEdits": 12,
+      "replaceAllAndSave": true,
+      "replacedHoverLine": 7,
+      "baselineErrors": 0,
+      "sourceMapping": "original .ino",
+      "discovery": {
+        "initialization": 1,
+        "structuralEdits": 3,
+        "addedHeader": "DHT.h",
+        "removedTypeLine": 3
+      }
+    }
+  ],
+  "archiveBytes": 620823899
+}

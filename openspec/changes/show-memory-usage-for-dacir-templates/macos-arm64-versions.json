@@ -1,0 +1,35 @@
+{
+  "sourceCommit": "b030db2a55052c7f809589fdafbbe5c65b72ae46",
+  "platform": "darwin-arm64",
+  "versionFixture": "in-memory package version, two real ZIP builds",
+  "published": false,
+  "applicationAndHomeReadOnly": true,
+  "networkAllowed": false,
+  "from": {
+    "host": "darwin-arm64",
+    "version": "2.1.0",
+    "name": "Nodu-2.1.0-esp32-darwin-arm64.zip",
+    "size": 753541050,
+    "sha256": "eb20221821a13f5c3d2331321cf8688dc4fe61479734f2c89b31c63d519b784c",
+    "storageKey": "8c466bd8ea9db8f0fbb76904897ae2c300d78a89ecb7201d262c2032563a0db3",
+    "manifestSha256": "7cf41ac71b754fd0be501e575e7717a404585af60f52e6f01c96b83c989491fb"
+  },
+  "to": {
+    "host": "darwin-arm64",
+    "version": "2.1.10",
+    "name": "Nodu-2.1.10-esp32-darwin-arm64.zip",
+    "size": 753541051,
+    "sha256": "9d770d0dc0ad4aea1f5c2afc99bf81f0a7a39c0948641254467caca491a9a6ba",
+    "storageKey": "8c466bd8ea9db8f0fbb76904897ae2c300d78a89ecb7201d262c2032563a0db3",
+    "manifestSha256": "7cf41ac71b754fd0be501e575e7717a404585af60f52e6f01c96b83c989491fb"
+  },
+  "changedArchiveOffsets": true,
+  "editorFiles": 287,
+  "dataRanges": 2191,
+  "installedBytes": 886830709,
+  "additionalBytes": 0,
+  "previousZipRejected": true,
+  "editorVerified": true,
+  "unchangedReceipt": true,
+  "installations": 1
+}

@@ -1,0 +1,23 @@
+{
+  "sourceCommit": "b030db2a55052c7f809589fdafbbe5c65b72ae46",
+  "profile": "base",
+  "parentContainsSpace": true,
+  "targets": [
+    "STM32F103C8Tx",
+    "STM32F407ZGTx"
+  ],
+  "matchesSnapshot": true,
+  "hardwareAccessed": false,
+  "inPlace": true,
+  "sharedToolkitBytes": 0,
+  "installedBytes": 1146881517,
+  "data": {
+    "NODU_DACIR_HOME": 40472597,
+    "NODU_EMBEDDED_HOME": 0,
+    "NODU_PROJECTS_DIR": 65096990,
+    "NODU_ARDUINO_HOME": 0,
+    "NODU_PROFILE_DIR": 0
+  },
+  "dataBytes": 105569587,
+  "totalBytes": 1252451104
+}

@@ -10,18 +10,24 @@ const crypto = require('node:crypto');
 const packaging = require('./package-arduino.cjs');
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
-function fixture(t) {
+function fixture(t, compilerScope) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-arduino-package-')); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const cli = Buffer.from('fixture CLI'), filename = 'arduino-cli_1.5.1_macOS_ARM64.tar.gz';
     // Use the production validator with a fixture of the official asset table.
     // Real CLI archives are checked by the cold-start integration test.
     const code = fs.readFileSync(path.join(__dirname, 'package-arduino.cjs'), 'utf8');
-    const module = { exports: {} }, assetLock = { hosts: {} };
+    const module = { exports: {} }, assetLock = { hosts: {} }, sourceLock = { schemaVersion: 1, hosts: ['darwin-arm64'] };
     const wrappedFs = { ...fs, readFileSync(file, ...args) {
         if (file.endsWith('/resources/arduino/cli-manifest.json')) { return JSON.stringify({ assets: { 'darwin-arm64': { file: filename, sha256: hash(cli) } } }); }
         return fs.readFileSync(file, ...args);
     } };
-    vm.runInNewContext(code, { module, exports: module.exports, __dirname, process, Buffer, require: id => id === 'node:fs' ? wrappedFs : id === './arduino-release.lock.json' ? assetLock : require(id) });
+    vm.runInNewContext(code, { module, exports: module.exports, __dirname, process, Buffer, require: id => {
+        if (id === 'node:fs') return wrappedFs;
+        if (id === './arduino-compiler-scope.json' && compilerScope) return compilerScope;
+        if (id === './arduino-release.lock.json') return assetLock;
+        if (id === './arduino-release-sources.lock.json') return sourceLock;
+        return require(id);
+    } });
     const api = module.exports, records = [];
     const add = (name, bytes, metadata) => {
         const target = path.join(root, name); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, bytes);
@@ -48,13 +54,25 @@ function fixture(t) {
     add('sources/source.tar.gz', 'fixture sources', { kind: 'source' });
     add('sources/LICENSE.txt', 'fixture license', { kind: 'license' });
     const native = Buffer.alloc(32); native.writeUInt32LE(0xfeedfacf); native.writeUInt32LE(0x0100000c, 4);
-    add('native/ctags', native, { kind: 'native', target: 'tools/ctags/darwin-arm64/ctags', mode: 0o755, version: '5.8-arduino11', sourceSha256: hash('fixture sources') });
+    add('native/ctags', native, { kind: 'native', target: 'tools/ctags/darwin-arm64/ctags', mode: 0o755, version: '5.8-arduino11',
+        sourceSha256: hash('fixture sources'), buildBinarySha256: hash(native) });
+    add('native/CTAGS-BUILD.json', JSON.stringify({ schemaVersion: 1, version: '5.8-arduino11', host: 'darwin-arm64',
+        source: { sha256: hash('fixture sources') }, binary: { sha256: hash(native) } }), { kind: 'source' });
+    add('native/CTAGS-COPYING', 'unmodified license', { kind: 'license' });
+    add('native/build-arduino-native-ctags.cjs', fs.readFileSync(path.join(__dirname, 'build-arduino-native-ctags.cjs')), { kind: 'source' });
     const override = `data/internal/${packaging.PROFILE_ID}/platform.local.txt`;
     add(override, packaging.NATIVE_CTAGS_OVERRIDE, { kind: 'profile', target: override, mode: 0o644 });
     const manifest = { schemaVersion: 1, id: 'test', host: 'darwin-arm64', cliVersion: '1.5.1', coreVersion: '3.3.12', releaseReady: true, files: records,
-        sourceCoverage: ['arduino-cli@1.5.1', ...plan.records.map(record => record.id)].map(component => ({ component, complete: true, files: ['sources/source.tar.gz', 'sources/LICENSE.txt'] })) };
+        components: [{ id: 'arduino-cli@1.5.1', archive: 'cli/' + filename },
+            ...plan.records.map(item => ({ id: item.id, archive: 'downloads/packages/' + item.archiveFileName }))],
+        sourceCoverage: ['arduino-cli@1.5.1', ...plan.records.map(record => record.id)].map(component => ({
+            component, complete: true, hosts: ['darwin-arm64'], files: ['sources/source.tar.gz', 'sources/LICENSE.txt'] })) };
+    sourceLock.files = records.filter(f => f.path.startsWith('sources/')).map(f => ({ ...f, path: f.path.slice(8) }));
+    sourceLock.coverage = manifest.sourceCoverage.map(({ component, files }) => ({ component, complete: true, files: files.map(f => f.slice(8)) }));
+    const license = sourceLock.files.find(item => item.kind === 'license');
+    sourceLock.licenseInventory = { count: 1, sha256: hash(`${license.sha256} ${license.size} ${license.path}\n`) };
     const save = () => fs.writeFileSync(path.join(root, 'manifest.json'), JSON.stringify(manifest)); save();
-    return { root, api, manifest, save, add, plan, indices };
+    return { root, api, manifest, save, add, plan, indices, sourceLock };
 }
 
 test('Core profile identity is portable and matches the official CLI cache identity', () => {
@@ -80,7 +98,7 @@ test('complete bundle validates and copies only the immutable manifest payload w
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(resources, 'arduino/offline/required.json'))).hosts, ['darwin-arm64', 'darwin-x64']);
     const copied = f.api.validateBundle(output, 'darwin-arm64');
     assert.equal(copied.sourceDelivery, 'external-offer');
-    assert.equal(copied.externalSources.length, 1);
+    assert.equal(copied.externalSources.length, 3);
 });
 test('unopened ESP32 chip libraries and debuggers are excluded from package planning', t => {
     const f = fixture(t);
@@ -99,6 +117,77 @@ test('source coverage reviewed for another host cannot authorize release', t => 
     assert.doesNotThrow(() => f.api.validateBundle(f.root, 'darwin-arm64'));
 });
 
+test('the release lock binds source bytes and component membership even if the local manifest is rewritten', t => {
+    const f = fixture(t);
+    const source = f.manifest.files.find(item => item.path === 'sources/source.tar.gz');
+    const changed = Buffer.from('changed sources');
+    fs.writeFileSync(path.join(f.root, source.path), changed);
+    source.sha256 = hash(changed); source.size = changed.length;
+    f.manifest.files.find(item => item.kind === 'native').sourceSha256 = source.sha256;
+    f.save();
+    assert.throws(() => f.api.validateBundle(f.root, 'darwin-arm64'), /对应源码/);
+    const next = fixture(t);
+    next.manifest.sourceCoverage[0].files.pop();
+    next.save();
+    assert.throws(() => next.api.validateBundle(next.root, 'darwin-arm64'), /对应源码/);
+});
+
+test('an omitted host, conflicting duplicate or unreviewed component cannot be marked release ready', t => {
+    for (const change of [
+        f => { delete f.manifest.sourceCoverage[0].hosts; },
+        f => { f.manifest.sourceCoverage.push({ ...f.manifest.sourceCoverage[0], complete: false }); },
+        f => { f.sourceLock.coverage[0].complete = false; },
+        f => { f.sourceLock.hosts = ['win32-x64']; }
+    ]) {
+        const f = fixture(t);
+        change(f);
+        f.save();
+        assert.throws(() => f.api.validateBundle(f.root, 'darwin-arm64'), /对应源码/);
+    }
+});
+
+test('the complete set of original notices is pinned separately from the coverage arrays', t => {
+    const f = fixture(t);
+    // An extracted license is not explicitly named in any component's coverage.
+    f.sourceLock.files = f.sourceLock.files.filter(item => item.kind === 'source');
+    for (const c of f.sourceLock.coverage) c.files.pop();
+    for (const c of f.manifest.sourceCoverage) c.files.pop();
+    f.save();
+    assert.doesNotThrow(() => f.api.validateBundle(f.root, 'darwin-arm64'));
+    f.manifest.files = f.manifest.files.filter(item => item.path !== 'sources/LICENSE.txt');
+    f.save();
+    assert.throws(() => f.api.validateBundle(f.root, 'darwin-arm64'), /许可/);
+});
+
+test('the external offer and recorded source list must agree, including host and duplicate paths', t => {
+    const f = fixture(t);
+    const resources = path.join(f.root, 'external');
+    f.api.copyBundle(f.root, resources, 'darwin-arm64');
+    const directory = path.join(resources, 'arduino/offline/darwin-arm64');
+    const file = path.join(directory, 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(file));
+    const offer = manifest.files.find(item => item.path === 'sources/CORRESPONDING-SOURCES.json');
+    const offerFile = path.join(directory, offer.path);
+    manifest.externalSources.push(manifest.externalSources[0]);
+    fs.writeFileSync(file, JSON.stringify(manifest));
+    assert.throws(() => f.api.validateBundle(directory, 'darwin-arm64'), /重复/);
+    manifest.externalSources.pop();
+    const changed = JSON.stringify({ ...JSON.parse(fs.readFileSync(offerFile)), host: 'win32-x64' });
+    fs.writeFileSync(offerFile, changed);
+    offer.size = Buffer.byteLength(changed); offer.sha256 = hash(changed);
+    fs.writeFileSync(file, JSON.stringify(manifest));
+    assert.throws(() => f.api.validateBundle(directory, 'darwin-arm64'), /外部源码/);
+});
+
+test('Apple Silicon must retain the build recipe, source record and native license', t => {
+    for (const name of ['CTAGS-BUILD.json', 'CTAGS-COPYING', 'build-arduino-native-ctags.cjs']) {
+        const f = fixture(t);
+        f.manifest.files = f.manifest.files.filter(item => item.path !== 'native/' + name);
+        f.save();
+        assert.throws(() => f.api.validateBundle(f.root, 'darwin-arm64'), /ctags/);
+    }
+});
+
 test('release packaging fails closed when any source coverage is incomplete; development validation remains explicit', t => {
     const f = fixture(t); f.manifest.sourceCoverage[0].complete = false; f.manifest.releaseReady = false; f.save();
     assert.throws(() => f.api.validateBundle(f.root, 'darwin-arm64'), /对应源码.*arduino-cli/);
@@ -113,6 +202,64 @@ test('release packaging fails closed when any source coverage is incomplete; dev
 test('missing official dependency cannot be hidden by deleting its manifest entry', t => {
     const f = fixture(t); f.manifest.files = f.manifest.files.filter(item => item.target !== 'downloads/packages/compiler.zip'); f.save();
     assert.throws(() => f.api.validateBundle(f.root, 'darwin-arm64'), /缺少或不匹配.*compiler/);
+});
+test('component selection cannot silently repeat one package or swap two archive identities', t => {
+    const f = fixture(t);
+    const first = f.plan.records[0];
+    assert.throws(() => f.api.verifyPlan({ records: f.plan.records.map(() => first) }, 'darwin-arm64'), /依赖闭包/);
+    const [a, b] = f.manifest.components.slice(1, 3);
+    [a.archive, b.archive] = [b.archive, a.archive];
+    f.save();
+    assert.throws(() => f.api.validateBundle(f.root, 'darwin-arm64'), /组件/);
+});
+test('resource preparation never consumes its input or replaces an unrelated directory', async t => {
+    const { bundleDestination, prepareBundle } = require('./prepare-arduino-release.cjs');
+    const f = fixture(t), host = 'darwin-arm64';
+    assert.throws(() => bundleDestination(f.root, host, [f.root]), /覆盖输入/);
+    assert.throws(() => bundleDestination(f.root, host, [path.join(f.root, 'data')]), /覆盖输入/);
+    assert.throws(() => bundleDestination(path.join(f.root, 'data'), host, []), /已有其他文件/);
+    assert.throws(() => bundleDestination(f.root, 'win32-x64', []), /已有其他文件/);
+    assert.equal(bundleDestination(f.root, host, []), f.root);
+    await assert.rejects(prepareBundle({ host: 'win32-x64', cacheHomes: [f.root], slimCompilers: true }), /仅支持/);
+});
+test('only the approved compiler derives a different profile, with the original index unchanged', t => {
+    const host = 'darwin-arm64', id = 'esp32:compiler@1', prefixes = ['compiler/unused/'];
+    const pin = { sha256: hash('thin'), size: 4 };
+    const f = fixture(t, { [id]: { prunedPrefixes: prefixes, [host]: pin } });
+    const change = { upstreamSize: 8, upstreamSha256: hash('compiler'), slimmedSize: 4, slimmedSha256: pin.sha256, prunedPrefixes: prefixes };
+    const index = JSON.stringify(f.indices);
+    f.manifest.slimmedPackages = { [id]: change };
+    function replace(target, bytes) {
+        const file = f.manifest.files.find(r => r.target === target);
+        fs.writeFileSync(path.join(f.root, file.path), bytes);
+        Object.assign(file, { size: Buffer.byteLength(bytes), sha256: hash(bytes) });
+        f.save();
+    }
+    const profile = f.api.installProfile(f.plan, f.manifest.slimmedPackages);
+    assert.equal(JSON.stringify(f.indices), index);
+    assert.equal(profile.packages[0].tools[0].systems[0].checksum, 'SHA-256:' + pin.sha256);
+    replace('downloads/packages/compiler.zip', 'thin');
+    const pathToProfile = 'data/internal/' + packaging.PROFILE_ID + '/installed.json';
+    replace(pathToProfile, JSON.stringify(profile));
+    assert.equal(f.api.validateBundle(f.root, host).releaseReady, true);
+    replace(pathToProfile, JSON.stringify(f.api.installProfile(f.plan)));
+    assert.throws(() => f.api.validateBundle(f.root, host), /installed.json/);
+    replace(pathToProfile, JSON.stringify(profile));
+    for (const delta of [{ slimmedSize: 8 }, { upstreamSha256: hash('foreign') }, { prunedPrefixes: ['compiler/'] }]) {
+        f.manifest.slimmedPackages = { [id]: { ...change, ...delta } }; f.save();
+        assert.throws(() => f.api.validateBundle(f.root, host), /裁剪/);
+    }
+    f.manifest.slimmedPackages = { [id]: { ...change, slimmedSha256: hash('evil') } };
+    replace('downloads/packages/compiler.zip', 'evil');
+    assert.throws(() => f.api.validateBundle(f.root, host), /裁剪/);
+});
+test('no self-declared or partial compiler scopes even when the original archives are intact', t => {
+    const f = fixture(t);
+    for (const invalid of [[], 'x', { 'esp32:esp-rv32@2601': {} }, { 'esp32:esp32@3.3.12': {} }]) {
+        f.manifest.slimmedPackages = invalid;
+        f.save();
+        assert.throws(() => f.api.validateBundle(f.root, 'darwin-arm64'), /裁剪/);
+    }
 });
 test('corrupt payload, wrong host, duplicate targets and path traversal are rejected', t => {
     const f = fixture(t); assert.throws(() => f.api.validateBundle(f.root, 'darwin-x64'), /主机不匹配/);

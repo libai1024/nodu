@@ -22,8 +22,8 @@ use crate::manifest::{
     scan_app_tree, sha256_file, sha256_hex,
 };
 use crate::paths::{
-    ApplyStrategy, ExecutableMode, PayloadLayer, UPDATE_STATE_DIR_NAME, VersionPolicy,
-    resolve_contained_path, validate_relative_path,
+    ApplyStrategy, ExecutableMode, PayloadLayer, VersionPolicy, resolve_contained_path,
+    validate_relative_path,
 };
 use crate::repo::write_file_atomic;
 
@@ -132,7 +132,7 @@ pub struct StageOptions {
     pub platform: String,
     /// Base feed URL (`https://...`, `http://...`, `file://...`, or local directory path).
     pub feed_url: String,
-    /// Optional override for staging directory (defaults to `<app_root>/.nodu-update/staging`).
+    /// Optional staging directory. The default is under the installation's private update state.
     pub staging_root: Option<PathBuf>,
     /// Optional host Electron/runtime SemVer checked against `minRuntimeVersion`.
     pub current_runtime_version: Option<SemVer>,
@@ -229,8 +229,9 @@ pub struct StageReport {
 /// Returns [`UpdateError`] on network failure, invalid signature, platform mismatch, path escape,
 /// or malformed metadata.
 pub async fn check_update(options: &CheckOptions) -> Result<CheckReport, UpdateError> {
+    let platform = crate::profile::update_platform(&options.app_root, &options.platform)?;
     let feed = FeedClient::new(&options.feed_url)?;
-    let latest = fetch_and_verify_latest(&feed, &options.platform, &options.trust_root).await?;
+    let latest = fetch_and_verify_latest(&feed, &platform, &options.trust_root).await?;
 
     if options.version_policy == VersionPolicy::UpgradeOnly
         && latest.version <= options.current_version
@@ -240,7 +241,7 @@ pub async fn check_update(options: &CheckOptions) -> Result<CheckReport, UpdateE
             update_available: false,
             current_version: options.current_version.clone(),
             latest_version: latest.version,
-            platform: options.platform.clone(),
+            platform,
             channel: latest.channel,
             published_at: latest.published_at,
             strategy: None,
@@ -256,7 +257,7 @@ pub async fn check_update(options: &CheckOptions) -> Result<CheckReport, UpdateE
     }
 
     let verified =
-        fetch_and_verify_manifest(&feed, &latest, &options.platform, &options.trust_root).await?;
+        fetch_and_verify_manifest(&feed, &latest, &platform, &options.trust_root).await?;
     let manifest = verified.manifest;
     for entry in &manifest.files {
         resolve_contained_path(&options.app_root, &entry.path)?;
@@ -294,7 +295,7 @@ pub async fn check_update(options: &CheckOptions) -> Result<CheckReport, UpdateE
         update_available: true,
         current_version: options.current_version.clone(),
         latest_version: manifest.version,
-        platform: options.platform.clone(),
+        platform,
         channel: manifest.channel,
         published_at: manifest.published_at,
         strategy: Some(strategy),
@@ -318,8 +319,9 @@ pub async fn check_update(options: &CheckOptions) -> Result<CheckReport, UpdateE
 /// Returns [`UpdateError`] on signature failure, downgrade under [`VersionPolicy::UpgradeOnly`],
 /// incompatible runtime, path escape, read-only `app_root`, corrupt delta, or digest mismatch.
 pub async fn stage_update(options: &StageOptions) -> Result<StageReport, UpdateError> {
+    let platform = crate::profile::update_platform(&options.app_root, &options.platform)?;
     let feed = FeedClient::new(&options.feed_url)?;
-    let latest = fetch_and_verify_latest(&feed, &options.platform, &options.trust_root).await?;
+    let latest = fetch_and_verify_latest(&feed, &platform, &options.trust_root).await?;
 
     if options.version_policy == VersionPolicy::UpgradeOnly
         && latest.version <= options.current_version
@@ -331,7 +333,7 @@ pub async fn stage_update(options: &StageOptions) -> Result<StageReport, UpdateE
     }
 
     let verified =
-        fetch_and_verify_manifest(&feed, &latest, &options.platform, &options.trust_root).await?;
+        fetch_and_verify_manifest(&feed, &latest, &platform, &options.trust_root).await?;
 
     // Validate every manifest path and check on-disk ancestors for escaping symlinks upfront.
     for entry in &verified.manifest.files {
@@ -359,28 +361,30 @@ pub async fn stage_update(options: &StageOptions) -> Result<StageReport, UpdateE
         return Err(UpdateError::RuntimeIncompatible { current, required });
     }
 
-    // Probe write permission on `app_root` before downloading payloads.
-    ensure_writable_dir(&options.app_root)?;
-
-    let staging_root = options
-        .staging_root
-        .clone()
-        .unwrap_or_else(|| options.app_root.join(UPDATE_STATE_DIR_NAME).join("staging"));
-    fs::create_dir_all(&staging_root).map_err(|err| {
-        UpdateError::from_io("creating staging_root directory", &staging_root, err)
-    })?;
+    // Preserve native Windows paths in returned plans (canonicalize adds a verbatim prefix).
+    let canonical = if cfg!(target_os = "macos") {
+        fs::canonicalize(&options.app_root)
+            .map_err(|err| UpdateError::from_io("resolving application", &options.app_root, err))?
+    } else {
+        options.app_root.clone()
+    };
+    let staging_root =
+        crate::installation::staging_root(&canonical, options.staging_root.as_deref())?;
 
     let tx_dir = staging_root.join(format!("tx-{}", verified.manifest.version));
-    if tx_dir.exists() {
+    if fs::symlink_metadata(&tx_dir).is_ok() {
+        crate::installation::ensure_directory(&tx_dir)?;
         fs::remove_dir_all(&tx_dir)
             .map_err(|err| UpdateError::from_io("cleaning stale staging tx_dir", &tx_dir, err))?;
     }
     let tx_files_dir = tx_dir.join("files");
-    fs::create_dir_all(&tx_files_dir).map_err(|err| {
+    fs::create_dir(&tx_dir)
+        .map_err(|err| UpdateError::from_io("creating staging transaction", &tx_dir, err))?;
+    let mut cleanup_guard = StagingCleanupGuard::new(tx_dir.clone());
+    fs::create_dir(&tx_files_dir).map_err(|err| {
         UpdateError::from_io("creating staging files directory", &tx_files_dir, err)
     })?;
 
-    let mut cleanup_guard = StagingCleanupGuard::new(tx_dir.clone());
     let prepared = PreparedStage {
         verified,
         local,
@@ -496,7 +500,12 @@ async fn stage_into_tx_dir(
                 &options.app_root,
                 &mut delta_reconstructed_files,
             )? {
-                write_and_verify_staged_file(&tx_files_dir, manifest_entry, &reconstructed_bytes)?;
+                write_and_verify_staged_file(
+                    &options.app_root,
+                    &tx_files_dir,
+                    manifest_entry,
+                    &reconstructed_bytes,
+                )?;
                 staged_from_pak.insert(manifest_entry.path.clone());
             }
             Ok(())
@@ -530,7 +539,12 @@ async fn stage_into_tx_dir(
                 blob_requests += 1;
                 decompress_zblob(&blob_raw, entry.size, &entry.sha256, &entry.path)?
             };
-            write_and_verify_staged_file(&tx_files_dir, entry, &reconstructed_bytes)?;
+            write_and_verify_staged_file(
+                &options.app_root,
+                &tx_files_dir,
+                entry,
+                &reconstructed_bytes,
+            )?;
         }
 
         writes.push(StagedWriteOp {
@@ -556,7 +570,7 @@ async fn stage_into_tx_dir(
         staging_tx_dir: tx_dir.to_path_buf(),
         source_version: options.current_version.clone(),
         target_version: manifest.version.clone(),
-        platform: options.platform.clone(),
+        platform: manifest.platform,
         strategy,
         writes,
         removes: diff.removed,
@@ -590,6 +604,7 @@ async fn stage_into_tx_dir(
 }
 
 fn write_and_verify_staged_file(
+    app_root: &Path,
     tx_files_dir: &Path,
     entry: &ManifestEntry,
     reconstructed_bytes: &[u8],
@@ -622,22 +637,39 @@ fn write_and_verify_staged_file(
             actual: disk_sha_hex,
         });
     }
+    verify_payload_mode(&staged_file_path, entry.exec, app_root)
+}
+
+/// A separate staging volume (e.g. exFAT) may expose only synthetic Unix
+/// permissions. Those bytes cannot be renamed into the installation. The
+/// cross-volume path must set and verify permissions again on the install disk.
+pub(crate) fn verify_payload_mode(
+    path: &Path,
+    expected: ExecutableMode,
+    install_volume: &Path,
+) -> Result<(), UpdateError> {
     #[cfg(unix)]
     {
-        use crate::manifest::detect_executable_mode;
-        let meta = fs::metadata(&staged_file_path).map_err(|err| {
-            UpdateError::from_io("verifying staged file permissions", &staged_file_path, err)
-        })?;
-        let actual_exec = detect_executable_mode(&staged_file_path, &meta);
-        if actual_exec != entry.exec {
-            return Err(UpdateError::InvalidArgument {
-                message: format!(
-                    "staged executable mode mismatch for '{}': expected {:?}, got {:?}",
-                    entry.path, entry.exec, actual_exec
-                ),
-            });
+        use std::os::unix::fs::MetadataExt;
+        let meta = fs::symlink_metadata(path)
+            .map_err(|err| UpdateError::from_io("verifying update file permissions", path, err))?;
+        let actual = crate::manifest::detect_executable_mode(path, &meta);
+        if actual != expected {
+            let install = fs::metadata(install_volume).map_err(|err| {
+                UpdateError::from_io("checking installation volume", install_volume, err)
+            })?;
+            if meta.dev() == install.dev() {
+                return Err(UpdateError::InvalidArgument {
+                    message: format!(
+                        "executable mode mismatch for '{}': expected {expected:?}, got {actual:?}",
+                        path.display()
+                    ),
+                });
+            }
         }
     }
+    #[cfg(not(unix))]
+    let _ = (path, expected, install_volume);
     Ok(())
 }
 
@@ -719,18 +751,6 @@ pub(crate) fn apply_executable_mode(path: &Path, exec: ExecutableMode) -> Result
     {
         let _ = (path, exec);
     }
-    Ok(())
-}
-
-pub(crate) fn ensure_writable_dir(app_root: &Path) -> Result<(), UpdateError> {
-    let state_dir = app_root.join(UPDATE_STATE_DIR_NAME);
-    fs::create_dir_all(&state_dir).map_err(|err| {
-        UpdateError::from_io("creating .nodu-update state directory", app_root, err)
-    })?;
-    let probe = state_dir.join(format!(".write-probe-{:016x}", fastrand::u64(..)));
-    File::create(&probe)
-        .map_err(|err| UpdateError::from_io("probing write permission", app_root, err))?;
-    let _ = fs::remove_file(&probe);
     Ok(())
 }
 

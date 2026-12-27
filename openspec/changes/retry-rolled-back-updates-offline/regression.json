@@ -1,0 +1,87 @@
+{
+  "sourceCommit": "888bfb19364dd64ec398a8457316b53315382d79",
+  "platform": "darwin-arm64",
+  "desktop": {
+    "tests": 1559,
+    "suites": 0,
+    "pass": 1555,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 4,
+    "todo": 0
+  },
+  "skips": [
+    "real Nodu simulation-package integration",
+    "real simulation service integration",
+    "release sync detects changes and never alters existing projects",
+    "upstream version upgrade changes new projects only; invalid upstream leaves the pack intact"
+  ],
+  "python": {
+    "collect-arduino-release-sources.test.py": 16,
+    "esp32-pack.test.py": 8,
+    "slim-arduino-compilers.test.py": 6,
+    "test-prepare-tutor-tools.py": 5,
+    "test-stm32-release-windows.py": 5,
+    "test-stm32-release.py": 8,
+    "verify-arduino-sources.test.py": 8
+  },
+  "rust": {
+    "fmt": "passed",
+    "clippy": "passed",
+    "doc": "passed",
+    "test": {
+      "pass": 560,
+      "fail": 0,
+      "ignored": 0
+    }
+  },
+  "testOnlyChange": {
+    "file": "desktop/native/crates/nodu-device/tests/pty_raw_mode.py",
+    "sha256": "0fd0c00b98eaeeac4b32ebeb22805d0f3992f5fb85d715d1009862e106a65c9f",
+    "includedInApp": false,
+    "terminalIntegrationPassed": 10,
+    "loopbackRepetitions": 20
+  },
+  "licenses": "check-licenses: scanned 2259 files under desktop/ — clean.",
+  "brand": "check-brand: brand v2.1.0 — 18 generated files in sync, 122 contrast pairs pass, 23 rasters current, 295 UI source files clean.",
+  "targeted": {
+    "updaterRust": 29,
+    "stm32Paths": {
+      "tests": 6,
+      "suites": 0,
+      "pass": 6,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "updates": {
+      "tests": 21,
+      "suites": 0,
+      "pass": 21,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "release": {
+      "tests": 24,
+      "suites": 0,
+      "pass": 24,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "storageAndPackaging": {
+      "tests": 122,
+      "suites": 0,
+      "pass": 122,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "offlineSimulationCases": 40
+  }
+}

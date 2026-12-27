@@ -112,9 +112,8 @@ function copyList(from, to, list) {
     }
 }
 
-// --- Arm GNU: C front end, binutils, GDB, and the M3 / M4F multilibs only.
-const MULTILIBS = ['thumb/v7-m/nofp', 'thumb/v7e-m+fp/hard'];
-const NOT_C = /^(libstdc\+\+|libsupc\+\+|libgfortran)/;
+// Arm GNU C development and release builds must select the same Cortex-M multilibs.
+const { skipDarwinLibrary, checkArmLibraries } = require('./stm32-arm-multilib.cjs');
 {
     const dest = path.join(out, 'arm-gnu');
     const tools = ['addr2line', 'ar', 'as', 'c++filt', 'cpp', 'gcc', 'gcc-ar', 'gcc-nm', 'gcc-ranlib', 'gdb',
@@ -126,22 +125,12 @@ const NOT_C = /^(libstdc\+\+|libsupc\+\+|libgfortran)/;
     const libexec = `libexec/gcc/arm-none-eabi/${gccVersion}`;
     copyList(armSrc, dest, ['cc1', 'collect2', 'lto-wrapper', 'liblto_plugin.so'].map((f) => `${libexec}/${f}`));
     const gccLib = `lib/gcc/arm-none-eabi/${gccVersion}`;
-    copyTree(path.join(armSrc, gccLib), path.join(dest, gccLib), (rel) =>
-        /^(finclude|plugin|install-tools|libcaf_single\.a|sync-.*\.specs)$/.test(rel)
-        || (rel.startsWith('thumb/') && !MULTILIBS.some((m) => rel === m || rel.startsWith(`${m}/`) || m.startsWith(`${rel}/`)))
-        || (rel.startsWith('arm/')) || rel === 'arm');
+    copyTree(path.join(armSrc, gccLib), path.join(dest, gccLib), rel =>
+        skipDarwinLibrary(rel) || /^sync-.*\.specs$/.test(rel));
     copyTree(path.join(armSrc, 'arm-none-eabi/include'), path.join(dest, 'arm-none-eabi/include'),
         (rel) => rel === 'c++');
     const sysLib = 'arm-none-eabi/lib';
-    copyTree(path.join(armSrc, sysLib), path.join(dest, sysLib), (rel) => {
-        const base = path.basename(rel);
-        if (NOT_C.test(base)) return true;
-        if (rel === 'arm' || rel.startsWith('arm/')) return true;
-        if (rel.startsWith('thumb')) {
-            return rel !== 'thumb' && !MULTILIBS.some((m) => rel === m || rel.startsWith(`${m}/`) || m.startsWith(`${rel}/`));
-        }
-        return false;
-    });
+    copyTree(path.join(armSrc, sysLib), path.join(dest, sysLib), skipDarwinLibrary);
     // The top-level (A-profile Arm) libraries are never selected for Cortex-M.
     for (const name of fs.readdirSync(path.join(dest, sysLib))) {
         if (/\.(a|o)$/.test(name)) fs.rmSync(path.join(dest, sysLib, name));
@@ -270,6 +259,7 @@ const manifest = {
         return { path: rel, size: data.length, sha256: crypto.createHash('sha256').update(data).digest('hex') };
     }),
 };
+checkArmLibraries(manifest);
 const totalBytes = manifest.files.reduce((sum, f) => sum + f.size, 0);
 manifest.totalBytes = totalBytes;
 fs.writeFileSync(path.join(out, 'toolkit.json'), `${JSON.stringify(manifest, null, 2)}\n`);

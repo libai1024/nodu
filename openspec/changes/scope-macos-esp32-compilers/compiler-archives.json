@@ -1,0 +1,86 @@
+{
+  "mac": {
+    "esp32:esp-rv32@2601": {
+      "upstreamSize": 590046059,
+      "upstreamSha256": "cb32336452a4c8996b38814761a945fe7856fada1f4d57950cbabe9b0ecbfc52",
+      "slimmedSize": 196525906,
+      "slimmedSha256": "9edbd43d88616a5ec838350cafa0a3582ce1ad480ef333da39eb0afba1975841",
+      "prunedPrefixes": [
+        "riscv32-esp-elf/picolibc/",
+        "riscv32-esp-elf/riscv32-esp-elf/lib/rv32i_zicsr_zifencei/",
+        "riscv32-esp-elf/riscv32-esp-elf/lib/rv32imac_zicsr_zifencei/",
+        "riscv32-esp-elf/riscv32-esp-elf/lib/rv32imafc_zicsr_zifencei/",
+        "riscv32-esp-elf/riscv32-esp-elf/lib/rv32imafc_zicsr_zifencei_zba_zbb_zbc_zbs/"
+      ],
+      "members": 2077,
+      "keptBytes": 689436297,
+      "removedBytes": 1474234098,
+      "regularFiles": 1857,
+      "symlinks": 3,
+      "hardlinks": 8,
+      "licenseFiles": 91,
+      "comparisonPython": "3.13.15",
+      "comparisonZlib": "1.2.12"
+    },
+    "esp32:esp-x32@2601": {
+      "upstreamSize": 326793686,
+      "upstreamSha256": "763755178c15299f8d6f3c88b121f9f43d06be499f11be4a5de51bf3e75b3022",
+      "slimmedSize": 132488401,
+      "slimmedSha256": "27a25674df7874cd5ce5b7e6aae63db312c8aaaa04edfc8efe1d926c56d36b3a",
+      "prunedPrefixes": [
+        "xtensa-esp-elf/picolibc/",
+        "xtensa-esp-elf/xtensa-esp-elf/lib/esp32/",
+        "xtensa-esp-elf/xtensa-esp-elf/lib/esp32s2/"
+      ],
+      "members": 2466,
+      "keptBytes": 393051253,
+      "removedBytes": 744232174,
+      "regularFiles": 2251,
+      "symlinks": 6,
+      "hardlinks": 6,
+      "licenseFiles": 91,
+      "comparisonPython": "3.13.15",
+      "comparisonZlib": "1.2.12"
+    }
+  },
+  "win": {
+    "esp32:esp-rv32@2601": {
+      "windows": {
+        "upstreamSize": 705866147,
+        "upstreamSha256": "c2734714e59f684b74d1cb278f75b4ae9ec546aa1e55d73786ef039410e4a8f7",
+        "slimmedSize": 243717944,
+        "slimmedSha256": "580ed420ed2748db04c87e3543b93ac29152ae7f637a8e4238a11a70eb77d252",
+        "prunedPrefixes": [
+          "riscv32-esp-elf/picolibc/",
+          "riscv32-esp-elf/riscv32-esp-elf/lib/rv32i_zicsr_zifencei/",
+          "riscv32-esp-elf/riscv32-esp-elf/lib/rv32imac_zicsr_zifencei/",
+          "riscv32-esp-elf/riscv32-esp-elf/lib/rv32imafc_zicsr_zifencei/",
+          "riscv32-esp-elf/riscv32-esp-elf/lib/rv32imafc_zicsr_zifencei_zba_zbb_zbc_zbs/"
+        ]
+      },
+      "macos": {
+        "size": 243717944,
+        "sha256": "580ed420ed2748db04c87e3543b93ac29152ae7f637a8e4238a11a70eb77d252"
+      },
+      "identicalContentFiles": 1928
+    },
+    "esp32:esp-x32@2601": {
+      "windows": {
+        "upstreamSize": 413859845,
+        "upstreamSha256": "82cbe0353c2e7c96acc8755c854aaa2d93d346c6a378fc692e60b3912c560108",
+        "slimmedSize": 188253759,
+        "slimmedSha256": "116897011ea37f9ba4474ff335240b9a2784b1bf198294b9160331ecced44a32",
+        "prunedPrefixes": [
+          "xtensa-esp-elf/picolibc/",
+          "xtensa-esp-elf/xtensa-esp-elf/lib/esp32/",
+          "xtensa-esp-elf/xtensa-esp-elf/lib/esp32s2/"
+        ]
+      },
+      "macos": {
+        "size": 188253759,
+        "sha256": "116897011ea37f9ba4474ff335240b9a2784b1bf198294b9160331ecced44a32"
+      },
+      "identicalContentFiles": 2308
+    }
+  }
+}

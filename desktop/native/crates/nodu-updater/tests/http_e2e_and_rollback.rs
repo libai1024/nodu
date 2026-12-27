@@ -212,6 +212,174 @@ fn populate_app_v200(root: &Path) {
 }
 
 #[tokio::test]
+async fn base_updates_do_not_stage_full_esp32_resources_or_cross_install_types() {
+    let tmp = TempDir::new().expect("isolated profiles");
+    let keys = keygen().expect("ephemeral key");
+    let signer = SigningKey::from_pkcs8_hex(&keys.secret_pkcs8_hex).expect("signer");
+    let trust = TrustRoot::from_public_key_hex(&keys.public_key_hex).expect("trust");
+    let feed = tmp.path().join("feed");
+    let base = tmp.path().join("base");
+    let full = tmp.path().join("full");
+    let client = tmp.path().join("client");
+    let ordinary = tmp.path().join("ordinary");
+    let host = "win32-x64";
+    let old = b"{\"profile\":\"base\",\"version\":\"2.1.0\"}";
+    let new = b"{\"profile\":\"base\",\"version\":\"2.1.1\"}";
+    let archive = "resources/arduino/offline/win32-x64/downloads/packages/compiler.zip";
+    write_file_with_mode(&client, "build-info.json", old, false);
+    write_file_with_mode(&client, "Data/project.ino", b"keep", false);
+    write_file_with_mode(&base, "build-info.json", new, false);
+    write_file_with_mode(
+        &ordinary,
+        "build-info.json",
+        br#"{"version":"2.1.0"}"#,
+        false,
+    );
+    write_file_with_mode(
+        &full,
+        "build-info.json",
+        br#"{"profile":"full","version":"2.1.1"}"#,
+        false,
+    );
+    write_file_with_mode(&full, archive, b"full installer only", false);
+    let publish = |root: &Path, previous: &Path| {
+        build_release(&BuildReleaseOptions {
+            app_root: root,
+            version: "2.1.1".parse().unwrap(),
+            platform: host.to_owned(),
+            out_dir: &feed,
+            previous: Some(PreviousRelease {
+                app_root: previous.to_path_buf(),
+                version: "2.1.0".parse().unwrap(),
+            }),
+            signing_key: &signer,
+            channel: "stable".to_owned(),
+            notes: None,
+            min_runtime_version: None,
+            published_at: None,
+        })
+    };
+    let original = publish(&full, &ordinary).expect("legacy and full retain their feed");
+    assert_eq!(original.platform, host);
+    let index = feed.join("latest-win32-x64.json");
+    let existing = fs::read(&index).unwrap();
+    let server = MockFeedServer::start(feed.clone()).await;
+    let check = CheckOptions {
+        app_root: client.clone(),
+        current_version: "2.1.0".parse().unwrap(),
+        platform: host.to_owned(),
+        feed_url: server.base_url.clone(),
+        current_runtime_version: None,
+        trust_root: trust,
+        version_policy: VersionPolicy::UpgradeOnly,
+    };
+    let stage = StageOptions {
+        app_root: client.clone(),
+        current_version: check.current_version.clone(),
+        platform: host.to_owned(),
+        feed_url: server.base_url.clone(),
+        current_runtime_version: None,
+        trust_root: trust,
+        staging_root: None,
+        version_policy: VersionPolicy::UpgradeOnly,
+    };
+    check_update(&check)
+        .await
+        .expect_err("no fallback to full during check");
+    stage_update(&stage)
+        .await
+        .expect_err("no fallback to full during staging");
+    assert_eq!(server.blob_request_count(), 0);
+    assert_eq!(server.pak_request_count(), 0);
+    assert!(
+        server
+            .hits
+            .lock()
+            .unwrap()
+            .keys()
+            .all(|p| p.starts_with("latest-win32-x64-base.json"))
+    );
+    assert!(!client.join(".nodu-update").exists());
+    for (target, previous) in [(&base, &ordinary), (&full, &client)] {
+        assert_eq!(
+            publish(target, previous).unwrap_err().code(),
+            "platform_mismatch"
+        );
+    }
+    assert_eq!(fs::read(&index).unwrap(), existing);
+    assert!(!feed.join("latest-win32-x64-base.json").exists());
+    // A server might accidentally put a valid full-release index under the base filename.
+    for ext in ["json", "json.sig"] {
+        fs::copy(
+            feed.join(format!("latest-{host}.{ext}")),
+            feed.join(format!("latest-{host}-base.{ext}")),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        check_update(&check).await.unwrap_err().code(),
+        "platform_mismatch"
+    );
+    assert_eq!(
+        stage_update(&stage).await.unwrap_err().code(),
+        "platform_mismatch"
+    );
+    assert_eq!(server.blob_request_count() + server.pak_request_count(), 0);
+    for ext in ["json", "json.sig"] {
+        fs::remove_file(feed.join(format!("latest-{host}-base.{ext}"))).unwrap();
+    }
+    let light = publish(&base, &client).expect("base release");
+    assert_eq!(light.platform, "win32-x64-base");
+    assert_eq!(fs::read(&index).unwrap(), existing);
+    for suffix in ["", "-base"] {
+        for name in [
+            format!("latest-{host}{suffix}.json"),
+            format!("manifests/manifest-2.1.1-{host}{suffix}.json"),
+            format!("patches/patch-2.1.0-to-2.1.1-{host}{suffix}.pak"),
+        ] {
+            assert!(feed.join(&name).is_file(), "missing {name}");
+        }
+    }
+    let report = check_update(&check).await.unwrap();
+    assert_eq!(report.platform, light.platform);
+    assert!(report.update_available);
+    let staged = stage_update(&stage).await.unwrap();
+    assert_eq!(staged.platform, light.platform);
+    assert_eq!(server.pak_request_count(), 1);
+    assert_eq!(server.blob_request_count(), 0);
+    let mut apply = ApplyOptions::new(staged.plan_path);
+    apply.trust_root = trust;
+    apply.expected_app_root = Some(client.clone());
+    // A different installer may have replaced the app since the check.
+    fs::copy(
+        ordinary.join("build-info.json"),
+        client.join("build-info.json"),
+    )
+    .unwrap();
+    assert_eq!(apply_plan(&apply).unwrap_err().code(), "platform_mismatch");
+    assert_eq!(
+        fs::read(client.join("build-info.json")).unwrap(),
+        fs::read(ordinary.join("build-info.json")).unwrap()
+    );
+    write_file_with_mode(&client, "build-info.json", old, false);
+    apply_plan(&apply).expect("apply same-profile plan");
+    assert_eq!(fs::read(client.join("build-info.json")).unwrap(), new);
+    assert!(!client.join(archive).exists());
+    assert_eq!(fs::read(client.join("Data/project.ino")).unwrap(), b"keep");
+
+    let mut standard = stage;
+    standard.app_root = ordinary.clone();
+    let mut apply = ApplyOptions::new(stage_update(&standard).await.unwrap().plan_path);
+    apply.trust_root = trust;
+    apply.expected_app_root = Some(ordinary.clone());
+    apply_plan(&apply).expect("apply ordinary release");
+    assert_eq!(
+        fs::read(ordinary.join(archive)).unwrap(),
+        b"full installer only"
+    );
+}
+
+#[tokio::test]
 async fn http_e2e_frontend_reload_zero_blob_downloads_multi_version_jump_and_rollback() {
     let temp = TempDir::new().expect("sandbox tempdir");
     let keypair = keygen().expect("keygen");
@@ -562,23 +730,43 @@ async fn http_e2e_frontend_reload_zero_blob_downloads_multi_version_jump_and_rol
     assert!(receipt.rolled_back);
     assert_eq!(receipt.error_code.as_deref(), Some("swap_rolled_back"));
 
-    // Re-stage (since 2 files were moved out of staging before fault rolled them back) and test codesign failure rollback
-    let restaged = stage_update(&StageOptions {
-        app_root: jump_client.clone(),
-        current_version: "2.0.0".parse().expect("2.0.0"),
-        platform: platform.to_owned(),
-        feed_url: server.base_url.clone(),
-        staging_root: None,
-        current_runtime_version: None,
-        trust_root: trust,
-        version_policy: VersionPolicy::UpgradeOnly,
-    })
-    .await
-    .expect("re-stage 2.0.2");
+    // The previous plan must be reusable offline, but every retry still checks its bytes.
+    let plan: serde_json::Value =
+        serde_json::from_slice(&fs::read(&jump_stage.plan_path).expect("read plan")).expect("plan");
+    let staged = Path::new(plan["stagingTxDir"].as_str().expect("staging directory"))
+        .join("files")
+        .join(
+            plan["writes"][0]["path"]
+                .as_str()
+                .expect("first staged path"),
+        );
+    let payload = fs::read(&staged).expect("rollback must restore the staged file");
+    let mut corrupt = payload.clone();
+    corrupt[0] ^= 1;
+    fs::write(&staged, corrupt).expect("modify staged payload");
+    let err = apply_plan(&fault_opts).expect_err("refuse invalid staged file");
+    assert_eq!(err.code(), "digest_mismatch");
+    assert_eq!(
+        pre_swap_scan,
+        scan_app_tree(&jump_client).expect("intact live tree")
+    );
+    fs::write(&staged, payload).expect("restore staged payload");
 
     #[cfg(unix)]
     {
-        let mut bad_codesign_opts = ApplyOptions::new(restaged.plan_path.clone());
+        use std::os::unix::fs::PermissionsExt;
+        let original = fs::metadata(&staged).expect("mode").permissions();
+        let changed = fs::Permissions::from_mode(original.mode() ^ 0o111);
+        fs::set_permissions(&staged, changed).expect("change staged mode");
+        let err = apply_plan(&fault_opts).expect_err("reject staged mode change");
+        assert_eq!(err.code(), "invalid_argument");
+        assert_eq!(
+            pre_swap_scan,
+            scan_app_tree(&jump_client).expect("intact live tree")
+        );
+        fs::set_permissions(&staged, original).expect("restore permissions");
+
+        let mut bad_codesign_opts = ApplyOptions::new(jump_stage.plan_path.clone());
         bad_codesign_opts.trust_root = trust;
         bad_codesign_opts.signature_mode = BundleSignatureMode::AdHoc;
         bad_codesign_opts.bundle_root = Some(jump_client.clone());
@@ -591,20 +779,7 @@ async fn http_e2e_frontend_reload_zero_blob_downloads_multi_version_jump_and_rol
         );
     }
 
-    // Finally re-stage and commit cleanly while waiting for an external fs2 lock file held by a simulated parent process!
-    let final_stage = stage_update(&StageOptions {
-        app_root: jump_client.clone(),
-        current_version: "2.0.0".parse().expect("2.0.0"),
-        platform: platform.to_owned(),
-        feed_url: server.base_url.clone(),
-        staging_root: None,
-        current_runtime_version: None,
-        trust_root: trust,
-        version_policy: VersionPolicy::UpgradeOnly,
-    })
-    .await
-    .expect("final stage 2.0.2");
-
+    // Retry the same plan after both failures, waiting for the simulated parent lock.
     let parent_lock_path = temp.path().join("parent-session.lock");
     let parent_lock_file = OpenOptions::new()
         .create(true)
@@ -622,7 +797,7 @@ async fn http_e2e_frontend_reload_zero_blob_downloads_multi_version_jump_and_rol
         let _ = FileExt::unlock(&parent_lock_file);
     });
 
-    let mut commit_opts = ApplyOptions::new(final_stage.plan_path);
+    let mut commit_opts = ApplyOptions::new(jump_stage.plan_path);
     commit_opts.trust_root = trust;
     commit_opts.wait_lock_file = Some(parent_lock_path);
     commit_opts.wait_timeout = Duration::from_secs(5);
@@ -630,6 +805,8 @@ async fn http_e2e_frontend_reload_zero_blob_downloads_multi_version_jump_and_rol
     unlock_handle.join().expect("join unlock thread");
 
     assert_eq!(commit_rep.applied_version.to_string(), "2.0.2");
+    assert_eq!(server.blob_request_count(), 4);
+    assert!(!jump_stage.staging_tx_dir.exists());
     assert!(!jump_client.join("lib/backend/legacy-helper.js").exists());
     assert!(jump_client.join("lib/backend/new-worker.js").exists());
     assert_eq!(
@@ -937,29 +1114,7 @@ fn cli_subcommands_end_to_end_json_contract() {
         b"const v = 1;\n"
     );
 
-    // Re-stage and apply cleanly via CLI
-    let restage_out = Command::new(bin)
-        .args([
-            "stage",
-            "--app-root",
-            v1_dir.to_str().expect("utf8"),
-            "--current-version",
-            "1.0.0",
-            "--platform",
-            "darwin-arm64",
-            "--feed-url",
-            &feed_url,
-            "--trust-public-key-hex",
-            &pub_hex,
-            "--json",
-        ])
-        .output()
-        .expect("re-stage");
-    assert!(restage_out.status.success());
-    let restage_json: serde_json::Value =
-        serde_json::from_slice(&restage_out.stdout).expect("json");
-    let new_plan_path = restage_json["planPath"].as_str().expect("planPath");
-
+    // Retry directly using the surviving plan and payload.
     let sentinel_two = temp.path().join("cli-sentinel-commit.lock");
     fs::write(&sentinel_two, b"busy").expect("write sentinel two");
 
@@ -967,7 +1122,7 @@ fn cli_subcommands_end_to_end_json_contract() {
         .args([
             "apply",
             "--plan",
-            new_plan_path,
+            plan_path,
             "--app-root",
             v1_dir.to_str().expect("utf8"),
             "--trust-public-key-hex",
@@ -1561,7 +1716,7 @@ async fn codesign_rollback_restores_code_signature_and_relaunch_runs_on_rollback
         app_root: app_root.clone(),
         current_version: "2.0.0".parse().expect("2.0.0"),
         platform: platform.to_owned(),
-        feed_url: feed_url.clone(),
+        feed_url,
         staging_root: None,
         current_runtime_version: None,
         trust_root: trust,
@@ -1570,13 +1725,23 @@ async fn codesign_rollback_restores_code_signature_and_relaunch_runs_on_rollback
     .await
     .expect("stage 2.0.1");
 
-    // Fake `codesign` script that mutates `<bundle>/Contents/_CodeSignature/CodeResources` before failing!
-    // Command invoked is: `<codesign_bin> --force --deep --sign - <bundle_root>` -> `$5` is `<bundle_root>`.
+    // Model a successful outer re-sign followed by a failed strict verification.
+    write_file_with_mode(&bundle_root, "Contents/MacOS/Nodu", b"original-main", true);
     let fake_codesign = temp.path().join("corrupting-codesign.sh");
     write_file_with_mode(
         temp.path(),
         "corrupting-codesign.sh",
-        b"#!/bin/sh\nmkdir -p \"$5/Contents/_CodeSignature\"\nprintf 'MUTATED_BROKEN_SEAL' > \"$5/Contents/_CodeSignature/CodeResources\"\nexit 1\n",
+        br#"#!/bin/sh
+set -eu
+if [ "$1" = "--verify" ]; then
+    [ "$2" = "--deep" ] && [ "$3" = "--strict" ] && printf verified > "$4/verified"
+    exit 1
+fi
+test "$*" = "--force --sign - --preserve-metadata=identifier,entitlements,flags $5"
+mkdir -p "$5/Contents/_CodeSignature"
+printf 'MUTATED_BROKEN_SEAL' > "$5/Contents/_CodeSignature/CodeResources"
+printf 'changed-main' > "$5/Contents/MacOS/Nodu"
+"#,
         true,
     );
 
@@ -1599,7 +1764,7 @@ async fn codesign_rollback_restores_code_signature_and_relaunch_runs_on_rollback
         true,
     );
 
-    let mut rollback_opts = ApplyOptions::new(stage_one.plan_path);
+    let mut rollback_opts = ApplyOptions::new(stage_one.plan_path.clone());
     rollback_opts.trust_root = trust;
     rollback_opts.bundle_root = Some(bundle_root.clone());
     rollback_opts.signature_mode = BundleSignatureMode::AdHoc;
@@ -1619,6 +1784,14 @@ async fn codesign_rollback_restores_code_signature_and_relaunch_runs_on_rollback
         b"const v = 200;\n"
     );
     assert_eq!(
+        fs::read(bundle_root.join("verified")).expect("strict verification ran"),
+        b"verified"
+    );
+    assert_eq!(
+        fs::read(bundle_root.join("Contents/MacOS/Nodu")).expect("restored main executable"),
+        b"original-main"
+    );
+    assert_eq!(
         fs::read(&code_sig_file).expect("restored _CodeSignature/CodeResources"),
         b"<plist>ORIGINAL_PRE_SWAP_SEAL_V200</plist>\n"
     );
@@ -1627,35 +1800,28 @@ async fn codesign_rollback_restores_code_signature_and_relaunch_runs_on_rollback
         "cleanup sentinel must be removed before relaunch on rollback"
     );
 
-    // Wait briefly for detached `relaunch-probe.sh` to write its marker file.
-    for _ in 0..50 {
-        if rollback_marker.exists() {
-            break;
+    // Wait for the detached process to finish writing, including on a loaded CI host.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match fs::read_to_string(&rollback_marker) {
+            Ok(marker) if !marker.is_empty() => {
+                assert_eq!(marker, "relaunched-clean");
+                break;
+            }
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => panic!("{err}"),
+            _ => assert!(
+                std::time::Instant::now() < deadline,
+                "rollback relaunch timed out"
+            ),
         }
         thread::sleep(Duration::from_millis(20));
     }
-    assert_eq!(
-        fs::read_to_string(&rollback_marker).expect("rollback relaunch marker must exist"),
-        "relaunched-clean"
-    );
 
     // Also verify case where `_CodeSignature` did NOT exist prior to `codesign`, and failing `codesign` created it:
     // rollback MUST delete the newly created partial `_CodeSignature` directory!
     fs::remove_dir_all(bundle_root.join("Contents/_CodeSignature"))
         .expect("remove _CodeSignature to test pre-absent case");
-    let stage_absent_sig = stage_update(&StageOptions {
-        app_root: app_root.clone(),
-        current_version: "2.0.0".parse().expect("2.0.0"),
-        platform: platform.to_owned(),
-        feed_url: feed_url.clone(),
-        staging_root: None,
-        current_runtime_version: None,
-        trust_root: trust,
-        version_policy: VersionPolicy::UpgradeOnly,
-    })
-    .await
-    .expect("stage for pre-absent _CodeSignature");
-    let mut absent_sig_opts = ApplyOptions::new(stage_absent_sig.plan_path);
+    let mut absent_sig_opts = ApplyOptions::new(stage_one.plan_path.clone());
     absent_sig_opts.trust_root = trust;
     absent_sig_opts.bundle_root = Some(bundle_root.clone());
     absent_sig_opts.signature_mode = BundleSignatureMode::AdHoc;
@@ -1668,22 +1834,9 @@ async fn codesign_rollback_restores_code_signature_and_relaunch_runs_on_rollback
         "partial _CodeSignature created by failing codesign must be removed when pre-absent"
     );
 
-    // Now re-stage and commit with a non-existent relaunch binary: commit MUST succeed with `relaunch_warning`!
-    let stage_two = stage_update(&StageOptions {
-        app_root: app_root.clone(),
-        current_version: "2.0.0".parse().expect("2.0.0"),
-        platform: platform.to_owned(),
-        feed_url,
-        staging_root: None,
-        current_runtime_version: None,
-        trust_root: trust,
-        version_policy: VersionPolicy::UpgradeOnly,
-    })
-    .await
-    .expect("re-stage 2.0.1");
-
+    // Commit the same plan after both signing failures and check relaunch diagnostics.
     fs::write(&sentinel_path, b"updating-2").expect("write sentinel 2");
-    let mut commit_opts = ApplyOptions::new(stage_two.plan_path);
+    let mut commit_opts = ApplyOptions::new(stage_one.plan_path);
     commit_opts.trust_root = trust;
     commit_opts.cleanup_sentinel = Some(sentinel_path.clone());
     commit_opts.relaunch = Some(RelaunchCommand {

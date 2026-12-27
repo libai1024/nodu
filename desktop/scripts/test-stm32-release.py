@@ -15,6 +15,36 @@ spec.loader.exec_module(release)
 
 
 class Inputs(unittest.TestCase):
+    def test_arm_multilib_filter_retains_all_c_targets_without_changing_the_input(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = pathlib.Path(d) / 'source'
+            out = pathlib.Path(d) / 'out'
+            required = ['nano.specs'] + [target + '/libc_nano.a' for target in release.ARM_LIBRARIES['cortexM']]
+            self.assertEqual(len(set(required)), 8)
+            excluded = ['arm/v5te/hard/libc.a', 'thumb/v7-a/nofp/libc.a', 'libc.a', 'crt0.o',
+                        'thumb/v6-m/nofp/libstdc++.a', 'thumb/v7e-m+dp/softfp/libsupc++.a',
+                        'thumb/v7e-m/nofp/libgfortran.a', 'thumb/v7-m/nofp-old/libc.a']
+            for name in required + excluded:
+                file = source / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(name.encode())
+            release.copy(source, out, release.library_filter(source, sysroot=True))
+            for name in required + excluded:
+                self.assertEqual((source / name).read_bytes(), name.encode())
+                self.assertEqual((out / name).exists(), name in required)
+            self.assertNotIn('libgcc.a', release.library_filter(source, sysroot=False)(source, ['libgcc.a']))
+
+    def test_incomplete_gcc_is_rejected_before_any_output_is_written(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = pathlib.Path(d) / 'source'
+            out = pathlib.Path(d) / 'out'
+            old = source / 'lib/gcc/arm-none-eabi' / release.ARM_LIBRARIES['gcc'] / 'thumb/v7-m/nofp'
+            old.mkdir(parents=True)
+            (old / 'libgcc.a').write_bytes(b'only M3')
+            with self.assertRaisesRegex(ValueError, 'Missing Cortex-M runtime file'):
+                release.arm_subset(source, out)
+            self.assertFalse(out.exists())
+
     def test_openocd_usb_selection_gate_is_configuration_only(self):
         with patch.object(release.subprocess, 'run', return_value=subprocess.CompletedProcess(
                 [], 0, '', 'NODU_USB_LOCATION_READY\n')) as run:

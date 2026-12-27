@@ -5,12 +5,15 @@ import { createHash } from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import type { BuildReceipt, SourceStop as DebugState, DebugFrame as Frame, SourcePoint } from '../common/nodu-records';
+import { watchExpression } from '../common/nodu-debug-watch';
+export { watchExpression } from '../common/nodu-debug-watch';
+import { DebugInspection } from './nodu-debug-inspection';
 import { SourceBreakpoints } from './nodu-source-breakpoints';
 import { WorkbenchHost } from '../common/nodu-workbench';
 import { MiProcess, MiRecord, MiValue, miQuote } from './nodu-debug-mi';
 import { builtinPeripherals, DebugPeripheral, decodeFields, parseSvd } from './nodu-debug-svd';
 
-export const DEBUG_ACTIONS = ['debug.status', 'debug.start', 'debug.stop', 'debug.pause', 'debug.continue', 'debug.stepIn', 'debug.stepOver', 'debug.stepOut', 'debug.setBreakpoints', 'debug.breakpoints', 'debug.addBreakpoint', 'debug.removeBreakpoint', 'debug.stack', 'debug.locals', 'debug.watch', 'debug.memory', 'debug.peripherals', 'debug.registers', 'debug.fault'] as const;
+export const DEBUG_ACTIONS = ['debug.status', 'debug.start', 'debug.stop', 'debug.pause', 'debug.continue', 'debug.stepIn', 'debug.stepOver', 'debug.stepOut', 'debug.setBreakpoints', 'debug.breakpoints', 'debug.addBreakpoint', 'debug.removeBreakpoint', 'debug.stack', 'debug.cpuRegisters', 'debug.locals', 'debug.watch', 'debug.memory', 'debug.peripherals', 'debug.registers', 'debug.fault'] as const;
 interface Lease { receipt?: BuildReceipt; sessionId: string; port: number; identity: unknown; toolkit: string; bundle: string; buildPath: string }
 function object(value: MiValue | undefined): Record<string, MiValue> { return value && !Array.isArray(value) && typeof value === 'object' ? value : {}; }
 function items(value: MiValue | undefined, key?: string): Record<string, MiValue>[] {
@@ -26,16 +29,12 @@ function requiredText(value: unknown, label: string): string {
     if (typeof value !== 'string' || !value.trim() || value.length > 4096 || /[\0\r\n]/.test(value)) throw new Error(`${label}无效。`);
     return value;
 }
-export function watchExpression(value: unknown): string {
-    const text = requiredText(value, '表达式');
-    if (!/^[A-Za-z0-9_$\s.>\[\]()+*/%&|^!~?:<=\-]+$/.test(text) || /(?<![=!<>])=(?!=)|(?:[+*/%&|^\-]|<<|>>)=/.test(text) || /(?:\+\+|--|[A-Za-z_$\]\)]\s*\()/.test(text)) throw new Error('Watch 支持只读变量、成员、数组和算术表达式。');
-    return text;
-}
-
 export class DebugController {
     private state: DebugState = { state: 'closed' };
     private sourcePoints = new SourceBreakpoints();
     private gdb?: MiProcess;
+    private inspection?: DebugInspection;
+    private resuming?: DebugState;
     private lease?: Lease;
     private host?: WorkbenchHost;
     private heartbeat?: NodeJS.Timeout;
@@ -43,6 +42,8 @@ export class DebugController {
     private elf = '';
     private sourceRoot = '';
     private peripherals: DebugPeripheral[] = [];
+    private customPeripherals = false;
+    private catalogVersion = 0;
     private ending?: Promise<void>;
 
     private publish(): DebugState {
@@ -61,17 +62,38 @@ export class DebugController {
         if (action === 'debug.stop') { await this.dispose(); return this.state; }
         if (!this.gdb || !this.lease || !this.state.verified) throw new Error('请先连接目标并完成固件校验。');
         if (action === 'debug.peripherals') {
-            if (args.svdPath) {
+            if (args.builtin === true) {
+                this.catalogVersion++; this.customPeripherals = false;
+                this.peripherals = builtinPeripherals(host.project.chip.id);
+            } else if (args.svdPath) {
+                const session = this.gdb, version = ++this.catalogVersion;
                 const path = requiredText(args.svdPath, 'SVD 路径');
                 if (!isAbsolute(path) || (await fs.stat(path)).size > 8 * 1024 * 1024) throw new Error('请选择有效的 SVD 文件。');
-                this.peripherals = parseSvd(await fs.readFile(path, 'utf8'));
+                const catalog = parseSvd(await fs.readFile(path, 'utf8'));
+                if (session !== this.gdb || version !== this.catalogVersion) { throw new Error('调试会话或外设已切换。'); }
+                this.peripherals = catalog;
+                this.customPeripherals = true;
             }
-            return this.peripherals;
+            return args.summary === true ? this.peripherals.map(({ name, description }) =>
+                ({ name, description, custom: this.customPeripherals })) : this.peripherals;
         }
         if (action === 'debug.pause') { await this.gdb.command('-exec-interrupt --all'); return this.state; }
-        if (this.state.state !== 'stopped') throw new Error('请先暂停目标，再查看或修改调试状态。');
+        if (this.state.state !== 'stopped' || this.resuming === this.state) throw new Error('请先暂停目标，再查看或修改调试状态。');
         const execution: Record<string, string> = { 'debug.continue': '-exec-continue', 'debug.stepIn': '-exec-step', 'debug.stepOver': '-exec-next', 'debug.stepOut': '-exec-finish' };
-        if (execution[action]) { await this.gdb.command(execution[action]); return this.state; }
+        if (execution[action]) {
+            // GDB may acknowledge before *running, or send the next *stopped in the same chunk.
+            // Invalidate old reads immediately and never overwrite a newer pause with 'running'.
+            const paused = this.state, transport = this.gdb;
+            this.resuming = paused;
+            try {
+                await transport.command(execution[action]);
+                if (this.state === paused && this.gdb === transport) {
+                    this.state = { ...paused, state: 'running', frame: undefined, reason: undefined };
+                    this.publish();
+                }
+                return this.state;
+            } finally { if (this.resuming === paused) { this.resuming = undefined; } }
+        }
         if (action === 'debug.setBreakpoints') {
             return this.sourcePoints.replace(this.gdb, host.project.path, requiredText(args.file, '源码路径'), args.breakpoints as SourcePoint[], watchExpression);
         }
@@ -89,37 +111,52 @@ export class DebugController {
             if (!/^\d+(?:\.\d+)?$/.test(id)) throw new Error('断点编号无效。');
             await this.gdb.command(`-break-delete ${id}`); return { removed: id };
         }
-        if (action === 'debug.stack') return items((await this.gdb.command('-stack-list-frames 0 63')).results.stack, 'frame');
-        if (action === 'debug.locals') {
-            const frame = integer(args.frame ?? 0, 63, '栈帧');
-            return items((await this.gdb.command(`-stack-list-variables --frame ${frame} --simple-values`)).results.variables);
+        const gdb = this.gdb, state = this.state;
+        if (!this.inspection?.current()) {
+            this.inspection = new DebugInspection(gdb, () => gdb === this.gdb && state === this.state && state !== this.resuming);
         }
-        if (action === 'debug.watch') {
+        const view = this.inspection;
+        if (action === 'debug.stack') {
+            return items((await view.command(`-stack-list-frames ${await view.context()} 0 63`)).results.stack, 'frame');
+        }
+        if (action === 'debug.cpuRegisters') { return view.cpu(); }
+        if (action === 'debug.locals' || action === 'debug.watch') {
+            const frame = integer(args.frame ?? 0, 63, '栈帧');
+            if (action === 'debug.locals') {
+                return items((await view.command(`-stack-list-variables ${await view.context(frame)} --simple-values`)).results.variables);
+            }
             const expression = watchExpression(args.expression);
-            const result = await this.gdb.command(`-data-evaluate-expression ${miQuote(expression)}`);
+            const result = await view.command(`-data-evaluate-expression ${await view.context(frame)} ${miQuote(expression)}`);
+            if (typeof result.results.value !== 'string') { throw new Error('当前栈帧中没有可用的值。'); }
             return { expression, value: result.results.value };
         }
         if (action === 'debug.memory') {
             const address = integer(args.address, 0xffffffff, '内存地址');
             const count = integer(args.count ?? 64, 1024, '字节数');
             if (!count || address + count > 0x100000000) throw new Error('内存读取范围无效。');
-            return { address, data: (await this.readMemory(address, count)).toString('hex'), count };
+            return { address, data: (await this.readMemory(address, count, view)).toString('hex'), count };
         }
         if (action === 'debug.registers') {
-            const peripheral = this.peripherals.find(item => item.name === args.peripheral);
+            if (args.automatic === true && (this.customPeripherals || !/^(?:GPIO[ABC]|RCC|EXTI|AFIO)$/.test(String(args.peripheral)))) {
+                throw new Error('此外设仅支持手动读取。');
+            }
+            const catalog = this.peripherals;
+            const peripheral = catalog.find(item => item.name === args.peripheral);
             if (!peripheral) throw new Error('请选择外设。');
             const results = [];
             for (const register of peripheral.registers) {
+                if (catalog !== this.peripherals) { throw new Error('外设定义已切换。'); }
                 if (register.access === 'write-only' || register.readAction) { results.push({ ...register, skipped: '此寄存器读取具有副作用或为只写。' }); continue; }
                 try {
-                    const bytes = await this.readMemory(register.address, register.size / 8);
+                    const bytes = await this.readMemory(register.address, register.size / 8, view);
                     const value = bytes.readUIntLE(0, bytes.length);
                     results.push({ ...register, value, decoded: decodeFields(register, value) });
-                } catch (error) { results.push({ ...register, error: (error as Error).message }); }
+                } catch (error) { view.check(); results.push({ ...register, error: (error as Error).message }); }
             }
+            if (catalog !== this.peripherals) { throw new Error('外设定义已切换。'); }
             return results;
         }
-        if (action === 'debug.fault') return this.fault();
+        if (action === 'debug.fault') return this.fault(view);
         throw new Error('不支持的调试操作。');
     }
 
@@ -186,6 +223,7 @@ export class DebugController {
             const stack = await gdb.command('-stack-list-frames 0 0').catch(() => undefined);
             if (generation !== this.generation) throw new Error('调试连接已取消。');
             const frame = items(stack?.results.stack, 'frame')[0] as Frame | undefined;
+            this.customPeripherals = false; this.catalogVersion++;
             this.peripherals = builtinPeripherals(host.project.chip.id);
             this.state = { ...this.state, state: 'stopped', frame, pauseId: (this.state.pauseId || 0) + 1, reason: '连接后暂停，已核对完整固件', verified: true };
             return this.publish();
@@ -205,9 +243,9 @@ export class DebugController {
         this.publish();
     }
 
-    private async readMemory(address: number, count: number): Promise<Buffer> {
-        if (!this.gdb) throw new Error('调试会话已关闭。');
-        const result = await this.gdb.command(`-data-read-memory-bytes 0x${address.toString(16)} ${count}`);
+    private async readMemory(address: number, count: number, reader: Pick<MiProcess, 'command'> | undefined = this.gdb): Promise<Buffer> {
+        if (!reader) throw new Error('调试会话已关闭。');
+        const result = await reader.command(`-data-read-memory-bytes 0x${address.toString(16)} ${count}`);
         const memory = items(result.results.memory);
         let offset = 0;
         for (const block of memory) {
@@ -219,17 +257,17 @@ export class DebugController {
         return Buffer.from(hex, 'hex');
     }
 
-    private async register(name: string): Promise<number> {
-        const result = await this.gdb!.command(`-data-evaluate-expression ${miQuote(`(unsigned int)$${name}`)}`);
+    private async register(name: string, view: DebugInspection): Promise<number> {
+        const result = await view.command(`-data-evaluate-expression ${miQuote(`(unsigned int)$${name}`)}`);
         const value = /^(0x[\da-f]+|\d+)/i.exec(String(result.results.value));
         if (!value) throw new Error(`无法读取 ${name}。`);
         return integer(value[1], 0xffffffff, '寄存器');
     }
 
-    private async fault(): Promise<unknown> {
+    private async fault(view: DebugInspection): Promise<unknown> {
         const core: Record<string, number> = {};
-        for (const name of ['pc', 'lr', 'msp', 'psp', 'xpsr']) core[name] = await this.register(name);
-        const status = await this.readMemory(0xe000ed28, 20);
+        for (const name of ['pc', 'lr', 'msp', 'psp', 'xpsr']) core[name] = await this.register(name, view);
+        const status = await this.readMemory(0xe000ed28, 20, view);
         const cfsr = status.readUInt32LE(0), hfsr = status.readUInt32LE(4), mmfar = status.readUInt32LE(12), bfar = status.readUInt32LE(16);
         const flags: [number, string][] = [[0, 'IACCVIOL 指令访问违规'], [1, 'DACCVIOL 数据访问违规'], [3, 'MUNSTKERR 异常返回出栈错误'], [4, 'MSTKERR 异常入栈错误'], [8, 'IBUSERR 指令总线错误'], [9, 'PRECISERR 精确数据总线错误'], [10, 'IMPRECISERR 非精确总线错误'], [11, 'UNSTKERR 出栈总线错误'], [12, 'STKERR 入栈总线错误'], [16, 'UNDEFINSTR 未定义指令'], [17, 'INVSTATE 无效处理器状态'], [18, 'INVPC 无效异常返回'], [19, 'NOCP 协处理器不可用'], [24, 'UNALIGNED 非对齐访问'], [25, 'DIVBYZERO 除零']];
         const explanations = flags.filter(([bit]) => cfsr & 2 ** bit).map(([, message]) => message);
@@ -241,7 +279,7 @@ export class DebugController {
             const base = (core.lr & 4 ? core.psp : core.msp) + (core.lr & 16 ? 0 : 72);
             const ramSize = this.host!.project.chip.ram.size;
             if (base >= 0x20000000 && base + 32 <= 0x20000000 + ramSize) {
-                const data = await this.readMemory(base, 32);
+                const data = await this.readMemory(base, 32, view);
                 const candidate = Object.fromEntries(['r0', 'r1', 'r2', 'r3', 'r12', 'lr', 'pc', 'xpsr'].map((name, index) => [name, data.readUInt32LE(index * 4)]));
                 const inFlash = candidate.pc >= 0x08000000 && candidate.pc < 0x08000000 + this.host!.project.chip.flash.size;
                 const inRam = candidate.pc >= 0x20000000 && candidate.pc < 0x20000000 + ramSize;
@@ -251,6 +289,7 @@ export class DebugController {
         const address = stacked?.pc ?? core.pc;
         const executable = join(this.lease!.toolkit, 'arm-gnu/bin', process.platform === 'win32' ? 'arm-none-eabi-addr2line.exe' : 'arm-none-eabi-addr2line');
         const result = await promisify(execFile)(executable, ['-e', this.elf, '-f', '-C', `0x${address.toString(16)}`], { timeout: 5000, maxBuffer: 65536, windowsHide: true });
+        view.check();
         const [func, source] = result.stdout.trim().split(/\r?\n/);
         const location = /^(.*):(\d+)(?:\s.*)?$/.exec(source || '');
         if (location && this.sourceRoot !== this.host!.project.path && location[1].startsWith(this.sourceRoot + '/')) location[1] = this.host!.project.path + location[1].slice(this.sourceRoot.length);
@@ -274,7 +313,7 @@ export class DebugController {
         if (this.ending) return this.ending;
         ++this.generation;
         const gdb = this.gdb, lease = this.lease, host = this.host;
-        this.gdb = undefined; this.lease = undefined;
+        this.inspection = undefined; this.gdb = undefined; this.lease = undefined;
         clearInterval(this.heartbeat); this.heartbeat = undefined;
         this.ending = (async () => {
             if (gdb) {

@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "host": "darwin-arm64",
+  "network": "sandbox-exec deny network*",
+  "seedReadOnly": true,
+  "intelCtagsBlocked": true,
+  "consumerMode": "nodu-only",
+  "studioChecked": false,
+  "hardwareAccessed": false,
+  "cli": "1.5.1",
+  "cliSha256": "29bb1cdb3646be8f924f474816c50b66541ee9090a309a1c78d917aff9ab2549",
+  "core": "3.3.12",
+  "sourceSha256": {
+    "scripts/verify-arduino-simulation.py": "53da95f792740307573a97719cfc21accf71ffe99351e8166814b5dd967735ca",
+    "scope-extension/test/fixtures/arduino-simulation.cjs": "f9e9221907ae22df9d57dc842de982bb99f7ddbbc2db7b1afcdafa07f6cd6378",
+    "scope-extension/test/arduino-simulation-package.cjs": "998ebcbd93a7e6446e292ffbd1b8888c12e2665e9bb3d5b7a159e95bae3f3117",
+    "scope-extension/test/arduino-simulation-service.e2e.cjs": "5d282cc18e412420345503409fe048e79bfcc060c7bda7177ec2ca4cdac4889b",
+    "scope-extension/src/node/nodu-arduino-server.ts": "826e91033275230cab2f96d49734e0b4ea35893da7d540811de3e8059b0650ee",
+    "scope-extension/src/node/nodu-arduino-simulation-package.ts": "20ede40ffc699392f04d8d10a9f9711f2c143952d10978ab9814c87614db8151"
+  },
+  "checks": [
+    {
+      "mode": "service",
+      "started": "2026-12-26T14:13:07.476Z",
+      "finished": "2026-12-26T14:15:18.941Z",
+      "passed": 18,
+      "verified": [
+        {
+          "chip": "esp32c3",
+          "files": 15,
+          "dependencies": 20,
+          "flashBytes": 4194304
+        },
+        {
+          "chip": "esp32s3",
+          "files": 15,
+          "dependencies": 20,
+          "flashBytes": 8388608
+        }
+      ],
+      "exports": [
+        {
+          "chip": "esp32c3",
+          "buildId": "1246c0d2-7ac9-4cb0-a02e-54a528dbd0b1",
+          "inputDigest": "4e482e55589b837001e62a39c80ec797387cbe9609f833a56ec798ce7d1b75b7",
+          "dependencyDigest": "229f9736e798be271e7602e47968da3d63a10c85478cd73ce6b4c9c61c74685a",
+          "packageSha256": "71a200bdec3c416df45d70acd8da761edee3f9bcc1fd36489a717093a0c478d3",
+          "contentDigest": "dcc4b20c30eccd9fab104fd304fbf38c58bd21e758e09368d6a5031eaf039b08",
+          "elfSha256": "31762ef6b071674529df0daf41fa5221d576cd7e299d950522b48de6ff6902b8",
+          "fullflashSha256": "bfcde66d404889fcaf30224091d3be56479940f0900d99fd340587f3ad3d72d7"
+        },
+        {
+          "chip": "esp32s3",
+          "buildId": "f4f32ba1-3b57-4975-9c41-32ba8eef1af5",
+          "inputDigest": "c25950e4e8b046a71081c28b0da2ef078979406dc16ed2e3c78636c0fde3d9df",
+          "dependencyDigest": "1e0c5912eb47dc17bf624c3eee7080bf769399a33f20ec2cf57c3320de70462d",
+          "packageSha256": "188773dcefac7b26f8e7c587cbd0ab721f3ce8bfc03d297cf4e43e1375e36509",
+          "contentDigest": "5fc25e18e20b9960b8d97a62a07b0ef5f1704ec926c592830377a020f793fb91",
+          "elfSha256": "7c7f2ceaa2dd85fb2b82233bf01d8ccbbb10535da714c7ac06884fc08e3bea26",
+          "fullflashSha256": "fbfdd9ef448961b1d14ef9c372fe86f1dc5a5eb220e2615220199a8c7285eadf"
+        }
+      ]
+    },
+    {
+      "mode": "package",
+      "started": "2026-12-26T14:15:19.153Z",
+      "finished": "2026-12-26T14:18:17.612Z",
+      "passed": 22,
+      "verified": [
+        {
+          "chip": "esp32c3",
+          "files": 15,
+          "dependencies": 20,
+          "flashBytes": 4194304
+        },
+        {
+          "chip": "esp32s3",
+          "files": 15,
+          "dependencies": 20,
+          "flashBytes": 8388608
+        }
+      ],
+      "exports": [
+        {
+          "chip": "esp32c3",
+          "buildId": "522b24ae-d60b-4b57-a2cf-4aef0454d205",
+          "inputDigest": "f75e955bfab69b8cd4f8489cc9aa76d1b6aa442bfddc66850fd33adcfb34f232",
+          "dependencyDigest": "229f9736e798be271e7602e47968da3d63a10c85478cd73ce6b4c9c61c74685a",
+          "packageSha256": "2af988873ee2558c62f329365f464c3de8209431bda2b134f935e11a3010bda3",
+          "contentDigest": "c6ff6ea168bcbd3b65d3d5b8da5e74edc3d6fbaffea7e0af67e46ca01e0fb378",
+          "elfSha256": "abdcd8a1854df7e96f0c273ba06336c47a983f20a9ecb621970158009faeabc2",
+          "fullflashSha256": "5067f6dca8773b62e603dba48b46f9762f9c5a157a2f318f681d86085f5cd1da"
+        },
+        {
+          "chip": "esp32s3",
+          "buildId": "cdaf9edf-fd4d-40cb-b252-b0e1b8b03494",
+          "inputDigest": "fabd6d5c55f0434aa300fce0fb4b34ee6ca65b06a3dfc67318d791c8a7e59ae9",
+          "dependencyDigest": "1e0c5912eb47dc17bf624c3eee7080bf769399a33f20ec2cf57c3320de70462d",
+          "packageSha256": "a204fe82342be6d798679f36e7a4b34e6dc9c4af29b737ce08903dadb7069ce4",
+          "contentDigest": "283f027143649ef911d93b48f185449cb284efd7c2129b15058f7f43c55a8416",
+          "elfSha256": "0d9a4e3a4fe620d55d1ebbd73325faf7b9a003783c903e2967c68b113e9381d2",
+          "fullflashSha256": "92beeb2d1ffcedce5d501e2f6914d67f1732dd1b62dcb3c34a314368fbcc4bcd"
+        }
+      ]
+    }
+  ]
+}

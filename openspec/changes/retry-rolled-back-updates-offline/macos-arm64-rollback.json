@@ -1,0 +1,17 @@
+{
+  "sourceCommit": "888bfb19364dd64ec398a8457316b53315382d79",
+  "profile": "base",
+  "origin": "local signed file feed",
+  "deliberateFailureAfter": 2,
+  "receipt": "swap_rolled_back",
+  "restoredSixFiles": true,
+  "strictAfterRollback": true,
+  "samePlanRetriedByCli": true,
+  "appliedVersion": "2.1.10",
+  "strictAfterRetry": true,
+  "recheckedEntitlements": true,
+  "esp32Blobs": 0,
+  "arduinoDataBytes": 0,
+  "patchBytes": 4873,
+  "hardwareAccessed": false
+}

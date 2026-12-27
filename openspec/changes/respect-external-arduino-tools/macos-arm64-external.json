@@ -1,0 +1,23 @@
+{
+  "bundle": "external",
+  "hasImport": false,
+  "compiled": true,
+  "editor": true,
+  "usingExternalEditor": true,
+  "usingExternalCli": true,
+  "commands": [
+    [
+      "version",
+      0
+    ],
+    [
+      "compile",
+      0
+    ]
+  ],
+  "optionalInstalled": false,
+  "firmware": "01c4f5ffcaf44f043a487a276bb48d67940b0a6aba714c1d43ff643dff73006f",
+  "sourceCommit": "422281223d40ab8be3d2551e1068320b3efae2b3",
+  "host": "darwin-arm64",
+  "appBackend": "b72e52624eaf4d347b674b523e5fcd32d6102f08372147aaceb00d1310f9330f"
+}

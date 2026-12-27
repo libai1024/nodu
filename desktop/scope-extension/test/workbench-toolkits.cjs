@@ -63,3 +63,60 @@ test('maintenance rejection and cancellation leave installed toolkit bytes intac
  await assert.rejects(f.call('install',{source:f.source.root}));
  const entries=await fs.readdir(path.dirname(installed.root));assert(!entries.some(name=>name.startsWith('.')));
 });
+
+test('builtin checks reject a different valid manifest in the matching cache until repaired', async t => {
+    const f = await fixture(t);
+    const installed = await f.call('install', { source: f.builtin.root });
+    const original = await fs.readFile(path.join(f.builtin.root, 'toolkit.json'));
+    await pack(installed.root, 'unrelated', 'different but correctly hashed');
+    await assert.rejects(f.call('check', { id: 'builtin' }), { code: 'toolkitChanged' });
+    const listed = await f.call('list');
+    for (const id of ['builtin', installed.id]) {
+        assert.match(listed.entries.find(e => e.id === id).error, /摘要/);
+    }
+    await f.call('repair', { id: 'builtin', source: f.builtin.root });
+    const checked = await f.call('check', { id: 'builtin' });
+    assert.equal(checked.digest, installed.id);
+    assert.equal(checked.damagedCount, 0);
+    assert.deepEqual(await fs.readFile(path.join(f.builtin.root, 'toolkit.json')), original);
+});
+
+test('a linked cache or manifest must not impersonate a verified toolkit', { skip: process.platform === 'win32' }, async t => {
+    const f = await fixture(t);
+    const installed = await f.call('install', { source: f.builtin.root });
+    const saved = installed.root + '.saved';
+    await fs.rename(installed.root, saved);
+    await fs.symlink(saved, installed.root);
+    for (const id of ['builtin', installed.id]) await assert.rejects(f.call('check', { id }), { code: 'toolkitPath' });
+    await fs.unlink(installed.root);
+    await fs.rename(saved, installed.root);
+    const file = path.join(installed.root, 'toolkit.json');
+    await fs.rename(file, file + '.saved');
+    await fs.symlink(file + '.saved', file);
+    await assert.rejects(f.call('check', { id: 'builtin' }), { code: 'toolkitPath' });
+    assert.ok((await f.call('list')).entries.find(e => e.id === 'builtin').error);
+});
+
+test('only a Mac can accept the universal macOS release manifest', async t => {
+    const f = await fixture(t);
+    const manifest = { ...f.builtin.manifest, hostArch: 'universal' };
+    if (process.platform === 'darwin') assert.equal(validateToolkitManifest(manifest), manifest);
+    else assert.throws(() => validateToolkitManifest(manifest), { code: 'toolkitPlatform' });
+});
+
+test('a linked snapshot parent blocks installation without writing to its destination', { skip: process.platform === 'win32' }, async t => {
+    const f = await fixture(t);
+    const parent = process.env.NODU_DACIR_HOME, other = path.join(f.root, 'elsewhere');
+    await fs.mkdir(other);
+    await fs.mkdir(parent);
+    await fs.symlink(other, path.join(parent, 'toolkits'));
+    await assert.rejects(f.call('install', { source: f.source.root }), { code: 'toolkitPath' });
+    assert.deepEqual(await fs.readdir(other), []);
+});
+
+test('a packaged release needs an explicit host architecture', async t => {
+    const f = await fixture(t);
+    const marked = { ...f.builtin.manifest, profile: 'release', sourceDelivery: 'external-offer', builtinStorage: 'in-place' };
+    assert.equal(validateToolkitManifest(marked), marked);
+    assert.throws(() => validateToolkitManifest({ ...marked, hostArch: undefined }), { code: 'toolkitPlatform' });
+});

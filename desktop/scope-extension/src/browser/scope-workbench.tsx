@@ -198,7 +198,7 @@ export class ScopeToolbar extends ReactWidget {
         return <React.Fragment>
             {this.layoutState.mode === 'simple' ? this.renderMinimal() : this.renderProfessional()}
             {(!this.embedded.isEsp || this.embedded.isArduino) && <NoduToolbarPopover open={this.layoutState.deviceOpen} simple={this.layoutState.mode === 'simple'} compact={this.embedded.isArduino || this.layoutState.mode === 'simple' && this.embedded.isC} owner={this.node}>
-                {this.embedded.unknownProject ? <section className="scope-device-section" aria-label="选择项目芯片"><h2>选择项目芯片</h2><p>当前目录没有明确的芯片配置。</p><div className="scope-device-actions"><button className="theia-button" onClick={() => { this.layoutState.setDeviceOpen(false); this.execute('nodu.project.selectChip'); }}>选择芯片…</button><button className="theia-button secondary" onClick={() => this.execute('nodu.project.open')}>打开项目…</button></div></section> : this.embedded.isArduino ? <NoduArduinoDevicePanel model={this.arduino} open={this.layoutState.deviceOpen} exec={id => { this.layoutState.setDeviceOpen(false); this.execute(id); }}/> : this.embedded.isC
+                {this.embedded.unknownProject ? <section className="scope-device-section" aria-label="选择项目芯片"><h2>选择项目芯片</h2><p>当前目录没有明确的芯片配置。</p><div className="scope-device-actions"><button className="theia-button" onClick={() => { this.layoutState.setDeviceOpen(false); this.execute('nodu.project.selectChip'); }}>选择芯片…</button><button className="theia-button secondary" onClick={() => this.execute('nodu.project.open')}>打开项目…</button></div></section> : this.embedded.isArduino ? <NoduArduinoDevicePanel model={this.arduino} storage={anchor => this.professionalSettings.open('storage', anchor)} open={this.layoutState.deviceOpen} exec={id => { this.layoutState.setDeviceOpen(false); this.execute(id); }}/> : this.embedded.isC
                     ? <NoduCDevicePanel model={this.embedded} simple={this.layoutState.mode === 'simple'}
                         exec={id => { this.layoutState.setDeviceOpen(false); this.execute(id); }}
                         confirm={(title, msg, ok) => new ConfirmDialog({ title, msg, ok, cancel: '取消' }).open().then(value => {
@@ -283,6 +283,7 @@ export class ScopeToolbar extends ReactWidget {
                     autoSave={this.preferences.get<string>('files.autoSave', 'afterDelay') !== 'off'} onAutoSave={value => preference('files.autoSave', value ? 'afterDelay' : 'off')}
                     wordWrap={this.preferences.get<string>('editor.wordWrap', 'off') !== 'off'} onWordWrap={value => preference('editor.wordWrap', value ? 'on' : 'off')}
                     tabSize={this.preferences.get<number>('editor.tabSize', 4)} onTabSize={value => preference('editor.tabSize', value)}
+                    onStorage={anchor => this.professionalSettings.open('storage', anchor)}
                     onAllSettings={() => this.execute('preferences:open')}
                     onOpen={() => { this.layoutState.setDeviceOpen(false); if (this.updater) { void this.refreshUpdate(); } }}
                     {...(this.updater ? {

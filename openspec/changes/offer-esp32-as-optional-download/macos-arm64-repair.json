@@ -1,0 +1,43 @@
+{
+  "version": "2.1.0",
+  "sourceCommit": "4a2504412ebe9925f582b3602c29d10cbe8d22e9",
+  "backend": "955d68d9042f5fbf7b6e1a64f47c1d5709d7c5a37cb4c851aa78cf2b8158e7c0",
+  "host": "darwin-arm64",
+  "explicitResourcePaths": false,
+  "network": "sandbox-exec deny network*",
+  "unicodeSpaces": [
+    "app",
+    "projectParent",
+    "profile",
+    "ArduinoHome",
+    "temp"
+  ],
+  "compile": {
+    "chip": "esp32c3",
+    "elfSha256": "5022a50db1afaed9c4c5ef5f6d2fb11c09c66d44fe64e2e18a7279d97fd73863"
+  },
+  "simulatedTamper": "edited 4 bytes of the installed copy of ALS",
+  "blocked": true,
+  "repairedSha256": "b67548c6b3da2f8b73db56800b67bf23766cecf983fd067caf4bcc7cf6042dc8",
+  "userFileUnchanged": true,
+  "sourceUnchanged": true,
+  "reopenedReady": true,
+  "commands": [
+    {
+      "command": "version",
+      "code": 0
+    },
+    {
+      "command": "compile",
+      "code": 0
+    },
+    {
+      "command": "version",
+      "code": 0
+    },
+    {
+      "command": "compile",
+      "code": 0
+    }
+  ]
+}

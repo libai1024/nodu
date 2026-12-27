@@ -1,0 +1,72 @@
+{
+  "from": "888bfb19364dd64ec398a8457316b53315382d79",
+  "newNativeSha256": "02f605260fb975ca6e6feac5bc40585638c929743c193fe61208740c4cb362cc",
+  "nativeOverrides": true,
+  "hardwareAccessed": false,
+  "savedEditorHeartbeat": true,
+  "sameConfigurationPaths": true,
+  "reconfigured": 3,
+  "unchangedSourceChecks": 18,
+  "outputs": [
+    {
+      "template": "dacir-temperature-humidity",
+      "binarySha256": "3e4e67489a3b89e4fe520aeb51503a4f68668fea39dfd0a71be6f061031cd50d",
+      "capacity": {
+        "FLASH": {
+          "used": 20324,
+          "size": 65536,
+          "percent": 31.01,
+          "total": 65536,
+          "reserved": 0
+        },
+        "RAM": {
+          "used": 3920,
+          "size": 20480,
+          "percent": 19.14
+        }
+      },
+      "unchanged": true,
+      "repeated": true
+    },
+    {
+      "template": "dacir-warehouse",
+      "binarySha256": "e4947283700af228176178e3efaaaf2384bf11f07f5a68fa181e5a60ad8d8182",
+      "capacity": {
+        "FLASH": {
+          "used": 21636,
+          "size": 65536,
+          "percent": 33.01,
+          "total": 65536,
+          "reserved": 0
+        },
+        "RAM": {
+          "used": 4528,
+          "size": 20480,
+          "percent": 22.11
+        }
+      },
+      "unchanged": true,
+      "repeated": true
+    },
+    {
+      "template": "dacir-esp8266",
+      "binarySha256": "1d3e3285dbe944f46a9d8b141d1bb6fc8386f813bc5505ff58567df0676b2695",
+      "capacity": {
+        "FLASH": {
+          "used": 11348,
+          "size": 65536,
+          "percent": 17.32,
+          "total": 65536,
+          "reserved": 0
+        },
+        "RAM": {
+          "used": 6168,
+          "size": 20480,
+          "percent": 30.12
+        }
+      },
+      "unchanged": true,
+      "repeated": true
+    }
+  ]
+}

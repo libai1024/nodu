@@ -1,0 +1,501 @@
+{
+  "sourceCommit": "04b6ee964df37240484d1b381c85f028a5ec26b1",
+  "winCommit": "04b6ee964df37240484d1b381c85f028a5ec26b1",
+  "gnuVersion": "14.2.1",
+  "target": "STM32F103C8Tx",
+  "multilib": "thumb/v7-m/nofp",
+  "hostTools": {
+    "macOS": {
+      "name": "arm-gnu-toolchain-14.2.rel1-darwin-arm64-arm-none-eabi.tar.xz",
+      "size": 134812148,
+      "sha256": "c7c78ffab9bebfce91d99d3c24da6bf4b81c01e16cf551eb2ff9f25b9e0a3818"
+    },
+    "Windows": {
+      "name": "arm-gnu-toolchain-14.2.rel1-mingw-w64-x86_64-arm-none-eabi.zip",
+      "size": 312299563,
+      "sha256": "f074615953f76036e9a51b87f6577fdb4ed8e77d3322a6f68214e92e7859888f"
+    }
+  },
+  "baselineProjects": [
+    {
+      "target": "STM32F103C8Tx",
+      "binaryBytes": 2628,
+      "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+      "matchesBoth": true
+    },
+    {
+      "target": "STM32F407ZGTx",
+      "binaryBytes": 3656,
+      "binarySha256": "ba9bb8121a24889d524e5d54663eedce552969dfd9d1dbf844f5b0979d8cb14c",
+      "matchesBoth": true
+    }
+  ],
+  "templates": [
+    {
+      "template": "empty",
+      "flashBytes": 2628,
+      "ramBytes": 2576,
+      "binaryBytes": 2628,
+      "macSha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+      "winSha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+      "identical": true,
+      "relinkedWithWinNewlib": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+      "usedNewlibMembers": [
+        "libc_a-errno.o",
+        "libc_a-impure.o",
+        "libc_a-init.o",
+        "libc_a-memset.o"
+      ],
+      "usedMemberContentsEqual": true,
+      "differentBytePositions": 0,
+      "orderSwappedInBothDirections": true
+    },
+    {
+      "template": "hello",
+      "flashBytes": 8192,
+      "ramBytes": 3080,
+      "binaryBytes": 8192,
+      "macSha256": "c64d8c1947650948c3dd6bbef45d82eb836f1e4b50aa0dd7d80a89f5433f1edd",
+      "winSha256": "ad2aafaf7ca6fe5a08fa0ca18f17a586c8067ec5166fac9b7b90ed9f125144ec",
+      "identical": false,
+      "relinkedWithWinNewlib": "ad2aafaf7ca6fe5a08fa0ca18f17a586c8067ec5166fac9b7b90ed9f125144ec",
+      "usedNewlibMembers": [
+        "libc_a-closer.o",
+        "libc_a-errno.o",
+        "libc_a-fflush.o",
+        "libc_a-findfp.o",
+        "libc_a-freer.o",
+        "libc_a-fstatr.o",
+        "libc_a-fvwrite.o",
+        "libc_a-fwalk.o",
+        "libc_a-impure.o",
+        "libc_a-init.o",
+        "libc_a-isattyr.o",
+        "libc_a-lock.o",
+        "libc_a-lseekr.o",
+        "libc_a-makebuf.o",
+        "libc_a-mallocr.o",
+        "libc_a-memchr-stub.o",
+        "libc_a-memcpy-stub.o",
+        "libc_a-memmove.o",
+        "libc_a-memset.o",
+        "libc_a-mlock.o",
+        "libc_a-msizer.o",
+        "libc_a-nano-vfprintf.o",
+        "libc_a-nano-vfprintf_i.o",
+        "libc_a-printf.o",
+        "libc_a-readr.o",
+        "libc_a-reallocr.o",
+        "libc_a-reent.o",
+        "libc_a-sbrkr.o",
+        "libc_a-stdio.o",
+        "libc_a-wbuf.o",
+        "libc_a-writer.o",
+        "libc_a-wsetup.o"
+      ],
+      "usedMemberContentsEqual": true,
+      "differentBytePositions": 1706,
+      "orderSwappedInBothDirections": true
+    },
+    {
+      "template": "linked-hal72",
+      "flashBytes": 8220,
+      "ramBytes": 3080,
+      "binaryBytes": 8220,
+      "macSha256": "9023604cf426c688fe99882611ac495c11c77f5d3ecc07d9aeea84abb1baaffa",
+      "winSha256": "1700f80924892aeb5aa015910c25422207c85c5e3408c4e961ef362cc3c307d8",
+      "identical": false,
+      "relinkedWithWinNewlib": "1700f80924892aeb5aa015910c25422207c85c5e3408c4e961ef362cc3c307d8",
+      "usedNewlibMembers": [
+        "libc_a-closer.o",
+        "libc_a-errno.o",
+        "libc_a-fflush.o",
+        "libc_a-findfp.o",
+        "libc_a-freer.o",
+        "libc_a-fstatr.o",
+        "libc_a-fvwrite.o",
+        "libc_a-fwalk.o",
+        "libc_a-impure.o",
+        "libc_a-init.o",
+        "libc_a-isattyr.o",
+        "libc_a-lock.o",
+        "libc_a-lseekr.o",
+        "libc_a-makebuf.o",
+        "libc_a-mallocr.o",
+        "libc_a-memchr-stub.o",
+        "libc_a-memcpy-stub.o",
+        "libc_a-memmove.o",
+        "libc_a-memset.o",
+        "libc_a-mlock.o",
+        "libc_a-msizer.o",
+        "libc_a-nano-vfprintf.o",
+        "libc_a-nano-vfprintf_i.o",
+        "libc_a-printf.o",
+        "libc_a-readr.o",
+        "libc_a-reallocr.o",
+        "libc_a-reent.o",
+        "libc_a-sbrkr.o",
+        "libc_a-stdio.o",
+        "libc_a-wbuf.o",
+        "libc_a-writer.o",
+        "libc_a-wsetup.o"
+      ],
+      "usedMemberContentsEqual": true,
+      "differentBytePositions": 1706,
+      "orderSwappedInBothDirections": true
+    },
+    {
+      "template": "dacir-temperature-humidity",
+      "flashBytes": 20324,
+      "ramBytes": 3920,
+      "binaryBytes": 20324,
+      "macSha256": "3e4e67489a3b89e4fe520aeb51503a4f68668fea39dfd0a71be6f061031cd50d",
+      "winSha256": "3e4e67489a3b89e4fe520aeb51503a4f68668fea39dfd0a71be6f061031cd50d",
+      "identical": true
+    },
+    {
+      "template": "dacir-warehouse",
+      "flashBytes": 21636,
+      "ramBytes": 4528,
+      "binaryBytes": 21636,
+      "macSha256": "e4947283700af228176178e3efaaaf2384bf11f07f5a68fa181e5a60ad8d8182",
+      "winSha256": "e4947283700af228176178e3efaaaf2384bf11f07f5a68fa181e5a60ad8d8182",
+      "identical": true
+    },
+    {
+      "template": "dacir-esp8266",
+      "flashBytes": 11348,
+      "ramBytes": 6168,
+      "binaryBytes": 11348,
+      "macSha256": "1d3e3285dbe944f46a9d8b141d1bb6fc8386f813bc5505ff58567df0676b2695",
+      "winSha256": "1d3e3285dbe944f46a9d8b141d1bb6fc8386f813bc5505ff58567df0676b2695",
+      "identical": true
+    }
+  ],
+  "method": [
+    "Build each installed template twice per profile. Compare the six application BIN files by length, Flash/RAM report and SHA-256.",
+    "Recompile empty, hello and linked-hal72 on macOS from the generated Ninja compiler arguments. Check the result against the packaged baseline.",
+    "Link the same project object files with just a search directory containing the Windows 14.2.rel1 libg_nano.a. Compare the resulting BIN with the Windows report.",
+    "Extract members using arm-none-eabi-ar and rebuild a temporary archive with ar rcsD in the other host archive order. Relink in both directions with the same macOS compiler driver and linker. Compare the object bytes for members named in the link maps.",
+    "For the separate C probes in desktop/scripts/stm32-arm-smoke.cjs, relink on Mac with the selected Windows runtime libraries instead of replacing just libg_nano.a. Compare with Windows C output, excluding C++.",
+    "Temporary comparison only. Distributions keep their original host libraries. No serial, debug or flash sessions."
+  ],
+  "newlib": {
+    "archive": "libg_nano.a",
+    "macSha256": "b81ca1c44f46e8d2216f1af56f98d3ff905359b7901e323666a71bd6e35ad42d",
+    "windowsSha256": "32de33dfb345f1c29ab2e45b931236b671f4d45f0b69b41d995b2d870f6e724c",
+    "order": {
+      "totalMembers": 596,
+      "differentMembers": 25,
+      "differentPositions": 571,
+      "orderListSha256": {
+        "mac": "11708a3324a24ffe6e735fa5b0930cef6cc0a50de968698567fe03f77491e27f",
+        "windows": "d4dc35823032008fe01e3264333889af4a09cd078f5243cbf5a8ddf8311a9c37"
+      },
+      "tests": [
+        {
+          "sourceMembers": "mac",
+          "orderFrom": "windows",
+          "template": "empty",
+          "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+          "matchesTargetOrder": true,
+          "uniqueNamedSymbols": 85,
+          "symbolTypeAndSizeEqual": true
+        },
+        {
+          "sourceMembers": "mac",
+          "orderFrom": "windows",
+          "template": "hello",
+          "binarySha256": "ad2aafaf7ca6fe5a08fa0ca18f17a586c8067ec5166fac9b7b90ed9f125144ec",
+          "matchesTargetOrder": true,
+          "uniqueNamedSymbols": 161,
+          "symbolTypeAndSizeEqual": true
+        },
+        {
+          "sourceMembers": "mac",
+          "orderFrom": "windows",
+          "template": "linked-hal72",
+          "binarySha256": "1700f80924892aeb5aa015910c25422207c85c5e3408c4e961ef362cc3c307d8",
+          "matchesTargetOrder": true,
+          "uniqueNamedSymbols": 161,
+          "symbolTypeAndSizeEqual": true
+        },
+        {
+          "sourceMembers": "windows",
+          "orderFrom": "mac",
+          "template": "empty",
+          "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+          "matchesTargetOrder": true,
+          "uniqueNamedSymbols": 85,
+          "symbolTypeAndSizeEqual": true
+        },
+        {
+          "sourceMembers": "windows",
+          "orderFrom": "mac",
+          "template": "hello",
+          "binarySha256": "c64d8c1947650948c3dd6bbef45d82eb836f1e4b50aa0dd7d80a89f5433f1edd",
+          "matchesTargetOrder": true,
+          "uniqueNamedSymbols": 161,
+          "symbolTypeAndSizeEqual": true
+        },
+        {
+          "sourceMembers": "windows",
+          "orderFrom": "mac",
+          "template": "linked-hal72",
+          "binarySha256": "9023604cf426c688fe99882611ac495c11c77f5d3ecc07d9aeea84abb1baaffa",
+          "matchesTargetOrder": true,
+          "uniqueNamedSymbols": 161,
+          "symbolTypeAndSizeEqual": true
+        }
+      ]
+    }
+  },
+  "cProbeLibraries": [
+    "libc.a",
+    "libc_nano.a",
+    "libg_nano.a",
+    "libnosys.a",
+    "libm.a",
+    "libgcc.a"
+  ],
+  "cProbes": [
+    {
+      "target": "GD32F103C8Tx",
+      "architecture": "thumb/v7-m/nofp",
+      "mac": {
+        "bytes": 15088,
+        "sha256": "7a4ee4165f8a2ebba20eab1cc99e3863c4aea8127be6876ae58db2a3db5ac6cc"
+      },
+      "winRuntime": {
+        "bytes": 15088,
+        "sha256": "fbaf7ce962c2a754e1846c82db0cbfb3ef0dafc806917f7da6f0cb8f2cb44e45"
+      },
+      "windows": {
+        "bytes": 15088,
+        "sha256": "fbaf7ce962c2a754e1846c82db0cbfb3ef0dafc806917f7da6f0cb8f2cb44e45"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "GD32F303CCTx",
+      "architecture": "thumb/v7e-m+fp/hard",
+      "mac": {
+        "bytes": 15368,
+        "sha256": "55fb0d3729804bd51ca1ff5c3c335ae677f1275878c73b9e3961a95aaf188712"
+      },
+      "winRuntime": {
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a"
+      },
+      "windows": {
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "STM32F103C8Tx",
+      "architecture": "thumb/v7-m/nofp",
+      "mac": {
+        "bytes": 15088,
+        "sha256": "7a4ee4165f8a2ebba20eab1cc99e3863c4aea8127be6876ae58db2a3db5ac6cc"
+      },
+      "winRuntime": {
+        "bytes": 15088,
+        "sha256": "fbaf7ce962c2a754e1846c82db0cbfb3ef0dafc806917f7da6f0cb8f2cb44e45"
+      },
+      "windows": {
+        "bytes": 15088,
+        "sha256": "fbaf7ce962c2a754e1846c82db0cbfb3ef0dafc806917f7da6f0cb8f2cb44e45"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "STM32F407ZGTx",
+      "architecture": "thumb/v7e-m+fp/hard",
+      "mac": {
+        "bytes": 15368,
+        "sha256": "55fb0d3729804bd51ca1ff5c3c335ae677f1275878c73b9e3961a95aaf188712"
+      },
+      "winRuntime": {
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a"
+      },
+      "windows": {
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "STM32G070RBTx",
+      "architecture": "thumb/v6-m/nofp",
+      "mac": {
+        "bytes": 20432,
+        "sha256": "8952e438ee66b623db25dea73259e64d3b6ea608529f616467fdd816d3a0406a"
+      },
+      "winRuntime": {
+        "bytes": 20432,
+        "sha256": "b8235db4ac2057f928165632f6b63d6e3d3bc578666249e69b57fbfb9068f832"
+      },
+      "windows": {
+        "bytes": 20432,
+        "sha256": "b8235db4ac2057f928165632f6b63d6e3d3bc578666249e69b57fbfb9068f832"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "STM32G0B1RETx",
+      "architecture": "thumb/v6-m/nofp",
+      "mac": {
+        "bytes": 20432,
+        "sha256": "8952e438ee66b623db25dea73259e64d3b6ea608529f616467fdd816d3a0406a"
+      },
+      "winRuntime": {
+        "bytes": 20432,
+        "sha256": "b8235db4ac2057f928165632f6b63d6e3d3bc578666249e69b57fbfb9068f832"
+      },
+      "windows": {
+        "bytes": 20432,
+        "sha256": "b8235db4ac2057f928165632f6b63d6e3d3bc578666249e69b57fbfb9068f832"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "STM32G431CBTx",
+      "architecture": "thumb/v7e-m+fp/hard",
+      "mac": {
+        "bytes": 15368,
+        "sha256": "55fb0d3729804bd51ca1ff5c3c335ae677f1275878c73b9e3961a95aaf188712"
+      },
+      "winRuntime": {
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a"
+      },
+      "windows": {
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "STM32G474RETx",
+      "architecture": "thumb/v7e-m+fp/hard",
+      "mac": {
+        "bytes": 15368,
+        "sha256": "55fb0d3729804bd51ca1ff5c3c335ae677f1275878c73b9e3961a95aaf188712"
+      },
+      "winRuntime": {
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a"
+      },
+      "windows": {
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "STM32H743VITx",
+      "architecture": "thumb/v7e-m+dp/hard",
+      "mac": {
+        "bytes": 12120,
+        "sha256": "88425529bc1b3103c3fc7b6da5e636bead4bee8cd5d418ef3373fd0399bcf19c"
+      },
+      "winRuntime": {
+        "bytes": 12112,
+        "sha256": "34e97e03543816f679b3121c27eb802c0a8529992d43605b0d786ed5571586cb"
+      },
+      "windows": {
+        "bytes": 12112,
+        "sha256": "34e97e03543816f679b3121c27eb802c0a8529992d43605b0d786ed5571586cb"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "STM32H750VBTx",
+      "architecture": "thumb/v7e-m+dp/hard",
+      "mac": {
+        "bytes": 12120,
+        "sha256": "88425529bc1b3103c3fc7b6da5e636bead4bee8cd5d418ef3373fd0399bcf19c"
+      },
+      "winRuntime": {
+        "bytes": 12112,
+        "sha256": "34e97e03543816f679b3121c27eb802c0a8529992d43605b0d786ed5571586cb"
+      },
+      "windows": {
+        "bytes": 12112,
+        "sha256": "34e97e03543816f679b3121c27eb802c0a8529992d43605b0d786ed5571586cb"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "m4-soft",
+      "architecture": "thumb/v7e-m/nofp",
+      "mac": {
+        "bytes": 15224,
+        "sha256": "4ee5363a77b0ecb2ce2ae565756890b5b8a5c3d4caf12f4b6c1c7a346a156cbd"
+      },
+      "winRuntime": {
+        "bytes": 15216,
+        "sha256": "e3e4af356ee44448872a84f559e5cc6f3b06dde8556973862956a929283fb73a"
+      },
+      "windows": {
+        "bytes": 15216,
+        "sha256": "e3e4af356ee44448872a84f559e5cc6f3b06dde8556973862956a929283fb73a"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "m4-softfp",
+      "architecture": "thumb/v7e-m+fp/softfp",
+      "mac": {
+        "bytes": 15240,
+        "sha256": "c2f7ed08c6e687dea3f559dd0b34f42e823f393ed85dccd251caa45e18bd8a4d"
+      },
+      "winRuntime": {
+        "bytes": 15232,
+        "sha256": "97987592f2e2ba594acab95f43fe4b8f6f68046b6d830e2a7df55aac70edbf9b"
+      },
+      "windows": {
+        "bytes": 15232,
+        "sha256": "97987592f2e2ba594acab95f43fe4b8f6f68046b6d830e2a7df55aac70edbf9b"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "m7-softfp",
+      "architecture": "thumb/v7e-m+dp/softfp",
+      "mac": {
+        "bytes": 12264,
+        "sha256": "972b37b7adec67b01535bf42c536d51f66f74cec8e97d6fc33344ee9551cb2d9"
+      },
+      "winRuntime": {
+        "bytes": 12272,
+        "sha256": "6b2a188bb9a6531cad6029a6450326d5565154b5efcd3cce205d54d81d35bafd"
+      },
+      "windows": {
+        "bytes": 12272,
+        "sha256": "6b2a188bb9a6531cad6029a6450326d5565154b5efcd3cce205d54d81d35bafd"
+      },
+      "matchesAfterRelink": true
+    },
+    {
+      "target": "m7-sp-hard",
+      "architecture": "thumb/v7e-m+fp/hard",
+      "mac": {
+        "bytes": 15368,
+        "sha256": "55fb0d3729804bd51ca1ff5c3c335ae677f1275878c73b9e3961a95aaf188712"
+      },
+      "winRuntime": {
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a"
+      },
+      "windows": {
+        "bytes": 15376,
+        "sha256": "6b118e40f5aca675b03df99e117257cfc3566e440f7ac6c1c0518a5a977f426a"
+      },
+      "matchesAfterRelink": true
+    }
+  ]
+}

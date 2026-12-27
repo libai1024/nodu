@@ -266,8 +266,17 @@ test('the halting debugger offers to close observation when the service reports 
         if (action === 'debug.start') return { state: 'stopped', verified: true, path: '/work/demo' };
         return [];
     };
-    const props = { project: project(), call, reveal: async () => {}, explain: async () => {}, refresh: async () => {}, releaseObservation: async () => { released++; } };
-    const c = component('browser/nodu-debug-pane.js', 'DebugPane', props, {});
+    const source = {
+        state: { state: 'closed' }, points: [], call,
+        onDidChange(listener) { this.notify = listener; return { dispose() {} }; },
+        async refresh() { this.state = await call('debug.status'); this.notify(); },
+        async control(action, probe) { this.state = await call(action, { probe }); this.notify(); }
+    };
+    const props = { project: project({ chip: { id: 'STM32F103C8Tx' } }), source, reveal: async () => {}, explain: async () => {},
+        releaseObservation: async () => { released++; } };
+    const c = component('browser/nodu-debug-pane.js', 'DebugPane', props, {
+        './nodu-debug-view': require('../lib/browser/nodu-debug-view'),
+    });
     c.render(); await c.flush(2);
     c.button('连接并暂停').props.onClick(); await c.flush();
     assert.ok(c.find(n => n.props?.role === 'alert' && c.text(n).includes('请先关闭实时观测')));

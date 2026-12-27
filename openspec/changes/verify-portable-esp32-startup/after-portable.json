@@ -1,0 +1,10 @@
+{
+  "host": "darwin-arm64",
+  "configuredPlatform": "win32",
+  "sourceCommit": "b4b14a7bc0212f9a196ffbc9aa9827686e2edc9f",
+  "marker": "base",
+  "explicitCliPreserved": true,
+  "explicitHomePreserved": true,
+  "overwrittenWithPortableHome": false,
+  "deviceAccess": false
+}

@@ -209,6 +209,23 @@ test('E2E sandbox rehearsal: (a) 2.0.0->2.0.1 UI button text <10KB FrontendReloa
         updaterBin,
     });
     assert.equal(pubWin.version, '2.0.0');
+    const baseCopy = path.join(sandbox, 'base-2.0.0');
+    fs.cpSync(path.join(sandbox, 'build-2.0.0'), baseCopy, { recursive: true });
+    const baseInfo = path.join(baseCopy, 'resources', 'app', 'build-info.json');
+    fs.writeFileSync(baseInfo, JSON.stringify({ ...JSON.parse(fs.readFileSync(baseInfo, 'utf8')), profile: 'base' }));
+    const pubBase = buildUpdateRelease({
+        input: baseCopy,
+        platform: 'win32-x64',
+        outDir: winFeedDir,
+        secretKeyFile: secKeyPath,
+        updaterBin,
+    });
+    assert.equal(pubBase.platform, 'win32-x64-base');
+    for (const platform of ['win32-x64', 'win32-x64-base']) {
+        const index = JSON.parse(fs.readFileSync(path.join(winFeedDir, `latest-${platform}.json`), 'utf8'));
+        assert.equal(index.platform, platform);
+        assert.equal(index.manifestUrl, `manifests/manifest-2.0.0-${platform}.json`);
+    }
     const winManifest = JSON.parse(
         fs.readFileSync(path.join(winFeedDir, 'manifests', 'manifest-2.0.0-win32-x64.json'), 'utf8')
     );
@@ -431,24 +448,8 @@ test('E2E sandbox rehearsal: (a) 2.0.0->2.0.1 UI button text <10KB FrontendReloa
         );
     }
 
-    // Re-stage and perform real clean `nodu update apply --json` (isolated 0700 out-of-process runner) to 2.0.2
-    await execFileAsync(
-        process.execPath,
-        [
-            cliBundle,
-            'update',
-            'stage',
-            '--app-root',
-            liveInstall.appRoot,
-            '--feed-url',
-            feedServer.url,
-            '--trust-key',
-            trustPublicKeyHex,
-            '--json',
-        ],
-        { encoding: 'utf8', env: cliEnv }
-    );
-
+    // Apply the rolled-back plan through the bundled CLI without another stage or feed request.
+    const requestsBeforeRetry = [...feedServer.requests];
     const { stdout: applyCliRaw } = await execFileAsync(
         process.execPath,
         [
@@ -468,6 +469,7 @@ test('E2E sandbox rehearsal: (a) 2.0.0->2.0.1 UI button text <10KB FrontendReloa
         .split('\n')
         .map(l => JSON.parse(l))
         .at(-1).result;
+    assert.deepEqual(feedServer.requests, requestsBeforeRetry);
     assert.equal(applyRes.ok, true);
     assert.equal(applyRes.appliedVersion, '2.0.2');
     assert.equal(applyRes.strategy, 'out_of_process_restart');

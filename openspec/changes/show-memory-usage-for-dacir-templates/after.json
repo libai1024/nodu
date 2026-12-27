@@ -1,0 +1,146 @@
+{
+  "sourceCommit": "b030db2a55052c7f809589fdafbbe5c65b72ae46",
+  "localVersionFixture": "2.1.10",
+  "temporaryKey": true,
+  "published": false,
+  "loopbackOnly": true,
+  "projectFixture": "sibling Data directory",
+  "copies": [
+    {
+      "kind": "base",
+      "platform": "darwin-arm64-base",
+      "files": 9961,
+      "archives": 0,
+      "patch": "patches/patch-2.1.0-to-2.1.10-darwin-arm64-base.pak",
+      "patchBytes": 4873,
+      "manifestBytes": 3154451,
+      "check": {
+        "strategy": "out_of_process_restart",
+        "transfer": "patch_archive",
+        "modified": 4,
+        "unchanged": 9957,
+        "added": 0,
+        "removed": 0
+      },
+      "staged": {
+        "pakRequests": 1,
+        "blobRequests": 0,
+        "downloadedBytes": 4873,
+        "files": 4,
+        "requests": [
+          "latest-darwin-arm64-base.json",
+          "latest-darwin-arm64-base.json.sig",
+          "manifests/manifest-2.1.10-darwin-arm64-base.json",
+          "manifests/manifest-2.1.10-darwin-arm64-base.json.sig",
+          "latest-darwin-arm64-base.json",
+          "latest-darwin-arm64-base.json.sig",
+          "manifests/manifest-2.1.10-darwin-arm64-base.json",
+          "manifests/manifest-2.1.10-darwin-arm64-base.json.sig",
+          "patches/patch-2.1.0-to-2.1.10-darwin-arm64-base.pak"
+        ]
+      },
+      "appliedToIsolatedCopy": true,
+      "profilePreserved": true,
+      "projectPreserved": true,
+      "appliedVersion": "2.1.10",
+      "appliedFiles": 4,
+      "removedFiles": 0,
+      "codesignValid": true,
+      "signatureMode": "ad-hoc",
+      "strictBefore": true,
+      "strictAfterStage": true,
+      "noBundleChangesDuringStage": true,
+      "strictAfterRelaunchProbe": true,
+      "appStatePath": ".nodu-update/实测 Nodu.app.state",
+      "receiptOutsideBundle": true,
+      "transactionClean": true,
+      "entitlements": [
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.cs.allow-unsigned-executable-memory"
+      ],
+      "sameNestedPrograms": [
+        "Nodu Helper",
+        "nodu-updater"
+      ],
+      "updaterSha256": "c8db1448f7e4a9dde7192d5a374b051239b59bb09b689279aa57e0c1629c5b4d",
+      "bundleSelection": "explicit",
+      "launch": {
+        "electron": "42.8.1",
+        "extensionVersion": "2.1.10",
+        "mainProcessNodeStarted": true,
+        "archive": "Nodu-2.1.10-esp32-darwin-arm64.zip",
+        "storageKey": "8c466bd8ea9db8f0fbb76904897ae2c300d78a89ecb7201d262c2032563a0db3",
+        "installedBytes": 886830709,
+        "installations": 1,
+        "verifiedEditor": true
+      },
+      "additionalInstalledArchiveBytes": 0,
+      "receiptUnchanged": true
+    },
+    {
+      "kind": "full",
+      "platform": "darwin-arm64",
+      "files": 19959,
+      "archives": 13,
+      "patch": "patches/patch-2.1.0-to-2.1.10-darwin-arm64.pak",
+      "patchBytes": 374,
+      "manifestBytes": 6893554,
+      "check": {
+        "strategy": "out_of_process_restart",
+        "transfer": "patch_archive",
+        "modified": 3,
+        "unchanged": 19956,
+        "added": 0,
+        "removed": 0
+      },
+      "staged": {
+        "pakRequests": 1,
+        "blobRequests": 0,
+        "downloadedBytes": 374,
+        "files": 3,
+        "requests": [
+          "latest-darwin-arm64.json",
+          "latest-darwin-arm64.json.sig",
+          "manifests/manifest-2.1.10-darwin-arm64.json",
+          "manifests/manifest-2.1.10-darwin-arm64.json.sig",
+          "latest-darwin-arm64.json",
+          "latest-darwin-arm64.json.sig",
+          "manifests/manifest-2.1.10-darwin-arm64.json",
+          "manifests/manifest-2.1.10-darwin-arm64.json.sig",
+          "patches/patch-2.1.0-to-2.1.10-darwin-arm64.pak"
+        ]
+      },
+      "appliedToIsolatedCopy": true,
+      "profilePreserved": true,
+      "projectPreserved": true,
+      "appliedVersion": "2.1.10",
+      "appliedFiles": 3,
+      "removedFiles": 0,
+      "codesignValid": true,
+      "signatureMode": "ad-hoc",
+      "strictBefore": true,
+      "strictAfterStage": true,
+      "noBundleChangesDuringStage": true,
+      "strictAfterRelaunchProbe": true,
+      "appStatePath": ".nodu-update/实测 Nodu.app.state",
+      "receiptOutsideBundle": true,
+      "transactionClean": true,
+      "entitlements": [
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.cs.allow-unsigned-executable-memory"
+      ],
+      "sameNestedPrograms": [
+        "Nodu Helper",
+        "nodu-updater"
+      ],
+      "updaterSha256": "c8db1448f7e4a9dde7192d5a374b051239b59bb09b689279aa57e0c1629c5b4d",
+      "bundleSelection": "automatic",
+      "launch": {
+        "electron": "42.8.1",
+        "extensionVersion": "2.1.10",
+        "mainProcessNodeStarted": true,
+        "usesEmbeddedOfflineResources": true
+      }
+    }
+  ]
+}

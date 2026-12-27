@@ -1,0 +1,443 @@
+{
+  "host": "darwin-arm64",
+  "input": {
+    "file": "esptool-v5.3.1-macos-arm64.tar.gz",
+    "url": "https://github.com/espressif/esptool/releases/download/v5.3.1/esptool-v5.3.1-macos-arm64.tar.gz",
+    "size": 61218014,
+    "sha256": "f63f7203d88cfe4c17aea34d6cf82769458ce204e49a05816c6384c2d299e6ca"
+  },
+  "packagedPython": "3.13.14",
+  "comparisonPython": "3.13.15",
+  "comparedThirdPartyModules": 642,
+  "comparedNativeExtensions": 6,
+  "comparedEsptoolModules": 112,
+  "entryPoints": 4,
+  "stubFiles": 28,
+  "method": "Compare compiled code objects ignoring co_filename recursively. Compare LC_UUID and file-backed sections of each native arm64 slice. Wheel versions identify matching reference inputs, not the upstream build machine.",
+  "upstream": {
+    "esptool": {
+      "modules": [
+        "esptool",
+        "esptool.bin_image",
+        "esptool.cli_util",
+        "esptool.cmds",
+        "esptool.config",
+        "esptool.loader",
+        "esptool.logger",
+        "esptool.reset",
+        "esptool.targets",
+        "esptool.targets.esp32",
+        "esptool.targets.esp32c2",
+        "esptool.targets.esp32c3",
+        "esptool.targets.esp32c5",
+        "esptool.targets.esp32c6",
+        "esptool.targets.esp32c61",
+        "esptool.targets.esp32e22",
+        "esptool.targets.esp32h2",
+        "esptool.targets.esp32h21",
+        "esptool.targets.esp32h4",
+        "esptool.targets.esp32p4",
+        "esptool.targets.esp32s2",
+        "esptool.targets.esp32s3",
+        "esptool.targets.esp32s31",
+        "esptool.targets.esp8266",
+        "esptool.uf2_writer",
+        "esptool.util"
+      ],
+      "different": [],
+      "entries": [
+        "esptool.py"
+      ],
+      "stubs": [
+        "esptool/targets/stub_flasher/1/README.md",
+        "esptool/targets/stub_flasher/1/esp32.json",
+        "esptool/targets/stub_flasher/1/esp32c2.json",
+        "esptool/targets/stub_flasher/1/esp32c3.json",
+        "esptool/targets/stub_flasher/1/esp32c5.json",
+        "esptool/targets/stub_flasher/1/esp32c6.json",
+        "esptool/targets/stub_flasher/1/esp32h2.json",
+        "esptool/targets/stub_flasher/1/esp32p4-rev1.json",
+        "esptool/targets/stub_flasher/1/esp32s2.json",
+        "esptool/targets/stub_flasher/1/esp32s3.json",
+        "esptool/targets/stub_flasher/1/esp8266.json",
+        "esptool/targets/stub_flasher/2/LICENSE-APACHE",
+        "esptool/targets/stub_flasher/2/LICENSE-MIT",
+        "esptool/targets/stub_flasher/2/README.md",
+        "esptool/targets/stub_flasher/2/esp32.json",
+        "esptool/targets/stub_flasher/2/esp32c2.json",
+        "esptool/targets/stub_flasher/2/esp32c3.json",
+        "esptool/targets/stub_flasher/2/esp32c5.json",
+        "esptool/targets/stub_flasher/2/esp32c6.json",
+        "esptool/targets/stub_flasher/2/esp32c61.json",
+        "esptool/targets/stub_flasher/2/esp32h2.json",
+        "esptool/targets/stub_flasher/2/esp32h4.json",
+        "esptool/targets/stub_flasher/2/esp32p4-rev1.json",
+        "esptool/targets/stub_flasher/2/esp32p4.json",
+        "esptool/targets/stub_flasher/2/esp32s2.json",
+        "esptool/targets/stub_flasher/2/esp32s3.json",
+        "esptool/targets/stub_flasher/2/esp32s31.json",
+        "esptool/targets/stub_flasher/2/esp8266.json"
+      ]
+    },
+    "espefuse": {
+      "modules": [
+        "espefuse",
+        "espefuse.cli_util",
+        "espefuse.efuse",
+        "espefuse.efuse.base_fields",
+        "espefuse.efuse.base_operations",
+        "espefuse.efuse.csv_table_parser",
+        "espefuse.efuse.emulate_efuse_controller_base",
+        "espefuse.efuse.esp32",
+        "espefuse.efuse.esp32.emulate_efuse_controller",
+        "espefuse.efuse.esp32.fields",
+        "espefuse.efuse.esp32.mem_definition",
+        "espefuse.efuse.esp32.operations",
+        "espefuse.efuse.esp32c2",
+        "espefuse.efuse.esp32c2.emulate_efuse_controller",
+        "espefuse.efuse.esp32c2.fields",
+        "espefuse.efuse.esp32c2.mem_definition",
+        "espefuse.efuse.esp32c2.operations",
+        "espefuse.efuse.esp32c3",
+        "espefuse.efuse.esp32c3.emulate_efuse_controller",
+        "espefuse.efuse.esp32c3.fields",
+        "espefuse.efuse.esp32c3.mem_definition",
+        "espefuse.efuse.esp32c3.operations",
+        "espefuse.efuse.esp32c5",
+        "espefuse.efuse.esp32c5.emulate_efuse_controller",
+        "espefuse.efuse.esp32c5.fields",
+        "espefuse.efuse.esp32c5.mem_definition",
+        "espefuse.efuse.esp32c5.operations",
+        "espefuse.efuse.esp32c6",
+        "espefuse.efuse.esp32c6.emulate_efuse_controller",
+        "espefuse.efuse.esp32c6.fields",
+        "espefuse.efuse.esp32c6.mem_definition",
+        "espefuse.efuse.esp32c6.operations",
+        "espefuse.efuse.esp32c61",
+        "espefuse.efuse.esp32c61.emulate_efuse_controller",
+        "espefuse.efuse.esp32c61.fields",
+        "espefuse.efuse.esp32c61.mem_definition",
+        "espefuse.efuse.esp32c61.operations",
+        "espefuse.efuse.esp32e22",
+        "espefuse.efuse.esp32e22.emulate_efuse_controller",
+        "espefuse.efuse.esp32e22.fields",
+        "espefuse.efuse.esp32e22.mem_definition",
+        "espefuse.efuse.esp32e22.operations",
+        "espefuse.efuse.esp32h2",
+        "espefuse.efuse.esp32h2.emulate_efuse_controller",
+        "espefuse.efuse.esp32h2.fields",
+        "espefuse.efuse.esp32h2.mem_definition",
+        "espefuse.efuse.esp32h2.operations",
+        "espefuse.efuse.esp32h21",
+        "espefuse.efuse.esp32h21.emulate_efuse_controller",
+        "espefuse.efuse.esp32h21.fields",
+        "espefuse.efuse.esp32h21.mem_definition",
+        "espefuse.efuse.esp32h21.operations",
+        "espefuse.efuse.esp32h4",
+        "espefuse.efuse.esp32h4.emulate_efuse_controller",
+        "espefuse.efuse.esp32h4.fields",
+        "espefuse.efuse.esp32h4.mem_definition",
+        "espefuse.efuse.esp32h4.operations",
+        "espefuse.efuse.esp32p4",
+        "espefuse.efuse.esp32p4.emulate_efuse_controller",
+        "espefuse.efuse.esp32p4.fields",
+        "espefuse.efuse.esp32p4.mem_definition",
+        "espefuse.efuse.esp32p4.operations",
+        "espefuse.efuse.esp32s2",
+        "espefuse.efuse.esp32s2.emulate_efuse_controller",
+        "espefuse.efuse.esp32s2.fields",
+        "espefuse.efuse.esp32s2.mem_definition",
+        "espefuse.efuse.esp32s2.operations",
+        "espefuse.efuse.esp32s3",
+        "espefuse.efuse.esp32s3.emulate_efuse_controller",
+        "espefuse.efuse.esp32s3.fields",
+        "espefuse.efuse.esp32s3.mem_definition",
+        "espefuse.efuse.esp32s3.operations",
+        "espefuse.efuse.esp32s31",
+        "espefuse.efuse.esp32s31.emulate_efuse_controller",
+        "espefuse.efuse.esp32s31.fields",
+        "espefuse.efuse.esp32s31.mem_definition",
+        "espefuse.efuse.esp32s31.operations",
+        "espefuse.efuse.mem_definition_base",
+        "espefuse.efuse.util",
+        "espefuse.efuse_interface"
+      ],
+      "different": [],
+      "entries": [
+        "espefuse.py"
+      ],
+      "stubs": []
+    },
+    "espsecure": {
+      "modules": [
+        "espsecure",
+        "espsecure.esp_hsm_sign",
+        "espsecure.esp_hsm_sign.exceptions"
+      ],
+      "different": [],
+      "entries": [
+        "espsecure.py"
+      ],
+      "stubs": []
+    },
+    "esp_rfc2217_server": {
+      "modules": [
+        "esp_rfc2217_server",
+        "esp_rfc2217_server.esp_port_manager",
+        "esp_rfc2217_server.redirector"
+      ],
+      "different": [],
+      "entries": [
+        "esp_rfc2217_server.py"
+      ],
+      "stubs": []
+    }
+  },
+  "wheels": [
+    {
+      "name": "bitarray",
+      "version": "3.8.2",
+      "wheel": "bitarray-3.8.2-cp313-cp313-macosx_11_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/e7/ce/b26a94753fcfd9e7652805a539df60a83085997319be81ef6d59192ad37c/bitarray-3.8.2-cp313-cp313-macosx_11_0_arm64.whl",
+      "size": 146882,
+      "sha256": "aa3be101ed71c4e4989899da744a926d1f55f5d5f7f93242c32f727f7c11350b",
+      "comparedModules": 4,
+      "mismatches": [],
+      "native": [
+        {
+          "path": "bitarray/_util.cpython-313-darwin.so",
+          "sections": 9,
+          "uuid": "e6320068ee9b36f3afb41d4b18dcbfad",
+          "differences": [],
+          "textSha256": "43d73ea722291e2772124d90fb6f7bac9e6ae834ee7f02900b5bb563503f9f5e"
+        },
+        {
+          "path": "bitarray/_bitarray.cpython-313-darwin.so",
+          "sections": 10,
+          "uuid": "809b8e8549883d31835662f38f011e20",
+          "differences": [],
+          "textSha256": "2fb7155a50f07d5f2f74aefd7becfb886c3baee3d2603a74db258b46b6021877"
+        }
+      ]
+    },
+    {
+      "name": "bitstring",
+      "version": "4.4.0",
+      "wheel": "bitstring-4.4.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/bf/02/1a870bab76f2896d827aa4963be95e56675ffa1453e53525d13c43036edf/bitstring-4.4.0-py3-none-any.whl",
+      "size": 76846,
+      "sha256": "feac49524fcf3ef27e6081e86f02b10d2adf6c3773bf22fbe0e7eea9534bc737",
+      "comparedModules": 20,
+      "mismatches": [],
+      "native": []
+    },
+    {
+      "name": "cffi",
+      "version": "2.0.0",
+      "wheel": "cffi-2.0.0-cp313-cp313-macosx_11_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/4a/d2/a6c0296814556c68ee32009d9c2ad4f85f2707cdecfd7727951ec228005d/cffi-2.0.0-cp313-cp313-macosx_11_0_arm64.whl",
+      "size": 181043,
+      "sha256": "45d5e886156860dc35862657e1494b9bae8dfa63bf56796f2fb56e1679fc0bca",
+      "comparedModules": 0,
+      "mismatches": [],
+      "native": [
+        {
+          "path": "_cffi_backend.cpython-313-darwin.so",
+          "sections": 12,
+          "uuid": "28fd3595faf532acbd22f81db4b47044",
+          "differences": [],
+          "textSha256": "9da2e96f37a9033ae0be16255b27ee3c9debd6ef1355d141baf212b3a68a9864"
+        }
+      ]
+    },
+    {
+      "name": "click",
+      "version": "8.4.2",
+      "wheel": "click-8.4.2-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/fb/e2/79c688af8b210d232694e31e59da9f6ec747bae31c3f5946e4e9b98860d5/click-8.4.2-py3-none-any.whl",
+      "size": 119243,
+      "sha256": "e6f9f66136c816745b9d65817da91d61d957fb16e02e4dcd0552553c5a197b76",
+      "comparedModules": 16,
+      "mismatches": [],
+      "native": []
+    },
+    {
+      "name": "colorama",
+      "version": "0.4.6",
+      "wheel": "colorama-0.4.6-py2.py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl",
+      "size": 25335,
+      "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+      "comparedModules": 0,
+      "mismatches": [],
+      "native": []
+    },
+    {
+      "name": "cryptography",
+      "version": "48.0.1",
+      "wheel": "cryptography-48.0.1-cp311-abi3-macosx_10_9_universal2.whl",
+      "url": "https://files.pythonhosted.org/packages/1b/bc/ee4137cbbe105652c0ee4252792b78fc8e7afa4b8e61d9d5dc05a7f45731/cryptography-48.0.1-cp311-abi3-macosx_10_9_universal2.whl",
+      "size": 8008324,
+      "sha256": "3e4a1a3232eef2e6c732827d5722db29a0cc8b27af2a4d865b094cf954be9ca1",
+      "comparedModules": 37,
+      "mismatches": [],
+      "native": [
+        {
+          "path": "cryptography/hazmat/bindings/_rust.abi3.so",
+          "sections": 15,
+          "uuid": "fc805b5838bf37279939aa40df1c7c77",
+          "differences": [],
+          "textSha256": "697d4996c2f571b6c9db4b7fd4bf7cd22be3e4e581e5d978d6b0f6f03b0085b2"
+        }
+      ]
+    },
+    {
+      "name": "intelhex",
+      "version": "2.3.0",
+      "wheel": "intelhex-2.3.0-py2.py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/97/78/79461288da2b13ed0a13deb65c4ad1428acb674b95278fa9abf1cefe62a2/intelhex-2.3.0-py2.py3-none-any.whl",
+      "size": 50914,
+      "sha256": "87cc5225657524ec6361354be928adfd56bcf2a3dcc646c40f8f094c39c07db4",
+      "comparedModules": 3,
+      "mismatches": [],
+      "native": []
+    },
+    {
+      "name": "markdown_it_py",
+      "version": "4.2.0",
+      "wheel": "markdown_it_py-4.2.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/b3/81/4da04ced5a082363ecfa159c010d200ecbd959ae410c10c0264a38cac0f5/markdown_it_py-4.2.0-py3-none-any.whl",
+      "size": 91687,
+      "sha256": "9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a",
+      "comparedModules": 62,
+      "mismatches": [],
+      "native": []
+    },
+    {
+      "name": "mdurl",
+      "version": "0.1.2",
+      "wheel": "mdurl-0.1.2-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl",
+      "size": 9979,
+      "sha256": "84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
+      "comparedModules": 6,
+      "mismatches": [],
+      "native": []
+    },
+    {
+      "name": "pygments",
+      "version": "2.20.0",
+      "wheel": "pygments-2.20.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/f4/7e/a72dd26f3b0f4f2bf1dd8923c85f7ceb43172af56d63c7383eb62b332364/pygments-2.20.0-py3-none-any.whl",
+      "size": 1231151,
+      "sha256": "81a9e26dd42fd28a23a2d169d86d7ac03b46e2f8b59ed4698fb4785f946d0176",
+      "comparedModules": 336,
+      "mismatches": [],
+      "native": []
+    },
+    {
+      "name": "pyinstaller",
+      "version": "6.11.1",
+      "wheel": "pyinstaller-6.11.1-py3-none-macosx_10_13_universal2.whl",
+      "url": "https://files.pythonhosted.org/packages/96/15/b0f1c0985ee32fcd2f6ad9a486ef94e4db3fef9af025a3655e76cb708009/pyinstaller-6.11.1-py3-none-macosx_10_13_universal2.whl",
+      "size": 991780,
+      "sha256": "44e36172de326af6d4e7663b12f71dbd34e2e3e02233e181e457394423daaf03",
+      "comparedModules": 7,
+      "mismatches": [],
+      "native": []
+    },
+    {
+      "name": "pyserial",
+      "version": "3.5",
+      "wheel": "pyserial-3.5-py2.py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/07/bc/587a445451b253b285629263eb51c2d8e9bcea4fc97826266d186f96f558/pyserial-3.5-py2.py3-none-any.whl",
+      "size": 90585,
+      "sha256": "c4451db6ba391ca6ca299fb3ec7bae67a5c55dde170964c7a14ceefec02f2cf0",
+      "comparedModules": 23,
+      "mismatches": [],
+      "native": []
+    },
+    {
+      "name": "pyyaml",
+      "version": "6.0.3",
+      "wheel": "pyyaml-6.0.3-cp313-cp313-macosx_11_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/b1/16/95309993f1d3748cd644e02e38b75d50cbc0d9561d21f390a76242ce073f/pyyaml-6.0.3-cp313-cp313-macosx_11_0_arm64.whl",
+      "size": 173252,
+      "sha256": "2283a07e2c21a2aa78d9c4442724ec1eb15f5e42a723b99cb3d822d48f5f7ad1",
+      "comparedModules": 17,
+      "mismatches": [],
+      "native": [
+        {
+          "path": "yaml/_yaml.cpython-313-darwin.so",
+          "sections": 10,
+          "uuid": "daf9015f72dd3bfeb679377d3b6e39a9",
+          "differences": [],
+          "textSha256": "b58ecfbd7504f66d6a023cca81e96a21acbbdb0d283b47db4f512a98bf75bc59"
+        }
+      ]
+    },
+    {
+      "name": "reedsolo",
+      "version": "1.7.0",
+      "wheel": "reedsolo-1.7.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/09/19/1bb346c0e581557c88946d2bb979b2bee8992e72314cfb418b5440e383db/reedsolo-1.7.0-py3-none-any.whl",
+      "size": 32360,
+      "sha256": "2b6a3e402a1ee3e1eea3f932f81e6c0b7bbc615588074dca1dbbcdeb055002bd",
+      "comparedModules": 1,
+      "mismatches": [],
+      "native": []
+    },
+    {
+      "name": "rich",
+      "version": "15.0.0",
+      "wheel": "rich-15.0.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl",
+      "size": 310654,
+      "sha256": "33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb",
+      "comparedModules": 91,
+      "mismatches": [],
+      "native": []
+    },
+    {
+      "name": "rich_click",
+      "version": "1.9.8",
+      "wheel": "rich_click-1.9.8-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/6d/97/a87901aef6b7e7e4a34c6dd6cc17dca8594a592ef9d9dd765fca2b7facf7/rich_click-1.9.8-py3-none-any.whl",
+      "size": 72189,
+      "sha256": "12873865396e6927835d4eabb1cc3996edcd65b7ac9b2391a29eca4f335a2f93",
+      "comparedModules": 17,
+      "mismatches": [],
+      "native": []
+    },
+    {
+      "name": "tibs",
+      "version": "0.5.7",
+      "wheel": "tibs-0.5.7-cp38-abi3-macosx_11_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/74/71/4c21ccc5c2e1672f9cd91ed2c46604c250cffd9d386113772dded128b5cf/tibs-0.5.7-cp38-abi3-macosx_11_0_arm64.whl",
+      "size": 383971,
+      "sha256": "a883ca13a922a66b2c1326a9c188123a574741a72510a4bf52fd6f97db191e44",
+      "comparedModules": 1,
+      "mismatches": [],
+      "native": [
+        {
+          "path": "tibs/tibs.abi3.so",
+          "sections": 14,
+          "uuid": "8ebd8a9d1d6335a48b863b1b55cace5b",
+          "differences": [],
+          "textSha256": "7995b303da117368ec20e7e86d07fd911a1652c90706a3064439d193c96f41d7"
+        }
+      ]
+    },
+    {
+      "name": "pyinstaller_hooks_contrib",
+      "version": "2026.6",
+      "wheel": "pyinstaller_hooks_contrib-2026.6-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/e7/31/f2d7343d8ed5f7c4678377886f6ce533e6eaaa131b252ce950114c2a7efa/pyinstaller_hooks_contrib-2026.6-py3-none-any.whl",
+      "size": 457159,
+      "sha256": "fd13b8ac126b35361175edacd41a0d97080b75dd5f4b594ecefefff969509dd3",
+      "comparedModules": 1,
+      "mismatches": [],
+      "native": []
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "sourceCommit": "888bfb19364dd64ec398a8457316b53315382d79",
+  "targetPlatform": "darwin-arm64",
+  "version": "2.1.0",
+  "packSha256": "eb20221821a13f5c3d2331321cf8688dc4fe61479734f2c89b31c63d519b784c",
+  "manifestSha256": "7cf41ac71b754fd0be501e575e7717a404585af60f52e6f01c96b83c989491fb",
+  "arduinoFileCounts": {
+    "cli": 1,
+    "profile": 2185,
+    "index": 5,
+    "package": 13,
+    "native": 1,
+    "license": 7507,
+    "editor": 287
+  },
+  "originalBytes": {
+    "cli": 17370016,
+    "profile": 77141549,
+    "index": 61208729,
+    "package": 603453883,
+    "native": 278544,
+    "license": 43229335,
+    "editor": 191322567
+  },
+  "compressedPlatformBytes": 74684179,
+  "verifiedRanges": 2191,
+  "stm32ToolkitFiles": 6371,
+  "backend": {
+    "sha256": "282ac3b7ae7c560905e97df7942c67eb9c6a52a19f1377a2146bd7ec1a1494d9",
+    "entryPointSuppressed": true,
+    "applicationFilesModified": false
+  },
+  "k210": {
+    "templates": [
+      {
+        "template": "hello",
+        "sourceSha256": "62e3a72dd5f4b97b2c139bca83295699649a1d2e0784393ba5ffe0f41cc60405"
+      },
+      {
+        "template": "empty",
+        "sourceSha256": "95c5e6d8dd9cbc53f8de7976194561dc43d6be1a0fe907ce1792e74496ce0e22"
+      }
+    ],
+    "deviceSha256": "a33da7a39b6a1762dfd8f13b6ff49d4d5f6149f0bba742c01bce7b4bf078dae8",
+    "help": true,
+    "hardwareAccessed": false
+  },
+  "sourceOffersMatch": true
+}

@@ -1,0 +1,232 @@
+{
+  "sourceCommit": "04b6ee964df37240484d1b381c85f028a5ec26b1",
+  "platform": "darwin-arm64",
+  "consumerMode": "nodu-only",
+  "network": "sandbox-exec deny network*",
+  "hardwareAccessed": false,
+  "externalStudio": false,
+  "cli": {
+    "version": "1.5.1",
+    "sha256": "29bb1cdb3646be8f924f474816c50b66541ee9090a309a1c78d917aff9ab2549"
+  },
+  "verified": [
+    {
+      "chip": "esp32c3",
+      "files": 15,
+      "dependencies": 20,
+      "flashBytes": 4194304
+    },
+    {
+      "chip": "esp32s3",
+      "files": 15,
+      "dependencies": 20,
+      "flashBytes": 8388608
+    }
+  ],
+  "producer": {
+    "status": "PASS",
+    "started": "2026-12-26T20:42:47.202Z",
+    "finished": "2026-12-26T20:46:29.913Z",
+    "cases": [
+      {
+        "name": "esp32c3: real Nodu successful token produces package",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: publish new immutable package",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: existing export cannot be replaced",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: cancellation produces no new file",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: successful token cannot use fabricated/post-build snapshot",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: source change rejects and preserves prior package",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: incomplete artifacts reject",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: tampered artifacts reject",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: changed dependency content rejects export and publication",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: revoked/failed build cannot export",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: real Nodu successful token produces package",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: publish new immutable package",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: existing export cannot be replaced",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: cancellation produces no new file",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: successful token cannot use fabricated/post-build snapshot",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: source change rejects and preserves prior package",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: incomplete artifacts reject",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: tampered artifacts reject",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: changed dependency content rejects export and publication",
+        "status": "PASS"
+      },
+      {
+        "name": "mixed C3 ELF in S3 build rejects",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: revoked/failed build cannot export",
+        "status": "PASS"
+      },
+      {
+        "name": "Nodu package contents match the build receipts",
+        "status": "PASS"
+      }
+    ],
+    "builds": [
+      {
+        "chip": "esp32c3",
+        "elfSha256": "bd42bb9d48165a7e6be23ed8b36c7ebfaf316fcde144959515457170072564bc",
+        "dependencyDigest": "229f9736e798be271e7602e47968da3d63a10c85478cd73ce6b4c9c61c74685a",
+        "packageSha256": "01bd2d687db6f52789cd3023b3a819141bf89a6caf205cf0b239fcbcdc2bf0a1",
+        "packageBytes": 2439144
+      },
+      {
+        "chip": "esp32s3",
+        "elfSha256": "4c57e83ca6a307d377993065d1923b9b7c688ce69437dec53516f9f195ffd35d",
+        "dependencyDigest": "1e0c5912eb47dc17bf624c3eee7080bf769399a33f20ec2cf57c3320de70462d",
+        "packageSha256": "57b40fcc78c1ab43048dcad1e3667b6fd890ec1fc3ab2e9571b80b3bcd44cf69",
+        "packageBytes": 2578479
+      }
+    ]
+  },
+  "service": {
+    "status": "PASS",
+    "started": "2026-12-26T20:42:47.523Z",
+    "finished": "2026-12-26T20:46:35.986Z",
+    "cases": [
+      {
+        "name": "esp32c3: incompatible configuration fails with an action and never changes board parameters",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: actual connection exports only its successful service build",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: changed source rejects with no new file and leaves original export intact",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: build artifact deletion rejects without publishing",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: changed installed library content rejects despite unchanged source/token",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: cancelling export through the owning connection produces no file",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32c3: source-directory export rejects to prevent the package becoming a build input",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: incompatible configuration fails with an action and never changes board parameters",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: actual connection exports only its successful service build",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: changed source rejects with no new file and leaves original export intact",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: build artifact deletion rejects without publishing",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: changed installed library content rejects despite unchanged source/token",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: cancelling export through the owning connection produces no file",
+        "status": "PASS"
+      },
+      {
+        "name": "esp32s3: source-directory export rejects to prevent the package becoming a build input",
+        "status": "PASS"
+      },
+      {
+        "name": "mixed C3 ELF in a successful S3 build is rejected through RPC",
+        "status": "PASS"
+      },
+      {
+        "name": "connection disposal cancels an in-flight export without affecting another connection",
+        "status": "PASS"
+      },
+      {
+        "name": "a new failed real compile revokes the old successful token and retains historical package bytes",
+        "status": "PASS"
+      },
+      {
+        "name": "Nodu RPC exports match the build receipts and reject forged inputs",
+        "status": "PASS"
+      }
+    ],
+    "builds": [
+      {
+        "chip": "esp32c3",
+        "elfSha256": "86535f29c0f2b7b52a3d6b06760f0514d79e68c82572fb33cf38b94feb85dad0",
+        "dependencyDigest": "229f9736e798be271e7602e47968da3d63a10c85478cd73ce6b4c9c61c74685a",
+        "packageSha256": "dccf1ec94571c358a09b6a03d36a64312cd385492cf2f009f7c35a0ecf38f408",
+        "packageBytes": 2439041
+      },
+      {
+        "chip": "esp32s3",
+        "elfSha256": "b7c8c7b7b5f0beae4d924f9f942b0b5afaa4b77000b034862a9dc9e134c32372",
+        "dependencyDigest": "1e0c5912eb47dc17bf624c3eee7080bf769399a33f20ec2cf57c3320de70462d",
+        "packageSha256": "ebd757f8d67b42d3d751637cc94c297299689ec1e071f0ceb450098f6073f60e",
+        "packageBytes": 2578730
+      }
+    ]
+  }
+}

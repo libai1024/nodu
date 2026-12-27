@@ -1,0 +1,14 @@
+{
+  "platform": "darwin",
+  "originalLflag": "0x5cb",
+  "observedLflag": "0x200005cb",
+  "pendingMask": "0x20000000",
+  "testSha256": "0fd0c00b98eaeeac4b32ebeb22805d0f3992f5fb85d715d1009862e106a65c9f",
+  "hardwareAccessed": false,
+  "iterationsPerCase": 20,
+  "pendingObserved": 20,
+  "restoredExactly": 20,
+  "echoMismatchDetected": 20,
+  "controlCharMismatchDetected": 20,
+  "unreadInputPreserved": 20
+}

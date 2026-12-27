@@ -1,0 +1,184 @@
+{
+  "verified": 3,
+  "hardwareAccessed": false,
+  "records": [
+    {
+      "chip": "esp32c3",
+      "rtti": true,
+      "flags": [
+        "-march=rv32imc_zicsr_zifencei",
+        "-mabi=ilp32"
+      ],
+      "libraries": {
+        "libc.a": {
+          "path": "riscv32-esp-elf/lib/rv32imc_zicsr_zifencei/ilp32/libc.a",
+          "sha256": "a84be6773c10a761106c55c6792826f713125ebcb0675f6be0019d9b31aecfbd"
+        },
+        "libstdc++.a": {
+          "path": "riscv32-esp-elf/lib/rv32imc_zicsr_zifencei/ilp32/libstdc++.a",
+          "sha256": "ee89290cedd1d597029557da32e7f0bdfe117e06d7e3cfbdbbb20ed967043493"
+        },
+        "libm.a": {
+          "path": "riscv32-esp-elf/lib/rv32imc_zicsr_zifencei/ilp32/libm.a",
+          "sha256": "8c9d607d1b20cc4fa9e984766b10afb0bc5d9e7831f5f5ff7153415d71a71991"
+        },
+        "libgcc.a": {
+          "path": "lib/gcc/riscv32-esp-elf/14.2.0/rv32imc_zicsr_zifencei/ilp32/libgcc.a",
+          "sha256": "1fac04a6c771c8d08d996e4db30775bd6cfa52704915220d8e74c131532d10cb"
+        }
+      },
+      "outputs": {
+        "units.o": {
+          "bytes": 980,
+          "sha256": "bbc1b0d6e72b07c5f922582bc3198ce64606e36de5892da437a143a27aa0000b"
+        },
+        "entry.o": {
+          "bytes": 1184,
+          "sha256": "10fbc34024d7a64d93d5411acb622cc56e54590ff52e5557a3aa8675f1ce1c9c"
+        },
+        "probe.elf": {
+          "bytes": 7776,
+          "sha256": "f6d6e323dbae9c777a36c5e5273aa8987eec35da67eab73b0856ef75cf2a1967"
+        },
+        "probe.bin": {
+          "bytes": 4220,
+          "sha256": "4344fedee3b5e98362ede2758c5d86df2da1b06024d7029b1f21801e4c7976b4"
+        }
+      }
+    },
+    {
+      "chip": "esp32c3",
+      "rtti": false,
+      "flags": [
+        "-march=rv32imc_zicsr_zifencei",
+        "-mabi=ilp32",
+        "-fno-rtti"
+      ],
+      "libraries": {
+        "libc.a": {
+          "path": "riscv32-esp-elf/lib/rv32imc_zicsr_zifencei/ilp32/no-rtti/libc.a",
+          "sha256": "0cb47ef31ffa4d3fd9e627283c04f84c22d4d152407c596a08204a280f3ce700"
+        },
+        "libstdc++.a": {
+          "path": "riscv32-esp-elf/lib/rv32imc_zicsr_zifencei/ilp32/no-rtti/libstdc++.a",
+          "sha256": "a1b2454b5f487eb541295e0f64f66293027bb860a2d9ef711b34b4cfe5649bf0"
+        },
+        "libm.a": {
+          "path": "riscv32-esp-elf/lib/rv32imc_zicsr_zifencei/ilp32/no-rtti/libm.a",
+          "sha256": "0e66394e1a5c511caec175bad33b67c83ac284a4eabc458a6879000ee981c6fd"
+        },
+        "libgcc.a": {
+          "path": "lib/gcc/riscv32-esp-elf/14.2.0/rv32imc_zicsr_zifencei/ilp32/no-rtti/libgcc.a",
+          "sha256": "00a152103cca7682ed11c9e9f7b2b35652feacaf174ed932cdeb61eaea260ec0"
+        }
+      },
+      "outputs": {
+        "units.o": {
+          "bytes": 980,
+          "sha256": "bbc1b0d6e72b07c5f922582bc3198ce64606e36de5892da437a143a27aa0000b"
+        },
+        "entry.o": {
+          "bytes": 1184,
+          "sha256": "10fbc34024d7a64d93d5411acb622cc56e54590ff52e5557a3aa8675f1ce1c9c"
+        },
+        "probe.elf": {
+          "bytes": 7796,
+          "sha256": "814f76464db3b44f5e0da5fd7ea802bc2359e404b2095c8fa6446eb7e5fe35ba"
+        },
+        "probe.bin": {
+          "bytes": 4220,
+          "sha256": "4344fedee3b5e98362ede2758c5d86df2da1b06024d7029b1f21801e4c7976b4"
+        }
+      }
+    },
+    {
+      "chip": "esp32s3",
+      "rtti": true,
+      "flags": [
+        "-mlongcalls",
+        "-mdisable-hardware-atomics"
+      ],
+      "libraries": {
+        "libc.a": {
+          "path": "xtensa-esp-elf/lib/esp32s3/libc.a",
+          "sha256": "b7fac090245880fade3ee8dedc10e021894f3c52c3c460a29677b15b048b8d39"
+        },
+        "libstdc++.a": {
+          "path": "xtensa-esp-elf/lib/esp32s3/libstdc++.a",
+          "sha256": "80869f13707704ce8afa9bcaa960f36954157bfc3a8245ded4bee0b88430f31c"
+        },
+        "libm.a": {
+          "path": "xtensa-esp-elf/lib/esp32s3/libm.a",
+          "sha256": "f48bee069d2583c0b01be62ea8bee096e1c3f70d073cec6d9afb827243200201"
+        },
+        "libgcc.a": {
+          "path": "lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/libgcc.a",
+          "sha256": "4f7a4e0fb7a562f2115070c920a6b084aaa09f8ad037ec7cf99a29156862da91"
+        }
+      },
+      "outputs": {
+        "units.o": {
+          "bytes": 1300,
+          "sha256": "bfe98ac5eb19c331ffdbe687b02259b4f45009839dc26cb19db22e8468f4f304"
+        },
+        "entry.o": {
+          "bytes": 1396,
+          "sha256": "01850e0e7cbc8a1bb31e74c8fc93f91cc60ecda1eabdbc7c272a8899d8f67d11"
+        },
+        "probe.elf": {
+          "bytes": 8024,
+          "sha256": "bdcf2519e560455ec60e72cab9839c3602d58e6cbd0df87acb1991017fea379b"
+        },
+        "probe.bin": {
+          "bytes": 4244,
+          "sha256": "a3ea96e036207f9535f60f3ef282c2d6cc1c0033b21ed6edee8c93711b060718"
+        }
+      }
+    },
+    {
+      "chip": "esp32s3",
+      "rtti": false,
+      "flags": [
+        "-mlongcalls",
+        "-mdisable-hardware-atomics",
+        "-fno-rtti"
+      ],
+      "libraries": {
+        "libc.a": {
+          "path": "xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a",
+          "sha256": "f597e99102903b97c022bb04b717370e0bfadf4333bbf97ecca8a50dc627d438"
+        },
+        "libstdc++.a": {
+          "path": "xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a",
+          "sha256": "038159699a27599d22c62c1f5fe0266ff43bb3d8a9478c5bd067cbebf42d6726"
+        },
+        "libm.a": {
+          "path": "xtensa-esp-elf/lib/esp32s3/no-rtti/libm.a",
+          "sha256": "408d3c09e57cfa909fc80ceee9c31a7295a42da8d6704bc24265a940b9fa97ed"
+        },
+        "libgcc.a": {
+          "path": "lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a",
+          "sha256": "3afe9e11212826779e94da47f6b1a3507ce922ca3f3836d4d8c18547156c4c0f"
+        }
+      },
+      "outputs": {
+        "units.o": {
+          "bytes": 1300,
+          "sha256": "bfe98ac5eb19c331ffdbe687b02259b4f45009839dc26cb19db22e8468f4f304"
+        },
+        "entry.o": {
+          "bytes": 1396,
+          "sha256": "01850e0e7cbc8a1bb31e74c8fc93f91cc60ecda1eabdbc7c272a8899d8f67d11"
+        },
+        "probe.elf": {
+          "bytes": 8040,
+          "sha256": "8989c62b8e9b78df5bf9d317a84f2a98dba0e83df0c46f2ffe1a7b4f697298a2"
+        },
+        "probe.bin": {
+          "bytes": 4244,
+          "sha256": "a3ea96e036207f9535f60f3ef282c2d6cc1c0033b21ed6edee8c93711b060718"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "run": {
+    "branch": "ci/nodu-verify-arduino-1226-fmqbkt",
+    "completed": "2026-12-26T19:16:56Z",
+    "conclusion": "success",
+    "event": "workflow_dispatch",
+    "head": "a91197c5b08aa95fe3c1a394d7bfb207baab6cc1",
+    "started": "2026-12-26T18:48:20Z",
+    "status": "completed",
+    "url": "https://github.com/libai1024/nodu/actions/runs/51992311274"
+  },
+  "jobs": [
+    {
+      "conclusion": "success",
+      "id": 160753162606,
+      "name": "windows",
+      "steps": [
+        {
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "conclusion": "success",
+          "name": "Enable long paths for the SDK"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
+        },
+        {
+          "conclusion": "success",
+          "name": "Start the locked Rust release build"
+        },
+        {
+          "conclusion": "success",
+          "name": "Test Unicode extraction, offline installers and STM32 runtime selection"
+        },
+        {
+          "conclusion": "success",
+          "name": "Exercise fresh Windows install and uninstall with a tiny portable fixture"
+        },
+        {
+          "conclusion": "success",
+          "name": "Restore verified SDKs, drivers, media and source distributions"
+        },
+        {
+          "conclusion": "success",
+          "name": "Link Cortex-M reference binaries with the original SDK"
+        },
+        {
+          "conclusion": "success",
+          "name": "Check Windows C++ prerequisites"
+        },
+        {
+          "conclusion": "success",
+          "name": "Compile desktop sources and CLI"
+        },
+        {
+          "conclusion": "success",
+          "name": "Build the pinned Arduino language server and test the Windows launcher"
+        },
+        {
+          "conclusion": "success",
+          "name": "Verify release sidecars and clean source tree"
+        },
+        {
+          "conclusion": "success",
+          "name": "Package production Theia and Electron"
+        },
+        {
+          "conclusion": "success",
+          "name": "Create and install the single-file offline installer"
+        },
+        {
+          "conclusion": "success",
+          "name": "Verify K210 and STM32 before adding the ESP32 package to the base installer"
+        },
+        {
+          "conclusion": "success",
+          "name": "Keep just the verification reports for validation runs"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Keep the installer for diagnosis if installation checks fail"
+        },
+        {
+          "conclusion": "skipped",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
+        },
+        {
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "conclusion": "skipped",
+      "id": 160764093046,
+      "name": "Attach verified files to the matching draft",
+      "steps": []
+    }
+  ],
+  "annotations": [],
+  "artifacts": [
+    {
+      "digest": "sha256:0e9a1a271a54e08cd643deef763282ba795a9dfee943decc69c06bc315ccaa33",
+      "name": "windows-verification",
+      "size": 9585
+    }
+  ],
+  "sha256": {
+    "Nodu-2.1.0-win32-x64-rebuild.json": "cd65d9328c03856df96ecd7ba3ff421c16b016051cdae9e4c0d810766262dd07",
+    "Nodu-2.1.0-win32-x64-space.json": "370cccc4d363e084656ee64a5a44422f9aefe2763ad256f097052c26bf8d16f8",
+    "Nodu-2.1.0-base-win32-x64-setup.manifest.json": "f076dd6c37f7014bb304c18bbfefddf07af356a6c62e5f0b422b5bd1f3f97686",
+    "Nodu-2.1.0-win32-x64-setup.manifest.json": "364d60f67d6af46608b3fc4deaf28f274e3cce7fb357116c9f5bbd621720e450",
+    "Nodu-2.1.0-base-win32-x64-space.json": "13ff6d09ddde82424603581ab47795c341d766fcffd3ac8cd9e746e0e81991a6",
+    "Nodu-2.1.0-win32-x64-language.json": "752fd80951475f20684c38f1d2df6b98ee8360dde0322a8bb895ffb2f1208b17",
+    "Nodu-2.1.0-esp32-win32-x64.manifest.json": "78cc7b0f3694cdad023e1bc3eb7feecb392c6e8efc0c990abcad7a3a2532a583"
+  }
+}

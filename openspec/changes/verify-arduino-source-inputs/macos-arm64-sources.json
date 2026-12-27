@@ -1,0 +1,97 @@
+{
+  "host": "darwin-arm64",
+  "hardwareAccessed": false,
+  "runtimeInputs": 25,
+  "sourceArchives": 407,
+  "licenseInventory": {
+    "count": 7505,
+    "sha256": "9c355659f2321fd64b07df71e26046e051fe74343fee679e59b1492dc6ae1db1"
+  },
+  "completeComponents": 25,
+  "unresolved": [],
+  "sdk": [
+    {
+      "component": "esp32:esp32-libs@3.3.12",
+      "sha256": "4efd0f654c860b018e0ca2f858042ea6a78d8c2d57eef790b0d480d63bb56edc",
+      "sources": 144
+    },
+    {
+      "component": "esp32:esp32c3-libs@3.3.12",
+      "sha256": "4f14e59ca2adc7b917126638287a7115a7a2c0b6aed98df6138f56c3491b3a29",
+      "sources": 144
+    },
+    {
+      "component": "esp32:esp32c5-libs@3.3.12",
+      "sha256": "a5609debe863b3460fcc0eb5d7fc08e7914e5fe87a665f7e55b0ccab3fc29ded",
+      "sources": 144
+    },
+    {
+      "component": "esp32:esp32c6-libs@3.3.12",
+      "sha256": "20d5f7704dd436a41f0d1e4c68c9e1dcefb25bed12b1706d72c289dd981cffae",
+      "sources": 144
+    },
+    {
+      "component": "esp32:esp32h2-libs@3.3.12",
+      "sha256": "adee69261f4038ad4dd80d45321ad0492f54c6597d9fd0759432fe559e801389",
+      "sources": 144
+    },
+    {
+      "component": "esp32:esp32p4-libs@3.3.12",
+      "sha256": "b391b8ee6f57fcbdcfbe53f34b4e3f6b8d51f8f09fcd4e5d7304637d919fc309",
+      "sources": 144
+    },
+    {
+      "component": "esp32:esp32p4_es-libs@3.3.12",
+      "sha256": "6d295c1d7c03a99b97468d2795e04ec89cca5e0783c42f0ab9c79b8accff6746",
+      "sources": 144
+    },
+    {
+      "component": "esp32:esp32s2-libs@3.3.12",
+      "sha256": "2a0736a6c25227ed04fdd755241dfe6564da7ee275e791580b8cd3611d6f0444",
+      "sources": 144
+    },
+    {
+      "component": "esp32:esp32s3-libs@3.3.12",
+      "sha256": "08f4e7292fee97dc011dc64e3c670a9a4e83a6b52a604c4b9b18ab2885cdd092",
+      "sources": 144
+    }
+  ],
+  "go": [
+    {
+      "component": "arduino-cli@1.5.1",
+      "revision": "01f3d4f2ba7c2eaafb5dc710c8a1903af7762fea",
+      "goVersion": "go1.26.1",
+      "modules": 74,
+      "replacements": 1
+    },
+    {
+      "component": "builtin:dfu-discovery@0.1.2",
+      "revision": "d8474a7eb0279e7afb30ebd0a5f5de97fbb29530",
+      "goVersion": "go1.19.3",
+      "modules": 4,
+      "replacements": 0
+    },
+    {
+      "component": "builtin:mdns-discovery@1.1.0",
+      "revision": "435f0445a9d70f48d7bbd4910da23394e8a44bf9",
+      "goVersion": "go1.25.2",
+      "modules": 7,
+      "replacements": 1
+    },
+    {
+      "component": "builtin:serial-discovery@1.5.2",
+      "revision": "fcbd39ac7c612a1dd8a9a300d0534324315e5908",
+      "goVersion": "go1.26.0",
+      "modules": 4,
+      "replacements": 1
+    },
+    {
+      "component": "builtin:serial-monitor@0.15.0",
+      "revision": "13b8e8058fd5c3eb24e97cba091f3a897aa20afb",
+      "goVersion": "go1.24.1",
+      "modules": 7,
+      "replacements": 0
+    }
+  ],
+  "distinctGoModules": 89
+}

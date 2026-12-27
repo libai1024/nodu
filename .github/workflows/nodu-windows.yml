@@ -6,19 +6,28 @@ on:
       version:
         description: Release version, matching VERSION
         required: true
-        default: '2.1.0'
+        default: '2.1.1'
         type: string
+      delivery:
+        description: Windows packages (only main can attach to a matching draft)
+        required: true
+        default: full-and-base
+        type: choice
+        options:
+          - full
+          - full-and-base
+          - verify-only
 
 permissions:
   contents: read
 
 concurrency:
-  group: nodu-windows-release
+  group: nodu-windows-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   windows:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/ci/nodu-verify-')
     runs-on: windows-latest
     timeout-minutes: 100
     defaults:
@@ -39,10 +48,10 @@ jobs:
         run: |
           git config --global core.longpaths true
           Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.21.0
           cache: npm
@@ -62,11 +71,29 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $proc = Start-Process pwsh -ArgumentList '-NoProfile','-File','scripts/windows-native-build.ps1' -PassThru -WindowStyle Hidden
           "NATIVE_PID=$($proc.Id)" >> $env:GITHUB_ENV
-      - name: Test Unicode ZIP extraction and offline installer checks
-        run: node --test scripts/package-windows-installer.test.cjs
+      - name: Test Unicode extraction, offline installers and STM32 runtime selection
+        run: |
+          python -I scripts/esp32-pack.test.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test scripts/package-windows-installer.test.cjs scripts/windows-esp32-pack.test.cjs `
+            scripts/arduino-space.test.cjs scripts/package-stm32.test.cjs scripts/stm32-arm-multilib.test.cjs
+      - name: Exercise fresh Windows install and uninstall with a tiny portable fixture
+        run: |
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (!(Test-Path $nsis)) { choco install nsis --no-progress -y }
+          if (!(Test-Path $nsis)) { throw 'NSIS missing' }
+          "NODU_NSIS=$nsis" >> $env:GITHUB_ENV
+          $env:NODU_NSIS = $nsis
+          node scripts/windows-installer-smoke.cjs
       - name: Restore verified SDKs, drivers, media and source distributions
         run: python scripts/windows-release-inputs.py
-      - name: Check Windows C++ prerequisites and NSIS
+      - name: Link Cortex-M reference binaries with the original SDK
+        run: |
+          $baseline = Join-Path $env:RUNNER_TEMP 'nodu-arm-reference.json'
+          node scripts/stm32-arm-smoke.cjs "$env:NODU_STM32_RELEASE_TOOLKITS\win32-x64\arm-gnu" > $baseline
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "NODU_ARM_REFERENCE=$baseline" >> $env:GITHUB_ENV
+      - name: Check Windows C++ prerequisites
         run: |
           $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
           $vs = & "$installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -76,10 +103,6 @@ jobs:
             $p = Start-Process "$installer\setup.exe" -ArgumentList "modify --installPath `"$vs`" --add $spectre --quiet --norestart --nocache" -PassThru -Wait
             if ($p.ExitCode -notin 0,3010) { throw "Spectre libraries installation failed ($($p.ExitCode))" }
           }
-          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
-          if (!(Test-Path $nsis)) { choco install nsis --no-progress -y }
-          if (!(Test-Path $nsis)) { throw 'NSIS missing' }
-          "NODU_NSIS=$nsis" >> $env:GITHUB_ENV
       - name: Compile desktop sources and CLI
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
@@ -89,6 +112,17 @@ jobs:
           npm run compile --workspace @scope/studio-extension
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build:cli
+      - name: Verify Arduino build history without hardware
+        run: node --test scope-extension/test/arduino-history.cjs
+      - name: Build the pinned Arduino language server and test the Windows launcher
+        env:
+          CC: clang
+        run: |
+          npm run build:arduino-tools
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/build-arduino-language-plugin.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/windows-language-smoke.cjs
       - name: Verify release sidecars and clean source tree
         run: |
           if (Get-Process -Id $env:NATIVE_PID -ErrorAction SilentlyContinue) { Wait-Process -Id $env:NATIVE_PID -Timeout 1800 }
@@ -96,9 +130,13 @@ jobs:
           if (!(Test-Path "$env:RUNNER_TEMP/native.done")) { throw 'Native build failed' }
           git status --short
           if (git status --porcelain) { throw 'Dirty release tree' }
+      - name: Verify offline CLI retry after a rolled-back Windows update
+        run: node --test scripts/incremental-update.e2e.test.cjs
       - name: Package production Theia and Electron
         run: npm run package:electron -- --arch x64
       - name: Create and install the single-file offline installer
+        env:
+          NODE_DEBUG: nodu-arduino
         run: |
           node scripts/package-windows-installer.cjs --portable dist/Nodu-win32-x64
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -109,21 +147,66 @@ jobs:
           if (Test-Path D:\NoduTest) { throw 'Test path already exists' }
           $proc = Start-Process "$base.exe" -ArgumentList '/S','/NO_DRIVERS','/D=D:\NoduTest' -Wait -PassThru
           if ($proc.ExitCode -or !(Test-Path D:\NoduTest\Nodu.exe)) {
+            Get-ChildItem D:\NoduTest -ErrorAction SilentlyContinue
             Get-Content D:\NoduTest\install-error.log -ErrorAction SilentlyContinue
             Get-PSDrive -PSProvider FileSystem
             throw "Installation failed ($($proc.ExitCode))"
           }
-          Remove-Item Env:NODE_OPTIONS -ErrorAction SilentlyContinue
-          $env:ELECTRON_RUN_AS_NODE = '1'
-          $smoke = (Resolve-Path scripts/windows-installed-smoke.cjs).Path
           $report = "$PWD\dist\Nodu-$env:VERSION-win32-x64-space.json"
-          $proc = Start-Process 'D:\NoduTest\Nodu.exe' -ArgumentList $smoke,$report -PassThru -Wait -RedirectStandardOutput "$env:RUNNER_TEMP/smoke.out" -RedirectStandardError "$env:RUNNER_TEMP/smoke.err"
-          Get-Content "$env:RUNNER_TEMP/smoke.out","$env:RUNNER_TEMP/smoke.err" -Tail 50
-          if ($proc.ExitCode -or !(Test-Path $report)) { throw "Installed C3/S3 compilation failed ($($proc.ExitCode))" }
+          ./scripts/windows-installed-smoke.ps1 -Destination 'D:\NoduTest' -Report $report
           Get-Content $report >> $env:GITHUB_STEP_SUMMARY
+      - name: Verify K210 and STM32 before adding the ESP32 package to the base installer
+        if: github.ref != 'refs/heads/main' || inputs.delivery != 'full'
+        env:
+          CC: clang
+          NODE_DEBUG: nodu-arduino
+        run: |
+          # Only discard the full installation created above on this disposable runner.
+          $full = Get-Content 'D:\NoduTest\resources\app\build-info.json' -Raw | ConvertFrom-Json
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $full.sourceCommit -ne $env:GITHUB_SHA -or $full.profile -ne 'full') {
+            throw 'Unexpected test installation'
+          }
+          Remove-Item -LiteralPath 'D:\NoduTest' -Recurse -Force
+          python scripts/windows-esp32-pack.py --portable dist/Nodu-win32-x64 --verify-rebuild
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/package-windows-installer.cjs --portable dist/Nodu-Base-win32-x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $base = "dist/Nodu-$env:VERSION-base-win32-x64-setup"
+          $manifest = Get-Content "$base.manifest.json" -Raw | ConvertFrom-Json
+          if ($manifest.payloadParts.Count -or $manifest.sourceDirty -or $manifest.sourceCommit -ne $env:GITHUB_SHA -or $manifest.profile -ne 'base') {
+            throw 'Unexpected base metadata'
+          }
+          if ((Get-FileHash "$base.exe").Hash -ne $manifest.sha256) { throw 'Base installer hash mismatch' }
+          if (Test-Path D:\NoduBaseTest) { throw 'Base test path already exists' }
+          $proc = Start-Process "$base.exe" -ArgumentList '/S','/NO_DRIVERS','/D=D:\NoduBaseTest' -Wait -PassThru
+          if ($proc.ExitCode -or !(Test-Path D:\NoduBaseTest\Nodu.exe)) {
+            Get-ChildItem D:\NoduBaseTest -ErrorAction SilentlyContinue
+            Get-Content D:\NoduBaseTest\install-error.log -ErrorAction SilentlyContinue
+            Get-PSDrive -PSProvider FileSystem
+            throw "Base installation failed ($($proc.ExitCode))"
+          }
+          $report = "$PWD\dist\Nodu-$env:VERSION-base-win32-x64-space.json"
+          $pack = (Resolve-Path "dist/Nodu-$env:VERSION-esp32-win32-x64.zip").Path
+          $language = "$PWD\dist\Nodu-$env:VERSION-win32-x64-language.json"
+          ./scripts/windows-installed-smoke.ps1 -Destination 'D:\NoduBaseTest' -Report $report -Pack $pack -LanguageReport $language
+          Get-Content $report >> $env:GITHUB_STEP_SUMMARY
+          Get-Content $language >> $env:GITHUB_STEP_SUMMARY
+      - name: Keep just the verification reports for validation runs
+        if: "!cancelled() && (github.ref != 'refs/heads/main' || inputs.delivery == 'verify-only') && hashFiles('desktop/dist/Nodu-*-win32-x64-space.json') != ''"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-verification
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            desktop/dist/Nodu-*-win32-x64-space.json
+            desktop/dist/Nodu-*-win32-x64-language.json
+            desktop/dist/Nodu-*-win32-x64-rebuild.json
+            desktop/dist/Nodu-*-win32-x64-setup.manifest.json
+            desktop/dist/Nodu-*-esp32-win32-x64.manifest.json
       - name: Keep the installer for diagnosis if installation checks fail
-        if: failure() && hashFiles('desktop/dist/Nodu-*-win32-x64-setup.manifest.json') != ''
-        uses: actions/upload-artifact@v4
+        if: failure() && github.ref == 'refs/heads/main' && (inputs.delivery == 'full' || inputs.delivery == 'full-and-base') && hashFiles('desktop/dist/Nodu-*-win32-x64-setup.manifest.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-diagnostics-only
           compression-level: 0
@@ -131,7 +214,8 @@ jobs:
           path: |
             desktop/dist/Nodu-*-win32-x64-setup.*
             desktop/dist/Nodu-*-win32-x64-*-sources.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main' && (inputs.delivery == 'full' || inputs.delivery == 'full-and-base')
         with:
           name: nodu-windows-x64
           compression-level: 0
@@ -140,27 +224,57 @@ jobs:
           path: |
             desktop/dist/Nodu-*-win32-x64-setup.*
             desktop/dist/Nodu-*-win32-x64-space.json
+            desktop/dist/Nodu-*-esp32-win32-x64.*
             desktop/dist/Nodu-*-win32-x64-*-sources.zip
 
   stage:
     name: Attach verified files to the matching draft
+    if: github.ref == 'refs/heads/main' && (inputs.delivery == 'full' || inputs.delivery == 'full-and-base')
     needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: nodu-windows-x64
       - name: Upload to an unpublished release only
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DELIVERY: ${{ inputs.delivery }}
         run: |
-          set -eu
-          file=$(echo Nodu-*-win32-x64-setup.manifest.json)
-          tag=v$(jq -r .version "$file")
-          test "$(jq -r .sourceCommit "$file")" = "$GITHUB_SHA"
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$VERSION"
+          assets=()
+          verify_artifact() {
+            local stem="Nodu-$VERSION-$1" file="Nodu-$VERSION-$1.$2" profile="$3" digest
+            test -s "$file"
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            test "$(cat "$stem.sha256")" = "$digest  $file"
+            jq -e --arg sha "$GITHUB_SHA" --arg version "$VERSION" --arg profile "$profile" --arg file "$file" \
+              --arg digest "$digest" --argjson size "$(wc -c < "$file")" \
+              '.sourceCommit == $sha and .sourceDirty == false and .version == $version and .profile == $profile and
+               .targetPlatform == "win32-x64" and .artifact == $file and .size == $size and
+               .sha256 == $digest' "$stem.manifest.json"
+            assets+=("$file" "$stem.manifest.json" "$stem.sha256")
+            if [[ "$2" == exe ]]; then
+              local report="${stem%-setup}-space.json"
+              test -s "$report"
+              jq -e --arg sha "$GITHUB_SHA" --arg version "$VERSION" --arg profile "$profile" \
+                '.commit == $sha and .version == $version and .profile == $profile' "$report"
+              assets+=("$report")
+            fi
+          }
+          verify_artifact win32-x64-setup exe full
+          if [[ "$DELIVERY" == 'full-and-base' ]]; then
+            verify_artifact base-win32-x64-setup exe base
+            verify_artifact esp32-win32-x64 zip esp32
+          fi
+          sources=("Nodu-$VERSION-win32-x64-arduino-sources.zip" "Nodu-$VERSION-win32-x64-stm32-sources.zip")
+          for source in "${sources[@]}"; do test -s "$source"; done
+          sums="Nodu-$VERSION-win32-x64-sources.sha256"
+          sha256sum "${sources[@]}" > "$sums"
           gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish | jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha'
-          sha256sum -c Nodu-*-setup.sha256
-          sha256sum Nodu-*-sources.zip > "Nodu-${tag#v}-win32-x64-sources.sha256"
-          gh release upload "$tag" -R "$GITHUB_REPOSITORY" Nodu-*
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" "${assets[@]}" "${sources[@]}" "$sums"

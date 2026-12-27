@@ -66,7 +66,11 @@ def restore(z):
             if not item.filename.startswith(prefix):
                 continue
             name = item.filename[len(prefix):]
-            if prefix.endswith('bin/win32-x64/') and name.lower().startswith('nodu-'):
+            # The language server, launcher and adapter must come from this
+            # checkout. Never restore the previous release's generated binaries.
+            if prefix.endswith('bin/win32-x64/') and name.lower() not in {'sdl2.dll', 'ffmpeg.exe', 'ffplay.exe', 'ffprobe.exe'}:
+                continue
+            if prefix.endswith('plugins/') and name.lower().startswith('nodu-arduino-language/'):
                 continue
             if prefix.endswith('licenses/ffmpeg/') and name not in {'ffmpeg-9.0.2.tar.xz', 'SDL2-2.32.10.tar.gz'}:
                 continue

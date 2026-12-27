@@ -131,6 +131,10 @@ macOS 和 Windows 均可传入 `--profile stm32` 生成 STM32 离线版；macOS 
 
 macOS STM32 工具包 2026.11.01 修复 OpenOCD 在禁用 pkg-config 的确定性构建中遗漏 USB 端口选择功能的问题。固定 libusb 1.0.29 构建启用端口号支持，并增加只执行配置、不打开设备的功能检查，确保无可读序列号的 ST-LINK 可按 USB 位置识别。
 
-打包所需的上游示例由 `npm run vendor:examples` 准备，该命令要求匹配固定提交的来源仓库。请阅读 [第三方组件说明](THIRD-PARTY-NOTICES.md)，保留随包许可证、修改记录与对应源码材料。当前采用本地构建和人工上传，暂不配置 CI/CD；旧工作流仅作为 [停用示例](../docs/build/workflow-examples/)保存。
+正式组装前会运行 `scripts/build-native.cjs`，由 Cargo 检查并更新本次需要的原生程序。请准备仓库锁定的 Rust 工具链及编译目标。Mac 使用 `aarch64-apple-darwin` 和 `x86_64-apple-darwin`，Windows 使用 `x86_64-pc-windows-msvc`。仅执行 `--help`、`--stamp` 或 `--prepare` 时不会触发原生构建。
+
+Mac 可运行 `npm run package:electron -- --arch arm64 --profile base` 生成自带 K210、STM32 的基础版和单独的 ESP32 资源包。Windows x64 使用 [GitHub Actions 工作流](../.github/workflows/nodu-windows.yml)，验证、准备草稿和可选包的配对方式见 [Arduino 发行说明](scripts/arduino-release.md)。
+
+打包所需的上游示例由 `npm run vendor:examples` 准备，该命令要求匹配固定提交的来源仓库。请阅读 [第三方组件说明](THIRD-PARTY-NOTICES.md)，保留随包许可证、修改记录与对应源码材料。
 
 安装包中的 `licenses/INDEX.json` 与 `licenses/SUMMARY.md` 记录精确生产依赖、字体和 Rust 依赖的许可材料。缺失材料会阻止打包；部分上游包未附完整文本时，保留其原始声明与署名，并从固定版本的 SPDX 文本补齐，清单明确标记该来源。详见 [许可收集说明](../docs/build/package-licenses.md)。

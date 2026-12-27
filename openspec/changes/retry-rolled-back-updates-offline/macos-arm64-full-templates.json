@@ -1,0 +1,61 @@
+{
+  "sourceCommit": "888bfb19364dd64ec398a8457316b53315382d79",
+  "profile": "full",
+  "backendSha256": "282ac3b7ae7c560905e97df7942c67eb9c6a52a19f1377a2146bd7ec1a1494d9",
+  "target": "STM32F103C8Tx",
+  "parent": "验证 工程",
+  "network": false,
+  "hardwareAccessed": false,
+  "editor": "fixture, saved workspace heartbeat",
+  "templates": [
+    {
+      "template": "empty",
+      "binaryBytes": 2628,
+      "flashBytes": 2628,
+      "ramBytes": 2576,
+      "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+      "verifiedInputDigest": true
+    },
+    {
+      "template": "hello",
+      "binaryBytes": 8192,
+      "flashBytes": 8192,
+      "ramBytes": 3080,
+      "binarySha256": "c64d8c1947650948c3dd6bbef45d82eb836f1e4b50aa0dd7d80a89f5433f1edd",
+      "verifiedInputDigest": true
+    },
+    {
+      "template": "linked-hal72",
+      "binaryBytes": 8220,
+      "flashBytes": 8220,
+      "ramBytes": 3080,
+      "binarySha256": "9023604cf426c688fe99882611ac495c11c77f5d3ecc07d9aeea84abb1baaffa",
+      "verifiedInputDigest": true
+    },
+    {
+      "template": "dacir-temperature-humidity",
+      "binaryBytes": 20324,
+      "flashBytes": null,
+      "ramBytes": null,
+      "binarySha256": "3e4e67489a3b89e4fe520aeb51503a4f68668fea39dfd0a71be6f061031cd50d",
+      "verifiedInputDigest": true
+    },
+    {
+      "template": "dacir-warehouse",
+      "binaryBytes": 21636,
+      "flashBytes": null,
+      "ramBytes": null,
+      "binarySha256": "e4947283700af228176178e3efaaaf2384bf11f07f5a68fa181e5a60ad8d8182",
+      "verifiedInputDigest": true
+    },
+    {
+      "template": "dacir-esp8266",
+      "binaryBytes": 11348,
+      "flashBytes": null,
+      "ramBytes": null,
+      "binarySha256": "1d3e3285dbe944f46a9d8b141d1bb6fc8386f813bc5505ff58567df0676b2695",
+      "verifiedInputDigest": true
+    }
+  ],
+  "arduinoDataBytes": 0
+}

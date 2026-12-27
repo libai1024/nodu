@@ -1,0 +1,37 @@
+{
+  "hosts": [
+    {
+      "host": "win32-x64",
+      "previous": "e559a013f8e69783658e1dbded134625f10a25662aeddf01988d8f28e7c43de2",
+      "next": "119a6949227ef48a22102e81af1d78d9d3539172631a72e90ff2a559a5dcdc5e",
+      "manifest": "69875951b0c1d414758629652e06b0a39694d9de279751dba88381eebd800177",
+      "data": "03688d7daa332e861d2fb9ad632021dc738027c877ec16ac285930c29364cfe3",
+      "editor": [
+        "e8a0707de79b2f08da95d44ca0daaeba1ab0da93c2b9553df5f7d9a4ee72bc05",
+        "d53ac434441cc3d958fabf1e5774da80eeb86623193ebf46962d318aac932db9",
+        "217d51b2fd610c1b0897a3d96a54c42670869132e259c3bd95c8d90650b10f07",
+        "14b992c4fd9b106adff3cb7324f4eb1865054ea6fcd470e280d874afc0f39f8a"
+      ]
+    },
+    {
+      "host": "darwin-arm64",
+      "previous": "d7abc89612174d97fd46ce7daaae15ccf425925372fef452a35dff7bfda5a2fc",
+      "next": "52da56494bc7f6675ff7eefe288df72746bee2084c61836cf6d567edf076a543",
+      "manifest": "9fa3f16dee078837374027e0ac088e74a78fd69c703f8d9427acd85321fc6870",
+      "data": "19ff7757ebce83e09c0b352da172d5e251fffcbc270a6fb005e35fd26f553ddb",
+      "editor": [
+        "618a92aed6063c9f817a2bf49bbbd53a6c3a12ca10b8cc2d0ca102cd8e47b2dc",
+        "217d51b2fd610c1b0897a3d96a54c42670869132e259c3bd95c8d90650b10f07",
+        "14b992c4fd9b106adff3cb7324f4eb1865054ea6fcd470e280d874afc0f39f8a"
+      ]
+    }
+  ],
+  "versions": [
+    "2.1.0",
+    "2.1.10"
+  ],
+  "syntheticInputs": true,
+  "sameToolContent": true,
+  "changedOuterZip": true,
+  "changedLegacyDirectory": true
+}

@@ -1,0 +1,13 @@
+{
+  "sourceCommit": "a91197c5b08aa95fe3c1a394d7bfb207baab6cc1",
+  "updaterSha256": "c6c2480cb6176d80463a8ae31dcbefcc2430702736acd499d5c2a57b43291d9d",
+  "profile": "base",
+  "host": "darwin-arm64",
+  "requests": [
+    [
+      "GET",
+      "/latest-darwin-arm64-base.json"
+    ]
+  ],
+  "loopbackStatus": 404
+}

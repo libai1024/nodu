@@ -1,0 +1,17 @@
+{
+  "sourceCommit": "b030db2a55052c7f809589fdafbbe5c65b72ae46",
+  "tested": "scripts/incremental-update.e2e.test.cjs",
+  "updaterSha256": "c8db1448f7e4a9dde7192d5a374b051239b59bb09b689279aa57e0c1629c5b4d",
+  "exFAT": true,
+  "hardLinksSupported": false,
+  "retryWithoutNetworkRequests": true,
+  "results": {
+    "tests": 1,
+    "suites": 0,
+    "pass": 1,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  }
+}

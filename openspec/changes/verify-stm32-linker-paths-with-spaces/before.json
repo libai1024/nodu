@@ -1,0 +1,29 @@
+{
+  "sourceCommit": "a88e407e95bf0baa65344da2789fb1745a95787b",
+  "host": "darwin-arm64",
+  "profile": "base",
+  "checks": [
+    {
+      "localVersionFixture": "2.1.0",
+      "parent": "验证 工程",
+      "build": "unverifiedInputs"
+    },
+    {
+      "localVersionFixture": "2.1.10",
+      "parent": "验证 工程",
+      "build": "unverifiedInputs"
+    },
+    {
+      "localVersionFixture": "2.1.10",
+      "parent": "projects",
+      "build": "verified"
+    }
+  ],
+  "uniqueCompileInputs": 72,
+  "allPresent": true,
+  "linkerScriptInGraph": true,
+  "scriptExists": true,
+  "flag": "\"-T…/验证 工程/verify_STM32F103C8Tx/Linker/STM32F103C8Tx_FLASH.ld\"",
+  "target": "STM32F103C8Tx",
+  "hardwareAccessed": false
+}

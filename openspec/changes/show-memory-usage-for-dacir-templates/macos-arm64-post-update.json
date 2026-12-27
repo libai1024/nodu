@@ -1,0 +1,39 @@
+{
+  "sourceCommit": "b030db2a55052c7f809589fdafbbe5c65b72ae46",
+  "profile": "base",
+  "versionFixture": "2.1.10",
+  "host": "darwin-arm64",
+  "offline": true,
+  "packReadOnly": true,
+  "storageKey": "8c466bd8ea9db8f0fbb76904897ae2c300d78a89ecb7201d262c2032563a0db3",
+  "initialBytes": 886830709,
+  "hardwareAccessed": false,
+  "checks": [
+    {
+      "chip": "esp32c3",
+      "repeat": false,
+      "compiled": true,
+      "elfSha256": "3ed55d341b05f65d204a4fb558fe801b6c7df7077960cec3b55dc12c9d353a0d",
+      "sourceUnchanged": true,
+      "additionalPackBytes": 0
+    },
+    {
+      "chip": "esp32s3",
+      "repeat": false,
+      "compiled": true,
+      "elfSha256": "ec6d67e5e4b185097c208af69b2f4ad7ce00c7335f633f91463693c1095e9679",
+      "sourceUnchanged": true,
+      "additionalPackBytes": 0
+    },
+    {
+      "chip": "esp32c3",
+      "repeat": true,
+      "compiled": true,
+      "elfSha256": "3ed55d341b05f65d204a4fb558fe801b6c7df7077960cec3b55dc12c9d353a0d",
+      "sourceUnchanged": true,
+      "additionalPackBytes": 0
+    }
+  ],
+  "installations": 1,
+  "receiptUnchanged": true
+}

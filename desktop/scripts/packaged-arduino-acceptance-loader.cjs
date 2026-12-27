@@ -8,7 +8,7 @@ module.exports=function loadPackagedArduino(app){
  const filename=path.join(app,'lib/backend/main.js');if(cache.has(filename))return cache.get(filename);
  const source=fs.readFileSync(filename,'utf8'),marker='// src-gen/backend/main.js\n',index=source.indexOf(marker);
  if(index<0||source.indexOf(marker,index+marker.length)!==-1)throw Error('Unrecognized packaged backend entry point');
- const code=source.slice(0,index)+`\nrequire_Reflect();\nmodule.exports={...require_nodu_arduino_server(),...require_nodu_embedded_server(),...require_nodu_project_generator(),...require_nodu_arduino_language()};\n`;
+ const code=source.slice(0,index)+`\nrequire_Reflect();\nmodule.exports={...require_nodu_arduino_server(),...require_nodu_embedded_server(),...require_nodu_project_generator(),...require_nodu_arduino_language(),...require_nodu_arduino_offline(),...require_nodu_arduino_pack()};\n`;
  const loaded=new Module(filename,module);loaded.filename=filename;loaded.paths=Module._nodeModulePaths(path.dirname(filename));loaded._compile(code,filename);
  loaded.exports.productionBackend={filename,sha256:crypto.createHash('sha256').update(source).digest('hex'),entryPointSuppressed:true,applicationFilesModified:false};
  cache.set(filename,loaded.exports);return loaded.exports;

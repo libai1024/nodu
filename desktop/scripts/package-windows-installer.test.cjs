@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
+const powershell = process.platform === 'win32' ? 'powershell.exe' : 'pwsh';
+const skipPowerShell = process.platform !== 'win32' && spawnSync(powershell, ['-Version']).status !== 0;
 const { splitArchive, assemblyScriptFor, verifyIdentity, sha256, scriptFor } = require('./package-windows-installer.cjs');
 
 test('offline volumes reconstruct exactly and record every part digest', () => {
@@ -38,7 +40,7 @@ test('installer refuses validation builds, dirty builds and mixed source identit
     assert.ok(!script.includes('RMDir /r "$INSTDIR\\Data"'));
 });
 
-test('Windows assembly rejects missing/corrupt parts and preserves existing files', { skip: process.platform !== 'win32' }, () => {
+test('Windows assembly rejects missing/corrupt parts and preserves existing files', { skip: skipPowerShell }, () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-assembly-'));
     try {
         const archive = path.join(dir, 'Nodu.zip'), output = path.join(dir, 'assembled.zip'), script = path.join(dir, 'assemble.ps1');
@@ -46,22 +48,22 @@ test('Windows assembly rejects missing/corrupt parts and preserves existing file
         const parts = splitArchive(archive, dir, 3000);
         fs.writeFileSync(script, '\ufeff' + assemblyScriptFor(parts, sha256(archive)));
         const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-SourceDirectory', dir, '-Destination', output];
-        execFileSync('powershell.exe', args, { stdio: 'pipe' });
+        execFileSync(powershell, args, { stdio: 'pipe' });
         assert.equal(sha256(output), sha256(archive));
-        assert.equal(spawnSync('powershell.exe', args).status, 1);
+        assert.equal(spawnSync(powershell, args).status, 1);
         assert.equal(sha256(output), sha256(archive), 'Existing destination must survive rejected assembly');
         fs.unlinkSync(output);
         const first = path.join(dir, parts[0].name), bytes = fs.readFileSync(first);
         fs.writeFileSync(first, Buffer.alloc(bytes.length, 0));
-        assert.equal(spawnSync('powershell.exe', args).status, 1);
+        assert.equal(spawnSync(powershell, args).status, 1);
         assert.ok(!fs.existsSync(output));
         fs.unlinkSync(first);
-        assert.equal(spawnSync('powershell.exe', args).status, 1);
+        assert.equal(spawnSync(powershell, args).status, 1);
         assert.ok(!fs.existsSync(output));
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('Windows extraction keeps Unicode names and checks the ZIP digest before writing', { skip: process.platform !== 'win32' }, () => {
+test('Windows extraction keeps Unicode names and checks the ZIP digest before writing', { skip: skipPowerShell }, () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nodu-unicode-'));
     try {
         const archive = path.join(dir, 'Nodu.zip'), portable = path.join(dir, 'Nodu-win32-x64');
@@ -71,12 +73,12 @@ test('Windows extraction keeps Unicode names and checks the ZIP digest before wr
         fs.writeFileSync(path.join(portable, 'Nodu.exe'), 'fixture');
         const name = '1986ве1т-中文.cfg';
         fs.writeFileSync(path.join(portable, name), 'contents');
-        execFileSync('python', [path.join(__dirname, 'windows-archive.py'), portable, archive]);
+        execFileSync(process.platform === 'win32' ? 'python' : 'python3', [path.join(__dirname, 'windows-archive.py'), portable, archive]);
         const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Archive', archive, '-Destination', target, '-ExpectedHash'];
-        assert.equal(spawnSync('powershell.exe', [...args, 'a'.repeat(64)]).status, 1);
+        assert.equal(spawnSync(powershell, [...args, 'a'.repeat(64)]).status, 1);
         assert.ok(!fs.existsSync(path.join(target, 'Nodu.exe')));
         fs.unlinkSync(path.join(target, 'install-error.log'));
-        const result = spawnSync('powershell.exe', [...args, sha256(archive)], { encoding: 'utf8' });
+        const result = spawnSync(powershell, [...args, sha256(archive)], { encoding: 'utf8' });
         if (result.status) throw new Error(result.stderr || fs.readFileSync(path.join(target, 'install-error.log'), 'utf8'));
         assert.equal(fs.readFileSync(path.join(target, name), 'utf8'), 'contents');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }

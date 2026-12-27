@@ -1,0 +1,17 @@
+{
+  "sourceCommit": "888bfb19364dd64ec398a8457316b53315382d79",
+  "profile": "base",
+  "host": "darwin-arm64",
+  "localVersionFixture": "2.1.10",
+  "network": false,
+  "manualCopyRejected": true,
+  "olderZipRejected": true,
+  "wrongZipPreservedExistingData": true,
+  "recoveredByMatchingZip": true,
+  "verifiedEditor": true,
+  "otherFilePreserved": true,
+  "receiptReplaced": true,
+  "retainedPackBytes": 886830709,
+  "additionalRetainedBytes": 0,
+  "installations": 1
+}

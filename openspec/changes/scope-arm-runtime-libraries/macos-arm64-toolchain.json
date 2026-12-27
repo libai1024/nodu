@@ -1,0 +1,151 @@
+{
+  "host": "darwin-arm64",
+  "hardwareAccessed": false,
+  "lockedInputs": 9,
+  "armInputSha256": "c7c78ffab9bebfce91d99d3c24da6bf4b81c01e16cf551eb2ff9f25b9e0a3818",
+  "sdkFilesChecked": 401,
+  "toolkitAssembly": {
+    "priorRelease": {
+      "version": "2026.11.01",
+      "armFiles": 2780,
+      "armBytes": 144873684,
+      "files": 6184,
+      "bytes": 638973144,
+      "sdkFiles": 401,
+      "sourceCount": 5
+    },
+    "rebuiltRelease": {
+      "version": "2026.11.01",
+      "armFiles": 2970,
+      "armBytes": 152219193,
+      "files": 6375,
+      "bytes": 646320451,
+      "sdkFiles": 401,
+      "sourceCount": 5
+    },
+    "packaged": {
+      "version": "2026.11.01",
+      "armFiles": 2970,
+      "armBytes": 152219193,
+      "files": 6371,
+      "bytes": 326712806,
+      "sdkFiles": 401,
+      "sourceCount": 5
+    }
+  },
+  "matchesUpstream": [
+    "devArmSubset",
+    "rebuiltRelease",
+    "packaged"
+  ],
+  "projects": {
+    "version": "2026.11.01",
+    "fileCount": 6371,
+    "cachedCheck": true,
+    "inPlace": false,
+    "digest": "fdc85ed752970f1017b1b9cad8216a92dc35bed6203cfb950a91ef88b9443a1c",
+    "records": [
+      {
+        "target": "STM32F103C8Tx",
+        "flashBytes": 2628,
+        "binaryBytes": 2628,
+        "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+        "elfSha256": "ee82470315ad0d35dc6b2d91021cc6a9e34f2880067796cf457045caee608c75"
+      },
+      {
+        "target": "STM32F407ZGTx",
+        "flashBytes": 3656,
+        "binaryBytes": 3656,
+        "binarySha256": "ba9bb8121a24889d524e5d54663eedce552969dfd9d1dbf844f5b0979d8cb14c",
+        "elfSha256": "3a64b9a85be4e954f0b6261078a82a6601956d50e5749a2a332150daafafbe2c"
+      }
+    ]
+  },
+  "version": "14.2.1",
+  "results": [
+    {
+      "id": "GD32F103C8Tx",
+      "directory": "thumb/v7-m/nofp",
+      "bytes": 15088,
+      "sha256": "7a4ee4165f8a2ebba20eab1cc99e3863c4aea8127be6876ae58db2a3db5ac6cc"
+    },
+    {
+      "id": "GD32F303CCTx",
+      "directory": "thumb/v7e-m+fp/hard",
+      "bytes": 15368,
+      "sha256": "55fb0d3729804bd51ca1ff5c3c335ae677f1275878c73b9e3961a95aaf188712"
+    },
+    {
+      "id": "STM32F103C8Tx",
+      "directory": "thumb/v7-m/nofp",
+      "bytes": 15088,
+      "sha256": "7a4ee4165f8a2ebba20eab1cc99e3863c4aea8127be6876ae58db2a3db5ac6cc"
+    },
+    {
+      "id": "STM32F407ZGTx",
+      "directory": "thumb/v7e-m+fp/hard",
+      "bytes": 15368,
+      "sha256": "55fb0d3729804bd51ca1ff5c3c335ae677f1275878c73b9e3961a95aaf188712"
+    },
+    {
+      "id": "STM32G070RBTx",
+      "directory": "thumb/v6-m/nofp",
+      "bytes": 20432,
+      "sha256": "8952e438ee66b623db25dea73259e64d3b6ea608529f616467fdd816d3a0406a"
+    },
+    {
+      "id": "STM32G0B1RETx",
+      "directory": "thumb/v6-m/nofp",
+      "bytes": 20432,
+      "sha256": "8952e438ee66b623db25dea73259e64d3b6ea608529f616467fdd816d3a0406a"
+    },
+    {
+      "id": "STM32G431CBTx",
+      "directory": "thumb/v7e-m+fp/hard",
+      "bytes": 15368,
+      "sha256": "55fb0d3729804bd51ca1ff5c3c335ae677f1275878c73b9e3961a95aaf188712"
+    },
+    {
+      "id": "STM32G474RETx",
+      "directory": "thumb/v7e-m+fp/hard",
+      "bytes": 15368,
+      "sha256": "55fb0d3729804bd51ca1ff5c3c335ae677f1275878c73b9e3961a95aaf188712"
+    },
+    {
+      "id": "STM32H743VITx",
+      "directory": "thumb/v7e-m+dp/hard",
+      "bytes": 12120,
+      "sha256": "88425529bc1b3103c3fc7b6da5e636bead4bee8cd5d418ef3373fd0399bcf19c"
+    },
+    {
+      "id": "STM32H750VBTx",
+      "directory": "thumb/v7e-m+dp/hard",
+      "bytes": 12120,
+      "sha256": "88425529bc1b3103c3fc7b6da5e636bead4bee8cd5d418ef3373fd0399bcf19c"
+    },
+    {
+      "id": "m4-soft",
+      "directory": "thumb/v7e-m/nofp",
+      "bytes": 15224,
+      "sha256": "4ee5363a77b0ecb2ce2ae565756890b5b8a5c3d4caf12f4b6c1c7a346a156cbd"
+    },
+    {
+      "id": "m4-softfp",
+      "directory": "thumb/v7e-m+fp/softfp",
+      "bytes": 15240,
+      "sha256": "c2f7ed08c6e687dea3f559dd0b34f42e823f393ed85dccd251caa45e18bd8a4d"
+    },
+    {
+      "id": "m7-softfp",
+      "directory": "thumb/v7e-m+dp/softfp",
+      "bytes": 12264,
+      "sha256": "972b37b7adec67b01535bf42c536d51f66f74cec8e97d6fc33344ee9551cb2d9"
+    },
+    {
+      "id": "m7-sp-hard",
+      "directory": "thumb/v7e-m+fp/hard",
+      "bytes": 15368,
+      "sha256": "55fb0d3729804bd51ca1ff5c3c335ae677f1275878c73b9e3961a95aaf188712"
+    }
+  ]
+}

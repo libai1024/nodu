@@ -38,6 +38,7 @@ export interface DebugSession {
 export interface SourceLocation { file: string; line: number; func?: string; address: string; role: string }
 export interface CrashReport { receipt: BuildReceipt; locations: SourceLocation[]; sourceChanged: boolean }
 
+export interface CpuRegister { name: string; value?: number; error?: string }
 export interface DebugFrame { level?: string; addr?: string; func?: string; file?: string; fullname?: string; line?: string }
 export interface SourceStop extends Partial<DebugSession> {
     state: 'closed' | 'starting' | 'running' | 'stopped' | 'error';

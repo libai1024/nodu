@@ -476,3 +476,62 @@ fn unvalidated_cached_manifests_reject_traversal_empty_files_and_symlinks() {
     second.close();
     f.shutdown();
 }
+
+#[test]
+fn toolkit_packaged_switch_rollback_and_same_digest_repair_change_the_live_root() {
+    let mut f = ToolkitFixture::setup();
+    // Restart the isolated coordinator with a fresh handshake for the released manifest.
+    f.harness.handle.shutdown();
+    let seed = &f.harness.builtin_toolkit_dir;
+    let manifest_file = seed.join("toolkit.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&manifest_file).unwrap()).unwrap();
+    manifest["profile"] = json!("release");
+    manifest["builtinStorage"] = json!("in-place");
+    manifest["sourceDelivery"] = json!("external-offer");
+    let bytes = serde_json::to_vec(&manifest).unwrap();
+    fs::write(&manifest_file, &bytes).unwrap();
+    let digest = sha256_hex(&bytes);
+    f.harness.builtin_digest.clone_from(&digest);
+    f.harness.handle = nodu_coordinator::Coordinator::start(f.harness.config.clone())
+        .unwrap()
+        .expect("fresh coordinator");
+    let first = f.connect();
+    let second = f.connect();
+    let open = |client: &TestClient, project: &Path| {
+        client
+            .request("openProject", json!({"path":project}))
+            .unwrap()["toolkit"]["root"]
+            .clone()
+    };
+    let snapshots = f.harness.home_dir.join("toolkits");
+    let repaired = snapshots.join(&digest);
+    assert_eq!(open(&first, &f.project_a), json!(seed));
+    assert_eq!(
+        open(&second, &f.project_b),
+        json!(snapshots.join(&f.alternate_digest))
+    );
+    assert_eq!(open(&first, &f.project_a), json!(seed));
+    assert!(!repaired.exists());
+
+    let lease = first
+        .request("toolkitMaintenance", json!({"digest":digest}))
+        .unwrap();
+    let member = "openocd/bin/openocd";
+    fs::create_dir_all(repaired.join("openocd/bin")).unwrap();
+    fs::copy(&manifest_file, repaired.join("toolkit.json")).unwrap();
+    fs::copy(seed.join(member), repaired.join(member)).unwrap();
+    fs::write(seed.join(member), b"damaged").unwrap();
+    first
+        .request("toolkitMaintenanceRelease", json!({"token":lease["token"]}))
+        .unwrap();
+    assert_eq!(open(&second, &f.project_a), json!(repaired));
+    assert_eq!(
+        open(&first, &f.project_b),
+        json!(snapshots.join(&f.alternate_digest))
+    );
+    assert_eq!(open(&second, &f.project_a), json!(repaired));
+    assert_eq!(fs::read(seed.join(member)).unwrap(), b"damaged");
+    first.close();
+    second.close();
+    f.shutdown();
+}

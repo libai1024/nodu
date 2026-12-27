@@ -1,0 +1,178 @@
+{
+  "sourceCommit": "b030db2a55052c7f809589fdafbbe5c65b72ae46",
+  "host": "darwin-arm64",
+  "version": "2.1.0",
+  "network": false,
+  "hardwareAccessed": false,
+  "sameProfileDirectory": true,
+  "sameProjectPerTarget": true,
+  "networkAndOtherApplicationResourcesBlocked": true,
+  "existingC3FirmwarePreservedWithoutPack": true,
+  "onePackImport": true,
+  "originalPackReceiptUnchanged": true,
+  "compilerAndSdkMetadataUnchanged": true,
+  "metadataFields": [
+    "relativePath",
+    "inode",
+    "size",
+    "mtimeNs",
+    "mode"
+  ],
+  "previousVersionUpgrade": false,
+  "changedInputFiles": 0,
+  "trials": [
+    {
+      "step": 1,
+      "profile": "full",
+      "chip": "esp32c3",
+      "bundle": "available",
+      "priorChipState": "absent",
+      "elfSha256": "071404a6795bb3a4dde4ca47d73c581180d00c09393ba7e84352e8103a032baf",
+      "compiled": true,
+      "after": "available",
+      "chips": {
+        "esp32c3": "ready",
+        "esp32s3": "absent"
+      },
+      "packBytes": 0,
+      "bytes": 1312728402,
+      "packDirectories": 0,
+      "action": "compile"
+    },
+    {
+      "step": 2,
+      "profile": "base",
+      "chip": "esp32c3",
+      "bundle": "import",
+      "packInstalled": false,
+      "priorChipState": "unverified",
+      "existingFirmwarePreserved": true,
+      "requestedFile": "Nodu-2.1.0-esp32-darwin-arm64.zip",
+      "compiled": false,
+      "after": "import",
+      "chips": {
+        "esp32c3": "unverified",
+        "esp32s3": "absent"
+      },
+      "packBytes": 0,
+      "bytes": 1312728402,
+      "packDirectories": 0,
+      "action": "inspect-no-pack"
+    },
+    {
+      "step": 3,
+      "profile": "base",
+      "chip": "esp32c3",
+      "bundle": "import",
+      "packInstalled": false,
+      "priorChipState": "unverified",
+      "elfSha256": "071404a6795bb3a4dde4ca47d73c581180d00c09393ba7e84352e8103a032baf",
+      "compiled": true,
+      "after": "available",
+      "chips": {
+        "esp32c3": "ready",
+        "esp32s3": "absent"
+      },
+      "packBytes": 886830709,
+      "bytes": 2210152174,
+      "packDirectories": 1,
+      "action": "import-and-compile"
+    },
+    {
+      "step": 4,
+      "profile": "base",
+      "chip": "esp32s3",
+      "bundle": "available",
+      "packInstalled": true,
+      "priorChipState": "absent",
+      "elfSha256": "41cad5c289c3fbb51a031f8cf6f3f71435e8aa263e79eef2318b135636f18254",
+      "compiled": true,
+      "after": "available",
+      "chips": {
+        "esp32c3": "ready",
+        "esp32s3": "ready"
+      },
+      "packBytes": 886830709,
+      "bytes": 3019748320,
+      "packDirectories": 1,
+      "action": "compile-other-chip"
+    },
+    {
+      "step": 5,
+      "profile": "full",
+      "chip": "esp32s3",
+      "bundle": "available",
+      "priorChipState": "ready",
+      "elfSha256": "41cad5c289c3fbb51a031f8cf6f3f71435e8aa263e79eef2318b135636f18254",
+      "compiled": true,
+      "after": "available",
+      "chips": {
+        "esp32c3": "ready",
+        "esp32s3": "ready"
+      },
+      "packBytes": 886830709,
+      "bytes": 3030444264,
+      "packDirectories": 1,
+      "action": "reopen"
+    },
+    {
+      "step": 6,
+      "profile": "full",
+      "chip": "esp32c3",
+      "bundle": "available",
+      "priorChipState": "ready",
+      "elfSha256": "071404a6795bb3a4dde4ca47d73c581180d00c09393ba7e84352e8103a032baf",
+      "compiled": true,
+      "after": "available",
+      "chips": {
+        "esp32c3": "ready",
+        "esp32s3": "ready"
+      },
+      "packBytes": 886830709,
+      "bytes": 3041320091,
+      "packDirectories": 1,
+      "action": "reopen"
+    },
+    {
+      "step": 7,
+      "profile": "base",
+      "chip": "esp32c3",
+      "bundle": "available",
+      "packInstalled": true,
+      "priorChipState": "ready",
+      "elfSha256": "071404a6795bb3a4dde4ca47d73c581180d00c09393ba7e84352e8103a032baf",
+      "compiled": true,
+      "after": "available",
+      "chips": {
+        "esp32c3": "ready",
+        "esp32s3": "ready"
+      },
+      "packBytes": 886830709,
+      "bytes": 3051913154,
+      "packDirectories": 1,
+      "action": "reopen"
+    }
+  ],
+  "compilerAndSdkFiles": {
+    "c3": {
+      "files": 1865,
+      "bytes": 795512329
+    },
+    "s3": {
+      "files": 2257,
+      "bytes": 441767837
+    },
+    "c3libs": {
+      "files": 5859,
+      "bytes": 226113945
+    },
+    "s3libs": {
+      "files": 6495,
+      "bytes": 323706293
+    }
+  },
+  "repeatElfMatched": {
+    "esp32c3": true,
+    "esp32s3": true
+  }
+}

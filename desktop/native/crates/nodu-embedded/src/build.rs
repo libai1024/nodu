@@ -79,9 +79,27 @@ pub fn lock_build(project: &Project) -> Outcome<BuildLock> {
     Ok(BuildLock(file))
 }
 
+// The registered DACIR project files are immutable inputs. Ask GNU ld for the
+// same region table as native templates without editing the linked workspace.
+fn initial_linker_flags(project: &Project) -> Option<&'static str> {
+    (project.is_external()
+        && project
+            .manifest
+            .pointer("/build/adapter")
+            .and_then(Value::as_str)
+            == Some("dacir-directory-v1"))
+    .then_some("-Wl,--print-memory-usage")
+}
+
 fn configure_stamp(project: &Project, toolkit: &Toolkit) -> Value {
-    json!({"toolkit": toolkit.root.display().to_string(), "version": toolkit.version(),
-           "preset": project.preset(), "printfFloat": project.printf_float()})
+    let mut stamp = json!({"toolkit": toolkit.root.display().to_string(), "version": toolkit.version(),
+           "preset": project.preset(), "printfFloat": project.printf_float()});
+    // CMake consumes *_INIT only when creating the cache. Refresh existing
+    // DACIR build directories once and leave other projects' stamps unchanged.
+    if let Some(flags) = initial_linker_flags(project) {
+        stamp["linkerFlagsInit"] = json!(flags);
+    }
+    stamp
 }
 
 fn diag_context(project: &Project, toolkit: &Toolkit) -> Context {
@@ -229,6 +247,9 @@ fn ensure_configured(
             ),
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON".into(),
         ];
+        if let Some(flags) = initial_linker_flags(project) {
+            args.push(format!("-DCMAKE_EXE_LINKER_FLAGS_INIT={flags}"));
+        }
     }
     let done = run_tool(
         env,
@@ -1069,6 +1090,46 @@ pub fn current_artifact(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dacir_memory_output_invalidates_only_its_old_configuration() {
+        let root = tempfile::tempdir().unwrap();
+        let catalog = crate::catalog::Catalog::new(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scope-extension/resources/stm32"),
+        );
+        let mut project = Project {
+            root: root.path().to_owned(),
+            manifest: json!({}),
+            chip: catalog.chip("STM32F103C8Tx").unwrap(),
+            board: crate::catalog::Board {
+                value: json!({}),
+                dir: root.path().to_owned(),
+            },
+        };
+        let toolkit = Toolkit {
+            root: root.path().join("tools"),
+            manifest: json!({"version":"test"}),
+        };
+        let old_stamp = configure_stamp(&project, &toolkit);
+        assert!(old_stamp.get("linkerFlagsInit").is_none());
+        for build in [
+            json!({"external":true}),
+            json!({"external":true,"adapter":"nodu-hal-f103-72mhz-v1"}),
+            json!({"external":false,"adapter":"dacir-directory-v1"}),
+        ] {
+            project.manifest["build"] = build;
+            assert_eq!(configure_stamp(&project, &toolkit), old_stamp);
+        }
+        project.manifest["build"] = json!({"external":true,"adapter":"dacir-directory-v1"});
+        let stamp = configure_stamp(&project, &toolkit);
+        assert_ne!(stamp, old_stamp);
+        assert_eq!(stamp["linkerFlagsInit"], "-Wl,--print-memory-usage");
+        assert_eq!(configure_stamp(&project, &toolkit), stamp);
+        project.manifest["build"]["preset"] = json!("release");
+        let release = configure_stamp(&project, &toolkit);
+        assert_ne!(release, stamp);
+        assert_eq!(release["linkerFlagsInit"], stamp["linkerFlagsInit"]);
+    }
 
     fn section(index: usize, name: &str, size: u64, vma: u64, lma: u64, flags: &str) -> String {
         format!(

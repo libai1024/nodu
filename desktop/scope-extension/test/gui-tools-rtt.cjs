@@ -183,6 +183,9 @@ test('the hosted build output carries capacity and the size list after a build',
     const tree = nodes(view.p.render());
     const size = tree.find(n => n.type === 'size-section');
     assert.ok(size, 'capacity follows the build log'); assert.equal(size.props.capacity.FLASH.percent, 50);
+    assert.equal(text(tree.find(n => n.type === 'strong' && text(n).includes('GCC 构建通过'))), 'GCC 构建通过');
+    view.p.model.lastBuild.receipt = { buildId: 'abcd1234-long-id' };
+    assert.ok(nodes(view.p.render()).some(n => n.type === 'strong' && text(n) === 'GCC 构建通过 · abcd1234'));
     view.p.model.lastBuild = undefined;
     assert.equal(nodes(view.p.render()).some(n => n.type === 'size-section'), false, 'nothing before the first build');
 });

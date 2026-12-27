@@ -1,0 +1,98 @@
+{
+  "sourceCommit": "51da2fd42347c5cd290f49fe03351044e90e5c39",
+  "host": "darwin-arm64",
+  "network": "sandbox-exec deny network*",
+  "gitHubCommand": "local fixture only, isolated PATH",
+  "usesCredentials": false,
+  "uploaded": false,
+  "earlierMissingFileCheck": [
+    {
+      "case": "good",
+      "accepted": true,
+      "status": 0
+    },
+    {
+      "case": "single",
+      "accepted": true,
+      "status": 0
+    },
+    {
+      "case": "broken-zip",
+      "accepted": false,
+      "status": 1
+    },
+    {
+      "case": "wrong-commit",
+      "accepted": false,
+      "status": 1
+    },
+    {
+      "case": "wrong-profile",
+      "accepted": false,
+      "status": 1
+    },
+    {
+      "case": "public",
+      "accepted": false,
+      "status": 1
+    },
+    {
+      "case": "unrelated",
+      "accepted": false,
+      "status": 1
+    },
+    {
+      "case": "missing-arduino",
+      "accepted": true,
+      "status": 0
+    },
+    {
+      "case": "missing-stm32",
+      "accepted": true,
+      "status": 0
+    }
+  ],
+  "initialFailures": [
+    "the draft receives only the agreed files for full",
+    "full rejects an empty arduino source archive",
+    "full rejects an empty stm32 source archive",
+    "the draft receives only the agreed files for full-and-base",
+    "full-and-base rejects an empty arduino source archive",
+    "full-and-base rejects an empty stm32 source archive",
+    "Windows draft rejects inflated size",
+    "Windows draft rejects unrelated report",
+    "Windows draft rejects checksum naming another file"
+  ],
+  "final": {
+    "tests": 20,
+    "suites": 0,
+    "pass": 20,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "checks": [
+    "the Windows draft step is restricted to explicit main releases",
+    "the draft receives only the agreed files for full",
+    "full rejects an empty arduino source archive",
+    "full rejects an empty stm32 source archive",
+    "the draft receives only the agreed files for full-and-base",
+    "full-and-base rejects an empty arduino source archive",
+    "full-and-base rejects an empty stm32 source archive",
+    "Windows draft rejects altered ZIP",
+    "Windows draft rejects checksum naming another file",
+    "Windows draft rejects missing source archive",
+    "Windows draft rejects missing report",
+    "Windows draft rejects inflated size",
+    "Windows draft rejects other platform",
+    "Windows draft rejects other commit",
+    "Windows draft rejects dirty tree",
+    "Windows draft rejects wrong profile",
+    "Windows draft rejects other version",
+    "Windows draft rejects unrelated report",
+    "Windows draft rejects published release",
+    "Windows draft rejects unrelated draft"
+  ],
+  "scriptSha256": "0970577dac1c16f9c7beff0927ce2138038e1b112c9b948b4a66b50d37b300e8"
+}

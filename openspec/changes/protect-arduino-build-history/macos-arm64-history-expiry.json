@@ -1,0 +1,152 @@
+{
+  "sourceCommit": "04b6ee964df37240484d1b381c85f028a5ec26b1",
+  "profile": "base",
+  "host": "darwin-arm64",
+  "network": false,
+  "hardwareAccessed": false,
+  "backendSha256": "fc55a4978d591e5476e8413ca4abb7893777d0856a86fb6f9c5a36894a311c56",
+  "methodology": "Fresh local ZIP import with the installed backend. 14 real C3 compilations and 1 S3 compilation. Only fixture timestamps, the last-upload index and an extra file are synthetic. Clock unchanged. No device access.",
+  "snapshots": [
+    {
+      "phase": "all younger than 24 hours",
+      "C3": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "S3": [
+        1
+      ],
+      "historyBytes": 128956561,
+      "separateBuildIds": true,
+      "allRetainedPayloadsAndReceiptsIntact": true,
+      "reportedBytesMatched": true
+    },
+    {
+      "phase": "older than 48h with #1 marked as last upload and #3 containing an extra file",
+      "C3": [
+        1,
+        3,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "S3": [
+        1
+      ],
+      "historyBytes": 118222750,
+      "separateBuildIds": true,
+      "allRetainedPayloadsAndReceiptsIntact": true,
+      "reportedBytesMatched": true
+    },
+    {
+      "phase": "unreadable upload index pauses expiry",
+      "C3": [
+        1,
+        3,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "S3": [
+        1
+      ],
+      "historyBytes": 128956600,
+      "separateBuildIds": true,
+      "allRetainedPayloadsAndReceiptsIntact": true,
+      "reportedBytesMatched": true
+    },
+    {
+      "phase": "restored upload index resumes expiry",
+      "C3": [
+        1,
+        3,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "S3": [
+        1
+      ],
+      "historyBytes": 118222748,
+      "separateBuildIds": true,
+      "allRetainedPayloadsAndReceiptsIntact": true,
+      "reportedBytesMatched": true
+    },
+    {
+      "phase": "separate cache cleanup",
+      "C3": [
+        1,
+        3,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "S3": [
+        1
+      ],
+      "historyBytes": 118222748,
+      "separateBuildIds": true,
+      "allRetainedPayloadsAndReceiptsIntact": true,
+      "reportedBytesMatched": true
+    }
+  ],
+  "compilations": {
+    "esp32c3": 14,
+    "esp32s3": 1
+  },
+  "preservedExtraFile": true,
+  "lastUploadRetained": true,
+  "cacheBytesRemoved": 64862455,
+  "expiredC3": [
+    2,
+    4,
+    5,
+    6
+  ],
+  "retainedC3": [
+    1,
+    3,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+  ],
+  "retainedS3": [
+    1
+  ],
+  "preservedSources": true
+}

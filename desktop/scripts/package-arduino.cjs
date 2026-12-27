@@ -83,27 +83,124 @@ function planPackages(indices, host) {
 function verifyPlan(plan, host, slimmedPackages = {}) {
     const locked = require('./arduino-release.lock.json').hosts[host];
     if (!locked) { throw new Error('Arduino 官方资源锁与依赖闭包不一致'); }
+    const scope = require('./arduino-compiler-scope.json');
+    if (!slimmedPackages || typeof slimmedPackages !== 'object' || Array.isArray(slimmedPackages)) {
+        throw new Error('Arduino 裁剪记录无效');
+    }
+    const ids = Object.keys(slimmedPackages);
+    if (ids.length && (ids.length !== Object.keys(scope).length
+        || ids.some(id => !Object.hasOwn(scope, id) || !plan.records.some(item => item.id === id)))) {
+        throw new Error('Arduino 裁剪范围与当前主机不匹配');
+    }
     const activeLockedCount = Object.keys(locked).filter(id => !UNOPENED_ESP32_TOOLS.has(id.split('@')[0])).length;
-    if (activeLockedCount !== plan.records.length) { throw new Error('Arduino 官方资源锁与依赖闭包不一致'); }
+    if (activeLockedCount !== plan.records.length || new Set(plan.records.map(item => item.id)).size !== plan.records.length) {
+        throw new Error('Arduino 官方资源锁与依赖闭包不一致');
+    }
     for (const asset of plan.records) {
         const record = locked[asset.id];
-        if (!record || record.file !== asset.archiveFileName || record.url !== asset.url) {
+        if (!record || UNOPENED_ESP32_TOOLS.has(asset.id.split('@')[0]) || record.file !== asset.archiveFileName || record.url !== asset.url) {
             throw new Error(`Arduino 官方资源锁不匹配：${asset.id}`);
         }
         const assetSha = asset.checksum.replace(/^SHA-256:/, '').toLowerCase();
         const assetSize = Number(asset.size);
-        const slim = slimmedPackages?.[asset.id];
         const exactMatch = record.size === assetSize && record.sha256 === assetSha;
-        const slimMatch = slim && slim.upstreamSha256 === record.sha256 && slim.upstreamSize === record.size
-            && slim.slimmedSha256 === assetSha && slim.slimmedSize === assetSize
-            && Array.isArray(slim.prunedPrefixes) && slim.prunedPrefixes.length > 0;
-        if (!exactMatch && !slimMatch) {
+        if (Object.hasOwn(slimmedPackages, asset.id)) {
+            const slim = slimmedPackages[asset.id], approved = scope[asset.id][host];
+            // The existing Windows distribution also updates its Espressif index.
+            // On Apple Silicon the original index stays intact.
+            if (!approved || slim?.upstreamSha256 !== record.sha256 || slim.upstreamSize !== record.size
+                || slim.slimmedSha256 !== approved.sha256 || slim.slimmedSize !== approved.size
+                || JSON.stringify(slim.prunedPrefixes) !== JSON.stringify(scope[asset.id].prunedPrefixes)
+                || (host === 'win32-x64' ? assetSha !== approved.sha256 || assetSize !== approved.size : !exactMatch)) {
+                throw new Error(`Arduino 裁剪归档与已核对内容不符：${asset.id}`);
+            }
+        } else if (!exactMatch) {
             throw new Error(`Arduino 官方资源锁不匹配：${asset.id}`);
         }
     }
 }
+
+function installProfile(plan, slimmedPackages = {}) {
+    const pkg = { ...plan.packager, platforms: [plan.platform] };
+    if (Object.keys(slimmedPackages).length) {
+        pkg.tools = pkg.tools.map(tool => {
+            const id = `${pkg.name}:${tool.name}@${tool.version}`;
+            const slim = slimmedPackages[id];
+            if (!slim) return tool;
+            const archive = plan.records.find(item => item.id === id).archiveFileName;
+            return { ...tool, systems: tool.systems.map(system => system.archiveFileName !== archive ? system
+                : { ...system, size: String(slim.slimmedSize), checksum: 'SHA-256:' + slim.slimmedSha256 }) };
+        });
+    }
+    return { packages: [pkg], IsTrusted: false, version: 2 };
+}
+
+const OFFER_PATH = 'sources/CORRESPONDING-SOURCES.json';
+
+function reviewedLock(host) {
+    if (host === 'darwin-arm64') return require('./arduino-release-sources.lock.json');
+    if (host === 'win32-x64') return require('./arduino-release-sources.win32-x64.lock.json');
+}
+
+function verifyReviewedSources(host, required, coverage, sourcePool) {
+    const lock = reviewedLock(host);
+    // Other host targets retain their existing per-component validation.
+    if (!lock) return;
+    if (lock.schemaVersion !== 1 || !lock.hosts.includes(host)) throw new Error('对应源码锁与发行主机不匹配');
+    const claims = new Map(coverage.map(item => [item.component, item]));
+    if (claims.size !== coverage.length) throw new Error('对应源码组件声明重复');
+    const approved = new Map(lock.coverage.map(item => [item.component, item]));
+    for (const id of required) {
+        const entry = approved.get(id), claim = claims.get(id);
+        const selected = new Set(claim.files);
+        if (entry?.complete !== true || !Array.isArray(claim.hosts) || claim.hosts.length !== 1 || claim.hosts[0] !== host
+            || selected.size !== claim.files.length || selected.size !== entry.files.length
+            || !entry.files.every(name => selected.has('sources/' + name))) {
+            throw new Error(`对应源码组件与审核记录不符：${id}`);
+        }
+    }
+    for (const pin of lock.files) {
+        const item = sourcePool.get('sources/' + pin.path);
+        if (!item || item.kind !== pin.kind || item.size !== pin.size || item.sha256 !== pin.sha256 || item.url !== pin.url) {
+            throw new Error(`对应源码或许可与审核记录不符：${pin.path}`);
+        }
+    }
+    // Same canonical UTF-8 byte order and lines as the Python source collector.
+    // Notice files extracted from archives have no separate coverage entries.
+    const notices = [];
+    for (const file of sourcePool.values()) {
+        if (file.kind !== 'license' || !file.path.startsWith('sources/') || file.path === OFFER_PATH) continue;
+        notices.push({ name: Buffer.from(file.path.slice('sources/'.length)), file });
+    }
+    const digest = crypto.createHash('sha256');
+    for (const { name, file } of notices.sort((a, b) => Buffer.compare(a.name, b.name))) {
+        digest.update(file.sha256 + ' ' + file.size + ' ').update(name).update('\n');
+    }
+    if (notices.length !== lock.licenseInventory?.count || digest.digest('hex') !== lock.licenseInventory.sha256) {
+        throw new Error('对应源码许可文件清单与审核记录不符');
+    }
+}
+
+function verifyExternalOffer(root, manifest) {
+    const offer = JSON.parse(fs.readFileSync(path.join(root, OFFER_PATH), 'utf8'));
+    if (offer.schema !== 1 || offer.host !== manifest.host || offer.bundleId !== manifest.id
+        || offer.delivery !== 'external-offer' || offer.correspondingSourcesUrl !== CORRESPONDING_SOURCES_URL
+        || manifest.correspondingSourcesUrl !== CORRESPONDING_SOURCES_URL || !Array.isArray(offer.externalSources)
+        || offer.externalSources.length !== manifest.externalSources.length) {
+        throw new Error('Arduino 外部源码交付与应用清单不一致');
+    }
+    manifest.externalSources.forEach((record, index) => {
+        if (['path', 'kind', 'sha256', 'size', 'url'].some(key => offer.externalSources[index]?.[key] !== record[key])) {
+            throw new Error('Arduino 外部源码交付记录与应用清单不一致');
+        }
+    });
+}
+
 function validateBundle(root, expectedHost, { allowUnreleased = false } = {}) {
     root = path.resolve(root);
+    if (fs.lstatSync(root).isSymbolicLink() || !fs.lstatSync(path.join(root, 'manifest.json')).isFile()) {
+        throw new Error('Arduino 资源目录或清单不能为符号链接');
+    }
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
     if (manifest.schemaVersion !== 1 || manifest.host !== expectedHost || !HOSTS[manifest.host] || manifest.cliVersion !== CLI_VERSION
         || manifest.coreVersion !== CORE_VERSION || !Array.isArray(manifest.files) || !manifest.files.length || typeof manifest.id !== 'string') {
@@ -133,11 +230,13 @@ function validateBundle(root, expectedHost, { allowUnreleased = false } = {}) {
         return JSON.parse(fs.readFileSync(path.join(root, record.path), 'utf8'));
     };
     const plan = planPackages({ esp32: readIndex('package_esp32_index.json'), arduino: readIndex('package_index.json') }, expectedHost);
-    verifyPlan(plan, expectedHost, manifest.slimmedPackages || {});
+    verifyPlan(plan, expectedHost, manifest.slimmedPackages);
     readIndex('library_index.json');
     for (const asset of plan.records) {
         const record = byTarget(`downloads/packages/${asset.archiveFileName}`);
-        if (!record || record.sha256 !== asset.checksum.replace(/^SHA-256:/, '').toLowerCase() || record.size !== Number(asset.size)) {
+        const slim = manifest.slimmedPackages?.[asset.id];
+        if (!record || record.sha256 !== (slim?.slimmedSha256 ?? asset.checksum.replace(/^SHA-256:/, '').toLowerCase())
+            || record.size !== (slim?.slimmedSize ?? Number(asset.size))) {
             throw new Error(`Arduino 离线资源缺少或不匹配 ${asset.id}`);
         }
     }
@@ -152,13 +251,19 @@ function validateBundle(root, expectedHost, { allowUnreleased = false } = {}) {
     for (const file of ['boards.txt', 'platform.txt', 'installed.json']) {
         if (!byTarget(`data/internal/${PROFILE_ID}/${file}`)) { throw new Error(`Arduino 离线资源缺少 profile Core ${file}`); }
     }
+    if (manifest.slimmedPackages) {
+        const installed = readIndex(`internal/${PROFILE_ID}/installed.json`);
+        if (JSON.stringify(installed) !== JSON.stringify(installProfile(plan, manifest.slimmedPackages))) {
+            throw new Error('Arduino 裁剪编译器与 installed.json 不匹配');
+        }
+    }
     const externalOffer = manifest.sourceDelivery === 'external-offer';
-    let sourcePool = manifest.files;
+    const sourcePool = new Map(manifest.files.filter(r => ['source', 'license'].includes(r.kind)).map(r => [r.path, r]));
     if (externalOffer) {
         if (manifest.files.some(record => record.kind === 'source')) {
             throw new Error('Arduino 外部源码交付不应内嵌源码压缩包');
         }
-        if (!manifest.files.some(record => record.path === 'sources/CORRESPONDING-SOURCES.json' && record.kind === 'license')) {
+        if (sourcePool.get(OFFER_PATH)?.kind !== 'license') {
             throw new Error('Arduino 外部源码交付缺少 sources/CORRESPONDING-SOURCES.json');
         }
         if (!Array.isArray(manifest.externalSources) || !manifest.externalSources.length) {
@@ -168,28 +273,53 @@ function validateBundle(root, expectedHost, { allowUnreleased = false } = {}) {
             if (ext.kind !== 'source' || !relativePath(ext.path) || !/^[a-f0-9]{64}$/.test(ext.sha256) || !Number.isSafeInteger(ext.size) || ext.size <= 0) {
                 throw new Error('Arduino 外部源码记录无效');
             }
+            if (paths.has(ext.path.toLowerCase())) throw new Error(`Arduino 外部源码路径重复：${ext.path}`);
+            paths.add(ext.path.toLowerCase());
+            sourcePool.set(ext.path, ext);
         }
-        sourcePool = [...manifest.files, ...manifest.externalSources];
+        verifyExternalOffer(root, manifest);
     }
-    const required = ['arduino-cli@1.5.1', ...plan.records.map(record => record.id)];
+    const required = [`arduino-cli@${CLI_VERSION}`, ...plan.records.map(record => record.id)];
+    if (!allowUnreleased) {
+        const components = new Map(manifest.components?.map(c => [c.id, c.archive]));
+        if (components.size !== required.length || manifest.components.length !== required.length
+            || manifest.files.filter(r => r.kind === 'cli').length !== 1 || components.get(required[0]) !== cli.path
+            || plan.records.some(asset => components.get(asset.id) !== byTarget('downloads/packages/' + asset.archiveFileName).path)) {
+            throw new Error('Arduino 运行组件和锁定归档不一致');
+        }
+    }
     const missingSources = required.filter(component => !manifest.sourceCoverage?.some(item => item.component === component && item.complete === true
         && (item.hosts === undefined || (Array.isArray(item.hosts) && item.hosts.includes(expectedHost)))
         && Array.isArray(item.files) && item.files.length
-        && item.files.every(file => sourcePool.some(record => record.path === file && ['source', 'license'].includes(record.kind)))
-        && item.files.some(file => sourcePool.some(record => record.path === file && record.kind === 'source'))));
+        && item.files.every(file => sourcePool.has(file))
+        && item.files.some(file => sourcePool.get(file)?.kind === 'source')));
     if (!allowUnreleased && (manifest.releaseReady !== true || missingSources.length)) {
         throw new Error(`Arduino 离线包缺少对应源码交付：${missingSources.join(', ') || '未完成发布材料审查'}`);
     }
+    if (!allowUnreleased) verifyReviewedSources(expectedHost, required, manifest.sourceCoverage, sourcePool);
     if (!allowUnreleased && expectedHost === 'darwin-arm64') {
         const native = byTarget('tools/ctags/darwin-arm64/ctags');
         if (!native || native.kind !== 'native' || native.mode !== 0o755 || native.version !== '5.8-arduino11'
             || !manifest.sourceCoverage?.some(coverage => coverage.component === 'builtin:ctags@5.8-arduino11'
-                && coverage.files.some(file => sourcePool.some(record => record.path === file && record.kind === 'source' && record.sha256 === native.sourceSha256)))) {
+                && coverage.files.some(file => sourcePool.get(file)?.kind === 'source' && sourcePool.get(file).sha256 === native.sourceSha256))) {
             throw new Error('Arduino arm64 发行包缺少对应源码可追溯的原生 ctags');
         }
         const header = Buffer.alloc(12), fd = fs.openSync(path.join(root, native.path), 'r');
         try { fs.readSync(fd, header, 0, 12, 0); } finally { fs.closeSync(fd); }
         if (header.readUInt32LE(0) !== 0xfeedfacf || header.readUInt32LE(4) !== 0x0100000c) { throw new Error('Arduino ctags 不是原生 arm64 Mach-O'); }
+        const build = sourcePool.get('native/CTAGS-BUILD.json'), recipe = sourcePool.get('native/build-arduino-native-ctags.cjs');
+        if (build?.kind !== 'source' || recipe?.kind !== 'source' || sourcePool.get('native/CTAGS-COPYING')?.kind !== 'license'
+            || recipe.sha256 !== sha256File(path.join(__dirname, 'build-arduino-native-ctags.cjs'))) {
+            throw new Error('Arduino 原生 ctags 缺少构建记录、重建脚本或许可');
+        }
+        if (!externalOffer) {
+            const provenance = JSON.parse(fs.readFileSync(path.join(root, build.path), 'utf8'));
+            if (provenance.host !== expectedHost || provenance.version !== native.version
+                || provenance.source?.sha256 !== native.sourceSha256 || provenance.binary?.sha256 !== native.buildBinarySha256
+                || native.buildBinarySha256 !== native.sha256) {
+                throw new Error('Arduino 原生 ctags 构建记录不匹配');
+            }
+        }
         const override = byTarget(`data/internal/${PROFILE_ID}/platform.local.txt`);
         if (!override || fs.readFileSync(path.join(root, override.path), 'utf8') !== NATIVE_CTAGS_OVERRIDE) { throw new Error('Arduino 原生 ctags 缺少可迁移的平台配置'); }
     }
@@ -220,7 +350,7 @@ function copyBundle(source, resources, host, hosts = [host], options = {}) {
         fs.copyFileSync(path.join(source, record.path), file, fs.constants.COPYFILE_FICLONE); if (record.mode) { fs.chmodSync(file, record.mode); }
         keptFiles.push({ ...record });
     }
-    const offerRel = 'sources/CORRESPONDING-SOURCES.json';
+    const offerRel = OFFER_PATH;
     const offerDoc = JSON.stringify({
         schema: 1,
         bundleId: manifest.id,
@@ -271,4 +401,4 @@ function refreshManifests(appPath) {
     }
     visit(appPath);
 }
-module.exports = { CORE_VERSION, CLI_VERSION, INDEX_URL, CORRESPONDING_SOURCES_URL, PROFILE_ID, NATIVE_CTAGS_OVERRIDE, BUILTINS, UNOPENED_ESP32_TOOLS, HOSTS, sha256File, relativePath, verifyFile, planPackages, verifyPlan, validateBundle, bundleSource, copyBundle, refreshManifests };
+module.exports = { CORE_VERSION, CLI_VERSION, INDEX_URL, CORRESPONDING_SOURCES_URL, PROFILE_ID, NATIVE_CTAGS_OVERRIDE, BUILTINS, UNOPENED_ESP32_TOOLS, HOSTS, sha256File, relativePath, verifyFile, planPackages, verifyPlan, installProfile, validateBundle, bundleSource, copyBundle, refreshManifests };

@@ -10,6 +10,7 @@
 # Loopback only; no serial hardware.
 import os
 import pty
+import select
 import socket
 import subprocess
 import sys
@@ -27,6 +28,17 @@ HELPER = (
     # Keep the session alive so the pty stays valid for the termios check.
     "time.sleep(3600)\n"
 )
+
+
+def restored_attributes(slave, saved):
+    current = termios.tcgetattr(slave)
+    if sys.platform == "darwin" and current[3] & ~saved[3] & termios.PENDIN:
+        # Switching back to canonical mode can set PENDIN until the next
+        # readiness check. Let the line discipline process it without reading
+        # input or changing any attributes. Compare all fields afterwards.
+        select.select([slave], [], [], 0)
+        current = termios.tcgetattr(slave)
+    return current
 
 
 def main() -> int:
@@ -91,8 +103,8 @@ def main() -> int:
         close_fds=True,
     )
     try:
-        deadline = time.time() + 10
-        while not accepted and time.time() < deadline:
+        deadline = time.monotonic() + 10
+        while not accepted and time.monotonic() < deadline:
             if session.poll() is not None:
                 break
             time.sleep(0.02)
@@ -109,8 +121,8 @@ def main() -> int:
         # Ctrl-C (0x03) and Ctrl-R (0x12): raw mode forwards them as bytes;
         # cooked mode would turn 0x03 into SIGINT and swallow it.
         os.write(master, b"\x03\x12")
-        deadline = time.time() + 5
-        while sum(map(len, received)) < 2 and time.time() < deadline:
+        deadline = time.monotonic() + 5
+        while sum(map(len, received)) < 2 and time.monotonic() < deadline:
             time.sleep(0.02)
         got = b"".join(received)
         if got != b"\x03\x12":
@@ -124,11 +136,11 @@ def main() -> int:
             return 1
 
         # termios restored while the slave fd is still open in the parent.
-        deadline = time.time() + 5
+        deadline = time.monotonic() + 5
         restored = None
-        while time.time() < deadline:
+        while time.monotonic() < deadline:
             try:
-                restored = termios.tcgetattr(slave)
+                restored = restored_attributes(slave, saved)
             except termios.error:
                 time.sleep(0.02)
                 continue
@@ -138,7 +150,7 @@ def main() -> int:
         if restored != saved:
             print(
                 f"termios not restored: lflag {saved[3]:#x} -> "
-                f"{restored[3] if restored else 'unreadable'}",
+                f"{hex(restored[3]) if restored else 'unreadable'}",
                 file=sys.stderr,
             )
             return 1

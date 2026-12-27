@@ -1,0 +1,16 @@
+{
+  "sourceCommit": "a88e407e95bf0baa65344da2789fb1745a95787b",
+  "profile": "base",
+  "origin": "local signed file feed",
+  "deliberateFailureAfter": 2,
+  "receipt": "swap_rolled_back",
+  "restoredSixFiles": true,
+  "strictAfterRollback": true,
+  "planStillPresent": true,
+  "missingAfterRollback": [
+    "build-info.json",
+    "node_modules/@scope/studio-extension/package.json"
+  ],
+  "cliRetryError": "io_error inspecting staged payload file",
+  "hardwareAccessed": false
+}
