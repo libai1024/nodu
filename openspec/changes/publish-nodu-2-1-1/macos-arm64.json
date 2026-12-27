@@ -1,0 +1,753 @@
+{
+  "sourceCommit": "4e40881484adc2a238514a3e647f972ee0856012",
+  "version": "2.1.1",
+  "host": "darwin-arm64",
+  "hardwareAccessed": false,
+  "network": false,
+  "updateCheck": {
+    "base": {
+      "profile": "base",
+      "host": "darwin-arm64",
+      "requests": [
+        [
+          "GET",
+          "/latest-darwin-arm64-base.json"
+        ]
+      ],
+      "loopbackStatus": 404
+    },
+    "full": {
+      "profile": "full",
+      "host": "darwin-arm64",
+      "requests": [
+        [
+          "GET",
+          "/latest-darwin-arm64.json"
+        ]
+      ],
+      "loopbackStatus": 404
+    }
+  },
+  "diskImages": {
+    "base": {
+      "matchesZip": true,
+      "codeSignVerify": true,
+      "files": 10227,
+      "treeDigest": "49802bb3d16683ba974997ddee873ed1f3b60d3615212b98e6c3ee44792d4871"
+    },
+    "full": {
+      "matchesZip": true,
+      "codeSignVerify": true,
+      "files": 20225,
+      "treeDigest": "ddc98ecf4c910e99bc76d2e8138d5bd2533ca4824d9973f852f4032ec391722b"
+    }
+  },
+  "base": {
+    "installedBytes": 1146886586,
+    "afterSTM32": 1252514188,
+    "sharedToolkitBytes": 0,
+    "arduinoBytes": 0,
+    "backend": "d833ae88513dd30101700f94e85daad8927aa21eefaf39bfcf2690481638cf5c",
+    "k210": {
+      "templates": [
+        {
+          "template": "hello",
+          "sourceSha256": "62e3a72dd5f4b97b2c139bca83295699649a1d2e0784393ba5ffe0f41cc60405"
+        },
+        {
+          "template": "empty",
+          "sourceSha256": "95c5e6d8dd9cbc53f8de7976194561dc43d6be1a0fe907ce1792e74496ce0e22"
+        }
+      ],
+      "deviceSha256": "a33da7a39b6a1762dfd8f13b6ff49d4d5f6149f0bba742c01bce7b4bf078dae8",
+      "help": true,
+      "hardwareAccessed": false
+    },
+    "media": {
+      "ffmpeg-9.0.2.tar.xz": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e",
+      "SDL2-2.32.10.tar.gz": "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165"
+    },
+    "armTargets": 14,
+    "projects": {
+      "version": "2026.11.01",
+      "fileCount": 6371,
+      "cachedCheck": true,
+      "parentContainsSpace": true,
+      "inPlace": true,
+      "digest": "360a35916a9bd9392c39cc20736ca38b5f14a70d1c1f37b1316eaba2904b6b6b",
+      "records": [
+        {
+          "target": "STM32F103C8Tx",
+          "flashBytes": 2628,
+          "binaryBytes": 2628,
+          "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+          "elfSha256": "b2cb158642cbff826872e851774a138afa502149fee8305474ddd59ff8bb968a"
+        },
+        {
+          "target": "STM32F407ZGTx",
+          "flashBytes": 3656,
+          "binaryBytes": 3656,
+          "binarySha256": "ba9bb8121a24889d524e5d54663eedce552969dfd9d1dbf844f5b0979d8cb14c",
+          "elfSha256": "4ffb9a67c8adf97bdb1f4fd047177ac6a08b1223dd7185d343fbd4998bd7f8ef"
+        }
+      ]
+    },
+    "templates": [
+      {
+        "template": "empty",
+        "binaryBytes": 2628,
+        "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+        "flashBytes": 2628,
+        "ramBytes": 2576,
+        "repeated": true
+      },
+      {
+        "template": "hello",
+        "binaryBytes": 8192,
+        "binarySha256": "c64d8c1947650948c3dd6bbef45d82eb836f1e4b50aa0dd7d80a89f5433f1edd",
+        "flashBytes": 8192,
+        "ramBytes": 3080,
+        "repeated": true
+      },
+      {
+        "template": "linked-hal72",
+        "binaryBytes": 8220,
+        "binarySha256": "9023604cf426c688fe99882611ac495c11c77f5d3ecc07d9aeea84abb1baaffa",
+        "flashBytes": 8220,
+        "ramBytes": 3080,
+        "repeated": true
+      },
+      {
+        "template": "dacir-temperature-humidity",
+        "binaryBytes": 20324,
+        "binarySha256": "3e4e67489a3b89e4fe520aeb51503a4f68668fea39dfd0a71be6f061031cd50d",
+        "flashBytes": 20324,
+        "ramBytes": 3920,
+        "repeated": true
+      },
+      {
+        "template": "dacir-warehouse",
+        "binaryBytes": 21636,
+        "binarySha256": "e4947283700af228176178e3efaaaf2384bf11f07f5a68fa181e5a60ad8d8182",
+        "flashBytes": 21636,
+        "ramBytes": 4528,
+        "repeated": true
+      },
+      {
+        "template": "dacir-esp8266",
+        "binaryBytes": 11348,
+        "binarySha256": "1d3e3285dbe944f46a9d8b141d1bb6fc8386f813bc5505ff58567df0676b2695",
+        "flashBytes": 11348,
+        "ramBytes": 6168,
+        "repeated": true
+      }
+    ],
+    "package": {
+      "name": "Nodu-2.1.1-esp32-darwin-arm64.zip",
+      "size": 753541050,
+      "sha256": "ca5b3ab590bd25c101914a1596a7fc4a6560a14d8433ec51271e707b15994b55",
+      "storageKey": "8c466bd8ea9db8f0fbb76904897ae2c300d78a89ecb7201d262c2032563a0db3"
+    },
+    "offline": [
+      {
+        "first": "esp32c3",
+        "offlineArchives": 14,
+        "historyBytes": 76986522,
+        "historyAfterCleanup": 76986522,
+        "rebuilt": "a4aefbb3a65c6143c2b165b70b5193c8cc999b044bf787b76accfac80461f794",
+        "compilerRestored": true,
+        "reopen": true,
+        "maintenanceRepairs": 1,
+        "cases": [
+          {
+            "chip": "esp32c3",
+            "ok": true,
+            "libraries": 11,
+            "artifacts": [
+              {
+                "name": "boot_app0.bin",
+                "size": 8192,
+                "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+              },
+              {
+                "name": "offline_esp32c3.ino.bin",
+                "size": 497808,
+                "sha256": "20ec8b0308ca1c23b6a36930d356c3d95a66056744240bfa43d2e8a9b2a1de18"
+              },
+              {
+                "name": "offline_esp32c3.ino.bootloader.bin",
+                "size": 19536,
+                "sha256": "9b2fa5e4af7cf282b2db5ed726b26bcca0aec7946eb3fdacc14444195ba754b3"
+              },
+              {
+                "name": "offline_esp32c3.ino.elf",
+                "size": 10633364,
+                "sha256": "846837c4033e7866ea5a363f9ff418ec8fe946ca58118b988925dada0029afb4"
+              },
+              {
+                "name": "offline_esp32c3.ino.merged.bin",
+                "size": 4194304,
+                "sha256": "dbd4bce9088ad242b3f430431248e9dd6203aedf53dd11600ed548c4380a4928"
+              },
+              {
+                "name": "offline_esp32c3.ino.partitions.bin",
+                "size": 3072,
+                "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1"
+              }
+            ],
+            "language": {
+              "ok": true,
+              "completionItems": 91,
+              "baselineErrors": 0,
+              "incremental": true,
+              "server": {
+                "name": "arduino-language-server",
+                "version": "0.7.7-nodu.2"
+              },
+              "rapidUnicodeEdits": 12,
+              "replaceAllAndSave": true
+            }
+          },
+          {
+            "chip": "esp32s3",
+            "ok": true,
+            "libraries": 11,
+            "artifacts": [
+              {
+                "name": "boot_app0.bin",
+                "size": 8192,
+                "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+              },
+              {
+                "name": "offline_esp32s3.ino.bin",
+                "size": 472864,
+                "sha256": "453553ae1bc19e3f91205f0f08ec5cb00d524dcd9701b977125a54b4a6f795f4"
+              },
+              {
+                "name": "offline_esp32s3.ino.bootloader.bin",
+                "size": 19968,
+                "sha256": "66cf6c060fc857c8ea6d6812aab8e9b27448431846426218b6fb81526b31e564"
+              },
+              {
+                "name": "offline_esp32s3.ino.elf",
+                "size": 10755364,
+                "sha256": "204aee45a2042b4bee05674e34551597be49b7f78026398edcfedc8bcda9dc47"
+              },
+              {
+                "name": "offline_esp32s3.ino.merged.bin",
+                "size": 4194304,
+                "sha256": "4acfc0b503e74a2623a443be428cca4ecb25087f17fc0c20817ab0f45ddff0f3"
+              },
+              {
+                "name": "offline_esp32s3.ino.partitions.bin",
+                "size": 3072,
+                "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1"
+              }
+            ],
+            "language": {
+              "ok": true,
+              "completionItems": 91,
+              "baselineErrors": 0,
+              "incremental": true,
+              "server": {
+                "name": "arduino-language-server",
+                "version": "0.7.7-nodu.2"
+              },
+              "rapidUnicodeEdits": 12,
+              "replaceAllAndSave": true
+            }
+          }
+        ],
+        "imported": {
+          "name": "Nodu-2.1.1-esp32-darwin-arm64.zip",
+          "size": 753541050,
+          "installed": true,
+          "installedSize": 886830709,
+          "canDownload": true,
+          "bytes": 886830709
+        },
+        "reuse": {
+          "storageKey": "8c466bd8ea9db8f0fbb76904897ae2c300d78a89ecb7201d262c2032563a0db3",
+          "simulatedRepack": true,
+          "directories": 1,
+          "unchangedReceipt": true,
+          "editorVerified": true
+        }
+      },
+      {
+        "first": "esp32s3",
+        "offlineArchives": 14,
+        "historyBytes": 89672183,
+        "historyAfterCleanup": 89672183,
+        "rebuilt": "99497f0f261b945cded541eaf69921a1aab3c52630db3f7d691fa487be5a67c8",
+        "compilerRestored": true,
+        "reopen": true,
+        "maintenanceRepairs": 1,
+        "cases": [
+          {
+            "chip": "esp32s3",
+            "ok": true,
+            "libraries": 11,
+            "artifacts": [
+              {
+                "name": "boot_app0.bin",
+                "size": 8192,
+                "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+              },
+              {
+                "name": "offline_esp32s3.ino.bin",
+                "size": 473088,
+                "sha256": "6fe408fd0825db55cb13fec8faff0b0248fe117e0bf9118176cc1ca9fc9cafd5"
+              },
+              {
+                "name": "offline_esp32s3.ino.bootloader.bin",
+                "size": 19968,
+                "sha256": "883bb1e4765f12902e56b4bb901d0504df2ea2396bba8d79a7b29ae87d4b3658"
+              },
+              {
+                "name": "offline_esp32s3.ino.elf",
+                "size": 10755364,
+                "sha256": "d5a0798bdf7056af82feda50dc6c564b228106f7ee82f918368dac0d50045af5"
+              },
+              {
+                "name": "offline_esp32s3.ino.merged.bin",
+                "size": 8388608,
+                "sha256": "1620d8ef3fce7d7c6866201b16a3be8da3f80eb6c3d23ff6caad682cbff1e7e8"
+              },
+              {
+                "name": "offline_esp32s3.ino.partitions.bin",
+                "size": 3072,
+                "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c"
+              }
+            ],
+            "simulation": {
+              "ok": true,
+              "elfSha256": "d5a0798bdf7056af82feda50dc6c564b228106f7ee82f918368dac0d50045af5",
+              "fullflashSha256": "1620d8ef3fce7d7c6866201b16a3be8da3f80eb6c3d23ff6caad682cbff1e7e8",
+              "packageSha256": "36a4a9294e6653f7f5bbdaa86cb520fb0188c7d22664dfe23eccabbef50532c9"
+            }
+          },
+          {
+            "chip": "esp32c3",
+            "ok": true,
+            "libraries": 11,
+            "artifacts": [
+              {
+                "name": "boot_app0.bin",
+                "size": 8192,
+                "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+              },
+              {
+                "name": "offline_esp32c3.ino.bin",
+                "size": 498000,
+                "sha256": "eda31a712e3154e9a69419e660806406c18c58f77b49b1e5bba527cae8106391"
+              },
+              {
+                "name": "offline_esp32c3.ino.bootloader.bin",
+                "size": 19536,
+                "sha256": "9b2fa5e4af7cf282b2db5ed726b26bcca0aec7946eb3fdacc14444195ba754b3"
+              },
+              {
+                "name": "offline_esp32c3.ino.elf",
+                "size": 10633364,
+                "sha256": "5c7cb737b6847701c50e0d69caf140fffc3380302b04d3d1de4650b91ed3292f"
+              },
+              {
+                "name": "offline_esp32c3.ino.merged.bin",
+                "size": 4194304,
+                "sha256": "05f339e38b984223279fc34bcfa409626f6fc11e0e98e966f91c7a8416177a28"
+              },
+              {
+                "name": "offline_esp32c3.ino.partitions.bin",
+                "size": 3072,
+                "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1"
+              }
+            ],
+            "simulation": {
+              "ok": true,
+              "elfSha256": "5c7cb737b6847701c50e0d69caf140fffc3380302b04d3d1de4650b91ed3292f",
+              "fullflashSha256": "05f339e38b984223279fc34bcfa409626f6fc11e0e98e966f91c7a8416177a28",
+              "packageSha256": "94499b0913ed1908126689c1bb4767583ead2a9ea15a4b86bf7928482eb0cda9"
+            }
+          }
+        ],
+        "imported": {
+          "name": "Nodu-2.1.1-esp32-darwin-arm64.zip",
+          "size": 753541050,
+          "installed": true,
+          "installedSize": 886830709,
+          "canDownload": true,
+          "bytes": 886830709
+        },
+        "reuse": {
+          "storageKey": "8c466bd8ea9db8f0fbb76904897ae2c300d78a89ecb7201d262c2032563a0db3",
+          "simulatedRepack": true,
+          "directories": 1,
+          "unchangedReceipt": true,
+          "editorVerified": true
+        }
+      }
+    ]
+  },
+  "full": {
+    "installedBytes": 2146112783,
+    "afterSTM32": 2251740385,
+    "sharedToolkitBytes": 0,
+    "arduinoBytes": 0,
+    "backend": "d833ae88513dd30101700f94e85daad8927aa21eefaf39bfcf2690481638cf5c",
+    "k210": {
+      "templates": [
+        {
+          "template": "hello",
+          "sourceSha256": "62e3a72dd5f4b97b2c139bca83295699649a1d2e0784393ba5ffe0f41cc60405"
+        },
+        {
+          "template": "empty",
+          "sourceSha256": "95c5e6d8dd9cbc53f8de7976194561dc43d6be1a0fe907ce1792e74496ce0e22"
+        }
+      ],
+      "deviceSha256": "a33da7a39b6a1762dfd8f13b6ff49d4d5f6149f0bba742c01bce7b4bf078dae8",
+      "help": true,
+      "hardwareAccessed": false
+    },
+    "media": {
+      "ffmpeg-9.0.2.tar.xz": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e",
+      "SDL2-2.32.10.tar.gz": "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165"
+    },
+    "armTargets": 14,
+    "projects": {
+      "version": "2026.11.01",
+      "fileCount": 6371,
+      "cachedCheck": true,
+      "parentContainsSpace": true,
+      "inPlace": true,
+      "digest": "360a35916a9bd9392c39cc20736ca38b5f14a70d1c1f37b1316eaba2904b6b6b",
+      "records": [
+        {
+          "target": "STM32F103C8Tx",
+          "flashBytes": 2628,
+          "binaryBytes": 2628,
+          "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+          "elfSha256": "13eb19695f83c6ef7aa4976a67d8444bb3ee1e5f0c635cb56faa7b98527a5776"
+        },
+        {
+          "target": "STM32F407ZGTx",
+          "flashBytes": 3656,
+          "binaryBytes": 3656,
+          "binarySha256": "ba9bb8121a24889d524e5d54663eedce552969dfd9d1dbf844f5b0979d8cb14c",
+          "elfSha256": "5f4062057fca540bf0f8dae026e17a49fcd7a5b4e708baf805b7736ae7443ed5"
+        }
+      ]
+    },
+    "templates": [
+      {
+        "template": "empty",
+        "binaryBytes": 2628,
+        "binarySha256": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+        "flashBytes": 2628,
+        "ramBytes": 2576,
+        "repeated": true
+      },
+      {
+        "template": "hello",
+        "binaryBytes": 8192,
+        "binarySha256": "c64d8c1947650948c3dd6bbef45d82eb836f1e4b50aa0dd7d80a89f5433f1edd",
+        "flashBytes": 8192,
+        "ramBytes": 3080,
+        "repeated": true
+      },
+      {
+        "template": "linked-hal72",
+        "binaryBytes": 8220,
+        "binarySha256": "9023604cf426c688fe99882611ac495c11c77f5d3ecc07d9aeea84abb1baaffa",
+        "flashBytes": 8220,
+        "ramBytes": 3080,
+        "repeated": true
+      },
+      {
+        "template": "dacir-temperature-humidity",
+        "binaryBytes": 20324,
+        "binarySha256": "3e4e67489a3b89e4fe520aeb51503a4f68668fea39dfd0a71be6f061031cd50d",
+        "flashBytes": 20324,
+        "ramBytes": 3920,
+        "repeated": true
+      },
+      {
+        "template": "dacir-warehouse",
+        "binaryBytes": 21636,
+        "binarySha256": "e4947283700af228176178e3efaaaf2384bf11f07f5a68fa181e5a60ad8d8182",
+        "flashBytes": 21636,
+        "ramBytes": 4528,
+        "repeated": true
+      },
+      {
+        "template": "dacir-esp8266",
+        "binaryBytes": 11348,
+        "binarySha256": "1d3e3285dbe944f46a9d8b141d1bb6fc8386f813bc5505ff58567df0676b2695",
+        "flashBytes": 11348,
+        "ramBytes": 6168,
+        "repeated": true
+      }
+    ],
+    "offline": [
+      {
+        "first": "esp32c3",
+        "offlineArchives": 14,
+        "historyBytes": 76986522,
+        "historyAfterCleanup": 76986522,
+        "rebuilt": "8a698d325a42c6e584e65ac62fbac7bab0126e60628944ace9ebc7a8715f348e",
+        "compilerRestored": true,
+        "reopen": true,
+        "maintenanceRepairs": 1,
+        "cases": [
+          {
+            "chip": "esp32c3",
+            "ok": true,
+            "libraries": 11,
+            "artifacts": [
+              {
+                "name": "boot_app0.bin",
+                "size": 8192,
+                "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+              },
+              {
+                "name": "offline_esp32c3.ino.bin",
+                "size": 497808,
+                "sha256": "36957a0f7f7d06b1bc69743b1ebb4ca662fce8ccb6af1cefc7fdababc4783e42"
+              },
+              {
+                "name": "offline_esp32c3.ino.bootloader.bin",
+                "size": 19536,
+                "sha256": "9b2fa5e4af7cf282b2db5ed726b26bcca0aec7946eb3fdacc14444195ba754b3"
+              },
+              {
+                "name": "offline_esp32c3.ino.elf",
+                "size": 10633364,
+                "sha256": "64aeeac246bb23c0d90a854a924a54eeb0868ec978741b31af51b958052a1e0a"
+              },
+              {
+                "name": "offline_esp32c3.ino.merged.bin",
+                "size": 4194304,
+                "sha256": "7ca843d917133c0ca0dbec5903f429a80247f9faabe590765fed8a5fb8281f09"
+              },
+              {
+                "name": "offline_esp32c3.ino.partitions.bin",
+                "size": 3072,
+                "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1"
+              }
+            ],
+            "language": {
+              "ok": true,
+              "completionItems": 91,
+              "baselineErrors": 0,
+              "incremental": true,
+              "server": {
+                "name": "arduino-language-server",
+                "version": "0.7.7-nodu.2"
+              },
+              "rapidUnicodeEdits": 12,
+              "replaceAllAndSave": true
+            }
+          },
+          {
+            "chip": "esp32s3",
+            "ok": true,
+            "libraries": 11,
+            "artifacts": [
+              {
+                "name": "boot_app0.bin",
+                "size": 8192,
+                "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+              },
+              {
+                "name": "offline_esp32s3.ino.bin",
+                "size": 472864,
+                "sha256": "4018b44af0e19bcb49c0ed71b859025ad007a8557948fdb6c9ef202a8f9a5655"
+              },
+              {
+                "name": "offline_esp32s3.ino.bootloader.bin",
+                "size": 19968,
+                "sha256": "66cf6c060fc857c8ea6d6812aab8e9b27448431846426218b6fb81526b31e564"
+              },
+              {
+                "name": "offline_esp32s3.ino.elf",
+                "size": 10755364,
+                "sha256": "47f2d1faac6a25448f2859f84f5b94215e6bb1dd984c81ed838b26edffe87790"
+              },
+              {
+                "name": "offline_esp32s3.ino.merged.bin",
+                "size": 4194304,
+                "sha256": "b1849709ea768383186bfb513734c967b6f5ab52ce71cc74dad7bf1b7b06fb83"
+              },
+              {
+                "name": "offline_esp32s3.ino.partitions.bin",
+                "size": 3072,
+                "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1"
+              }
+            ],
+            "language": {
+              "ok": true,
+              "completionItems": 91,
+              "baselineErrors": 0,
+              "incremental": true,
+              "server": {
+                "name": "arduino-language-server",
+                "version": "0.7.7-nodu.2"
+              },
+              "rapidUnicodeEdits": 12,
+              "replaceAllAndSave": true
+            }
+          }
+        ]
+      },
+      {
+        "first": "esp32s3",
+        "offlineArchives": 14,
+        "historyBytes": 89672183,
+        "historyAfterCleanup": 89672183,
+        "rebuilt": "417abbfb595b1a6c406eb2ad7115cee71ce7da9ab0b5d16ed63bfab9838b1f33",
+        "compilerRestored": true,
+        "reopen": true,
+        "maintenanceRepairs": 1,
+        "cases": [
+          {
+            "chip": "esp32s3",
+            "ok": true,
+            "libraries": 11,
+            "artifacts": [
+              {
+                "name": "boot_app0.bin",
+                "size": 8192,
+                "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+              },
+              {
+                "name": "offline_esp32s3.ino.bin",
+                "size": 473088,
+                "sha256": "c5aacf4f86bde8853b98fbe969cbb32a073bf423c872390c066525a5687ae27a"
+              },
+              {
+                "name": "offline_esp32s3.ino.bootloader.bin",
+                "size": 19968,
+                "sha256": "883bb1e4765f12902e56b4bb901d0504df2ea2396bba8d79a7b29ae87d4b3658"
+              },
+              {
+                "name": "offline_esp32s3.ino.elf",
+                "size": 10755364,
+                "sha256": "a65bf1764d1e47c1fa0d7f0efd70e0065e2f5b3c0295a8f46bbfecb3823aa5a3"
+              },
+              {
+                "name": "offline_esp32s3.ino.merged.bin",
+                "size": 8388608,
+                "sha256": "b67940a2c797a0e3ff78d7394ac3c6f37481ff69dc4da2011023b0ce49d5972f"
+              },
+              {
+                "name": "offline_esp32s3.ino.partitions.bin",
+                "size": 3072,
+                "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c"
+              }
+            ],
+            "simulation": {
+              "ok": true,
+              "elfSha256": "a65bf1764d1e47c1fa0d7f0efd70e0065e2f5b3c0295a8f46bbfecb3823aa5a3",
+              "fullflashSha256": "b67940a2c797a0e3ff78d7394ac3c6f37481ff69dc4da2011023b0ce49d5972f",
+              "packageSha256": "d080cdf33bbe35f00d00bd3796b94354b3cf1c2e2e7e0bc8f1ad3a196cfb61c4"
+            }
+          },
+          {
+            "chip": "esp32c3",
+            "ok": true,
+            "libraries": 11,
+            "artifacts": [
+              {
+                "name": "boot_app0.bin",
+                "size": 8192,
+                "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+              },
+              {
+                "name": "offline_esp32c3.ino.bin",
+                "size": 498000,
+                "sha256": "c33e7d4096f660fb2072ef9dd57f2b9c6338b5c52bd98a28d1b726e924dc08d3"
+              },
+              {
+                "name": "offline_esp32c3.ino.bootloader.bin",
+                "size": 19536,
+                "sha256": "9b2fa5e4af7cf282b2db5ed726b26bcca0aec7946eb3fdacc14444195ba754b3"
+              },
+              {
+                "name": "offline_esp32c3.ino.elf",
+                "size": 10633364,
+                "sha256": "d51f8693b25f1bfc2e46b0195abb55b83da262f90a79d270f214ef218f0e57ba"
+              },
+              {
+                "name": "offline_esp32c3.ino.merged.bin",
+                "size": 4194304,
+                "sha256": "db887de9e2f2021410a943e937b612f9fe95747ced4e21162c73716772e2ced1"
+              },
+              {
+                "name": "offline_esp32c3.ino.partitions.bin",
+                "size": 3072,
+                "sha256": "148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1"
+              }
+            ],
+            "simulation": {
+              "ok": true,
+              "elfSha256": "d51f8693b25f1bfc2e46b0195abb55b83da262f90a79d270f214ef218f0e57ba",
+              "fullflashSha256": "db887de9e2f2021410a943e937b612f9fe95747ced4e21162c73716772e2ced1",
+              "packageSha256": "71d18bfe7b8c48435f363e38355bd4581c390b850154e73d6ba4814077bfd74d"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "externalCliPackage": {
+    "consumerMode": "nodu-only",
+    "status": "PASS",
+    "checks": 22,
+    "verified": [
+      {
+        "chip": "esp32c3",
+        "files": 15,
+        "dependencies": 20,
+        "flashBytes": 4194304
+      },
+      {
+        "chip": "esp32s3",
+        "files": 15,
+        "dependencies": 20,
+        "flashBytes": 8388608
+      }
+    ]
+  },
+  "externalCliService": {
+    "consumerMode": "nodu-only",
+    "status": "PASS",
+    "checks": 18,
+    "verified": [
+      {
+        "chip": "esp32c3",
+        "files": 15,
+        "dependencies": 20,
+        "flashBytes": 4194304
+      },
+      {
+        "chip": "esp32s3",
+        "files": 15,
+        "dependencies": 20,
+        "flashBytes": 8388608
+      }
+    ]
+  },
+  "firmwareComparisons": [
+    {
+      "target": "STM32F103C8Tx",
+      "matchingBIN": "0637c0eef0045ca2cb9b1604800bd0e4c33a7b33e7c976b0d7da54fabeeab2c8",
+      "matchingELFWithoutDebug": "2d36c9318cc97a5854a58271a8b4b8f3715900d0be9939c108594f3a11e56e6e"
+    },
+    {
+      "target": "STM32F407ZGTx",
+      "matchingBIN": "ba9bb8121a24889d524e5d54663eedce552969dfd9d1dbf844f5b0979d8cb14c",
+      "matchingELFWithoutDebug": "731139b87e07c8844ed7788b3dfe927bd98a4deb7f744b30f65bc09a343deeaa"
+    }
+  ]
+}

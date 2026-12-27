@@ -1,0 +1,249 @@
+{
+  "version": "2.1.1",
+  "sourceCommit": "4e40881484adc2a238514a3e647f972ee0856012",
+  "release": "https://github.com/libai1024/nodu/releases/tag/v2.1.1",
+  "workflow": "https://github.com/libai1024/nodu/actions/runs/52031219671",
+  "sourceRecords": {
+    "Nodu-2.1.1-darwin-arm64-arduino-sources.zip": 409,
+    "Nodu-2.1.1-darwin-arm64-stm32-sources.zip": 5,
+    "Nodu-2.1.1-win32-x64-arduino-sources.zip": 372,
+    "Nodu-2.1.1-win32-x64-stm32-sources.zip": 5
+  },
+  "assets": {
+    "Nodu-2.1.1-base-mac-arm64.dmg": {
+      "size": 481505777,
+      "sha256": "50c8230b6678260fdf6deb22a4e328b4ffc10e0164599e0d0dac26188a46909b",
+      "publicBytesChecked": 481505777
+    },
+    "Nodu-2.1.1-base-mac-arm64.manifest.json": {
+      "size": 835,
+      "sha256": "8a0b5c38398119770879aa82ca0a95d3cf932c420affd4846e9f7517b083e0a9",
+      "publicBytesChecked": 835
+    },
+    "Nodu-2.1.1-base-mac-arm64.sha256": {
+      "size": 192,
+      "sha256": "8f3e563e1b0536519733addf208a2229c173ee065b8a88de573c51e1b3426ee5",
+      "publicBytesChecked": 192
+    },
+    "Nodu-2.1.1-base-mac-arm64.zip": {
+      "size": 406924236,
+      "sha256": "e70d4a2842f9d657b4a745a1ca243425fdf0639bdc4a21d1965c755e2d4ca60b",
+      "publicBytesChecked": 16384
+    },
+    "Nodu-2.1.1-base-win32-x64-setup.exe": {
+      "size": 484845098,
+      "sha256": "8da26019b15c761e56bc20990df3a8b695010336f9cfb488e0df16d9fe5e8bbe",
+      "publicBytesChecked": 484845098
+    },
+    "Nodu-2.1.1-base-win32-x64-setup.manifest.json": {
+      "size": 639,
+      "sha256": "bd964a38a3b9c1de8ed2080ce6c96de01de636b3b12c0aef1c0f545a2d992e99",
+      "publicBytesChecked": 639
+    },
+    "Nodu-2.1.1-base-win32-x64-setup.sha256": {
+      "size": 102,
+      "sha256": "93f37a4a76bfba05ee4a2af87f4d21f69bce6e59ddd10bd5bf78a9b7d96d1677",
+      "publicBytesChecked": 102
+    },
+    "Nodu-2.1.1-base-win32-x64-space.json": {
+      "size": 16904,
+      "sha256": "f5cd5dc93a79167f923ee542d8861be1ce78c40f01e47b25c4edf8356ac1ed62",
+      "publicBytesChecked": 16904
+    },
+    "Nodu-2.1.1-darwin-arm64-arduino-sources.sha256": {
+      "size": 110,
+      "sha256": "ae90f6938b6bc0fde9968c39f08f58150f311821339f9c138f85545d9c2b26d6",
+      "publicBytesChecked": 110
+    },
+    "Nodu-2.1.1-darwin-arm64-arduino-sources.zip": {
+      "size": 2035089653,
+      "sha256": "1e2af99f5fa79f52ab934a267e94d8aae025ada24a5f1651adb51e5033827eab",
+      "publicBytesChecked": 16384
+    },
+    "Nodu-2.1.1-darwin-arm64-stm32-sources.sha256": {
+      "size": 108,
+      "sha256": "51da1ba6471d9eed9dd9587385604516b7554b4dc64f8eb51ca46178f2d2ad58",
+      "publicBytesChecked": 108
+    },
+    "Nodu-2.1.1-darwin-arm64-stm32-sources.zip": {
+      "size": 319609627,
+      "sha256": "aefd0f860da210895a21c72f8f3de42d671f9ce4aac1fd08ba506d565dca609d",
+      "publicBytesChecked": 16384
+    },
+    "Nodu-2.1.1-esp32-darwin-arm64.manifest.json": {
+      "size": 321,
+      "sha256": "d757b0b2ea6759e0fc379031e85af0435bdb2102cc5bfb6bb7dd273edc37ace4",
+      "publicBytesChecked": 321
+    },
+    "Nodu-2.1.1-esp32-darwin-arm64.sha256": {
+      "size": 100,
+      "sha256": "bf955e3038c07549c7a45d5903b7f92f3cf6dbd83465ca11ac2a23fb4cf46e5e",
+      "publicBytesChecked": 100
+    },
+    "Nodu-2.1.1-esp32-darwin-arm64.zip": {
+      "size": 753541050,
+      "sha256": "ca5b3ab590bd25c101914a1596a7fc4a6560a14d8433ec51271e707b15994b55",
+      "publicBytesChecked": 16384
+    },
+    "Nodu-2.1.1-esp32-win32-x64.manifest.json": {
+      "size": 315,
+      "sha256": "3b1dad61f513f66ad154c2cf48368dfbc23eaf596509c4b7890f4f7242b77172",
+      "publicBytesChecked": 315
+    },
+    "Nodu-2.1.1-esp32-win32-x64.sha256": {
+      "size": 97,
+      "sha256": "e2747cb44e48a27b2ba7d5f4c4dc7d24172ba80a0c52f0e195c904ea63c38e99",
+      "publicBytesChecked": 97
+    },
+    "Nodu-2.1.1-esp32-win32-x64.zip": {
+      "size": 826537326,
+      "sha256": "15e838d2439bebd8d32177fb679fcc7c87e116649dc38967b8c1cf2b63b0430d",
+      "publicBytesChecked": 826537326
+    },
+    "Nodu-2.1.1-mac-arm64.dmg": {
+      "size": 1262322162,
+      "sha256": "fc03085166aa32a1db3a2d923305a724717e2bbeb1761fca1828c0ba2787d84e",
+      "publicBytesChecked": 1262322162
+    },
+    "Nodu-2.1.1-mac-arm64.manifest.json": {
+      "size": 827,
+      "sha256": "7cd96921effdf5ee516b7a0c92adabb4770800906bf2d113f9bb51ab8960ac80",
+      "publicBytesChecked": 827
+    },
+    "Nodu-2.1.1-mac-arm64.sha256": {
+      "size": 182,
+      "sha256": "3ed9972450a0246308ef95abca708099a6c0a14c8b3da10b8e3e18416bb462c6",
+      "publicBytesChecked": 182
+    },
+    "Nodu-2.1.1-mac-arm64.zip": {
+      "size": 1164254009,
+      "sha256": "726a0be6f1c9b6cc2a97f4ec97024cdd1b3b76fa53e49007deac3ea186d8bd96",
+      "publicBytesChecked": 16384
+    },
+    "Nodu-2.1.1-win32-x64-arduino-sources.zip": {
+      "size": 1700746082,
+      "sha256": "6d64db11992702fd047738c441ed5708ae0979755fb6a7a39d54f9226f05dd1a",
+      "publicBytesChecked": 16384
+    },
+    "Nodu-2.1.1-win32-x64-setup.exe": {
+      "size": 1314375680,
+      "sha256": "9e0aa712e82ebd68625c967f1413afedecb6bf0761713762ec4336e1da7d28c6",
+      "publicBytesChecked": 1314375680
+    },
+    "Nodu-2.1.1-win32-x64-setup.manifest.json": {
+      "size": 630,
+      "sha256": "dc56d7a0f1348698d326de5f4c075e1ff226b940a6f5662fac3a41674d7549ba",
+      "publicBytesChecked": 630
+    },
+    "Nodu-2.1.1-win32-x64-setup.sha256": {
+      "size": 97,
+      "sha256": "bc637a16a5e2df6f2beaf1d52a94946fb23f17a5447900f2c0a6a4632ab20c5f",
+      "publicBytesChecked": 97
+    },
+    "Nodu-2.1.1-win32-x64-sources.sha256": {
+      "size": 212,
+      "sha256": "745c2b675255a46b4843d4bbb3326180f84520b4808d7a323b5d2130cc045843",
+      "publicBytesChecked": 212
+    },
+    "Nodu-2.1.1-win32-x64-space.json": {
+      "size": 15038,
+      "sha256": "fd7e5fb1bba0a857bc8250efdc016781b3ae2409d4664a9f285af39c25c3160f",
+      "publicBytesChecked": 15038
+    },
+    "Nodu-2.1.1-win32-x64-stm32-sources.zip": {
+      "size": 319610968,
+      "sha256": "48566495f16bc8f3c3d5893b9ec7008082bf1e8d8a8726f38898957209e4f707",
+      "publicBytesChecked": 16384
+    }
+  },
+  "publishedAt": "2026-12-27T01:09:02Z",
+  "workflowJobs": [
+    {
+      "name": "windows",
+      "html_url": "https://github.com/libai1024/nodu/actions/runs/52031219671/job/160877922381",
+      "started_at": "2026-12-27T00:25:18Z",
+      "completed_at": "2026-12-27T01:02:22Z",
+      "conclusion": "success"
+    },
+    {
+      "name": "Attach verified files to the matching draft",
+      "html_url": "https://github.com/libai1024/nodu/actions/runs/52031219671/job/160891171763",
+      "started_at": "2026-12-27T01:02:28Z",
+      "completed_at": "2026-12-27T01:05:21Z",
+      "conclusion": "success"
+    }
+  ],
+  "packaging": {
+    "installer": {
+      "base": {
+        "architecture": "x64",
+        "crc": true,
+        "files": 17104,
+        "portableArchiveSha256": "bee49d2f7377ffbe494423220e67fd50743b4b5ae91418ecc210c8db5c31d2de",
+        "sourceCommit": "4e40881484adc2a238514a3e647f972ee0856012"
+      },
+      "full": {
+        "architecture": "x64",
+        "crc": true,
+        "files": 27844,
+        "portableArchiveSha256": "9e67c3dae8c2392d0d8e685462b836d441a040ea6e52969f9f256328ecf80713",
+        "sourceCommit": "4e40881484adc2a238514a3e647f972ee0856012"
+      }
+    },
+    "pack": {
+      "darwin-arm64": {
+        "host": "darwin-arm64",
+        "manifestSha256": "7cf41ac71b754fd0be501e575e7717a404585af60f52e6f01c96b83c989491fb",
+        "zipEntries": 303,
+        "indexSha256": "ca5b3ab590bd25c101914a1596a7fc4a6560a14d8433ec51271e707b15994b55",
+        "storageKey": "8c466bd8ea9db8f0fbb76904897ae2c300d78a89ecb7201d262c2032563a0db3"
+      },
+      "win32-x64": {
+        "host": "win32-x64",
+        "manifestSha256": "746e01528db240ea4e7b487069b1db33d0ddbc47c0180d079b7aa05a202d423f",
+        "zipEntries": 303,
+        "indexSha256": "15e838d2439bebd8d32177fb679fcc7c87e116649dc38967b8c1cf2b63b0430d",
+        "storageKey": "8d7b99261cc66d9b611dac113cc7596ca319880b28d9522acbb59b53ba46a512"
+      }
+    },
+    "sourceOffers": {
+      "base-arduino": 372,
+      "base-stm32": 5,
+      "full-arduino": 372,
+      "full-stm32": 5
+    }
+  },
+  "publicMacDownload": {
+    "method": "NoduArduinoServer.maintain(download)",
+    "networkDuringCompilation": false,
+    "hardwareAccessed": false,
+    "application": {
+      "profile": "base",
+      "version": "2.1.1",
+      "sourceCommit": "4e40881484adc2a238514a3e647f972ee0856012",
+      "backend": "d833ae88513dd30101700f94e85daad8927aa21eefaf39bfcf2690481638cf5c",
+      "download": true,
+      "elapsedMs": 62623,
+      "pack": {
+        "name": "Nodu-2.1.1-esp32-darwin-arm64.zip",
+        "size": 753541050,
+        "installed": true,
+        "installedSize": 886830709,
+        "canDownload": true,
+        "bytes": 886830709
+      },
+      "offline": {
+        "esp32c3": {
+          "ok": true,
+          "elapsedMs": 33185
+        },
+        "esp32s3": {
+          "ok": true,
+          "elapsedMs": 31981
+        }
+      }
+    },
+    "browserDownloadUrl": "https://github.com/libai1024/nodu/releases/download/v2.1.1/Nodu-2.1.1-esp32-darwin-arm64.zip",
+    "manifestSha256OfZip": "ca5b3ab590bd25c101914a1596a7fc4a6560a14d8433ec51271e707b15994b55"
+  }
+}
